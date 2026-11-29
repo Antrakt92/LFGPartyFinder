@@ -38,6 +38,10 @@ end
 function methods:GetHighlightTexture() return self:CreateTexture() end
 function methods:SetText(label) self.label = label end
 function methods:GetText() return self.label or "" end
+function methods:SetWordWrap(enabled) self.wordWrap = enabled end
+function methods:SetMaxLines(count) self.maxLines = count end
+function methods:IsTruncated() return self.truncated == true end
+function methods:SetAllPoints(region) self.allPoints = region end
 function methods:SetChecked(checked) self.checked = checked end
 function methods:GetChecked() return self.checked end
 function methods:SetCheckedTexture(texture)
@@ -99,6 +103,7 @@ function methods:UnregisterEvent(event)
     if self.events then self.events[event] = nil end
 end
 function methods:SetScript(event, callback) self.scripts[event] = callback end
+function methods:GetScript(event) return self.scripts[event] end
 function methods:HookScript(event, callback)
     local original = self.scripts[event]
     self.scripts[event] = function(...)

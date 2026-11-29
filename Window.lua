@@ -680,6 +680,7 @@ local function RenderResults()
         parts.status:SetPoint("TOPRIGHT", -65, -141)
     end
     parts.status:SetText(status)
+    if GameTooltip:GetOwner() == parts.statusHover then parts.statusHover:ShowTooltip() end
     parts.resetFilters:SetShown(canResetFilters)
 end
 
@@ -744,6 +745,7 @@ function addon.Refresh()
     if not window or not window:IsVisible() then return end
     parts.results:SetShown(currentView == "players" or currentView == "groups")
     parts.status:SetShown(parts.results:IsShown())
+    parts.statusHover:SetShown(parts.results:IsShown())
     if not parts.results:IsShown() then parts.resetFilters:Hide() end
     parts.roleFilter:SetShown(currentView == "players")
     parts.groupFilter:SetShown(currentView == "groups")
@@ -1803,6 +1805,27 @@ local function BuildContents()
     parts.status:SetPoint("TOPLEFT", 12, -141)
     parts.status:SetPoint("TOPRIGHT", -65, -141)
     parts.status:SetTextColor(0.80, 0.74, 0.64)
+    parts.status:SetMaxLines(1)
+    parts.status:SetWordWrap(false)
+    local statusHover = CreateFrame("Frame", nil, header)
+    statusHover:SetAllPoints(parts.status)
+    statusHover:EnableMouse(true)
+    statusHover:EnableMouseWheel(true)
+    statusHover:SetScript("OnMouseWheel", header:GetScript("OnMouseWheel"))
+    local function hideStatusTooltip(self)
+        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+    end
+    statusHover.ShowTooltip = function(self)
+        local message = read(parts.status:GetText(), "string")
+        if not message or not parts.status:IsTruncated() then hideStatusTooltip(self); return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:SetText(message, nil, nil, nil, nil, true)
+        GameTooltip:Show()
+    end
+    statusHover:SetScript("OnEnter", statusHover.ShowTooltip)
+    statusHover:SetScript("OnLeave", hideStatusTooltip)
+    statusHover:SetScript("OnHide", hideStatusTooltip)
+    parts.statusHover = statusHover
     parts.resetFilters = button(header, "Reset filters", 88, function()
         if not parts.resetFilters:IsVisible() then return end
         if currentView == "players" then

@@ -96,6 +96,45 @@ assert(grownCard.action.height == grownCard.height - 2 and grownCard.action:IsVi
 assert(grownCard.TOPLEFT[2] == -grownCard.height - 2, "the lower player card begins after the taller first card")
 assert(grownCard.parent.parent.parent.height == grownCard.height - grownCard.TOPLEFT[2],
     "tall player rows contribute their full height to the scroll range")
+addon.status = "Dungeon information is loading. Click Search to refresh."
+addon.Refresh()
+local status = findLabel("FontString", addon.status)
+assert(status.maxLines == 1 and status.wordWrap == false,
+    "long search status must stay above the class headers at larger font sizes")
+local statusHover
+for _, frame in ipairs(frames) do
+    if frame.allPoints == status then statusHover = frame; break end
+end
+assert(statusHover)
+local savedPlayers = addon.players
+seedPlayers(5)
+statusHover.scripts.OnMouseWheel(statusHover, -1)
+assert(findLabel("FontString", "2 / 2") and findLabel("FontString", "Player 5"),
+    "the status hover forwards the header's horizontal class paging")
+statusHover.scripts.OnMouseWheel(statusHover, 1)
+assert(findLabel("FontString", "1 / 2"))
+addon.players = savedPlayers
+addon.Refresh()
+local owner, message
+GameTooltip = {
+    GetOwner = function() return owner end,
+    SetOwner = function(_, value) owner = value end,
+    SetText = function(_, value) message = value end,
+    Show = function() end,
+}
+function GameTooltip_Hide() owner = nil end
+statusHover.scripts.OnEnter(statusHover)
+assert(not owner, "a fully visible status needs no tooltip")
+status.truncated = true
+statusHover.scripts.OnEnter(statusHover)
+assert(owner == statusHover and message == addon.status, "the entire clipped status is available on hover")
+for _, frame in ipairs(frames) do
+    if frame.kind == "Button" and frame.label == "Settings" then frame.scripts.OnClick(); break end
+end
+assert(not owner and not statusHover:IsVisible(), "leaving search hides its status tooltip and hit area")
+for _, frame in ipairs(frames) do
+    if frame.kind == "Button" and frame.label and frame.label:match("^Players") then frame.scripts.OnClick(); break end
+end
 GameFontHighlightSmall = nativeFont
 addon.Refresh()
 assert(grownCard.height == height and grownCard.TOPLEFT[2] == -height - 2,
