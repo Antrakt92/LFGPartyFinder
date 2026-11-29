@@ -51,7 +51,8 @@ def main():
     if args.previous_changelog:
         previous = args.previous_changelog.read_text(encoding="utf-8")
         first_release = re.search(r"^## ", previous, re.MULTILINE)
-        if not first_release or not changelog.rstrip().endswith(previous[first_release.start():].rstrip()):
+        # The previous release heading must start on its own line.
+        if not first_release or not ("\n" + changelog.rstrip()).endswith("\n" + previous[first_release.start():].rstrip()):
             parser.error("changelog must retain the previous release history")
 
     args.out.mkdir(parents=True, exist_ok=True)

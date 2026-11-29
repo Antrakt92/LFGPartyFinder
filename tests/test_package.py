@@ -79,6 +79,17 @@ class PackageTests(unittest.TestCase):
 
         self.assert_rejects_package(duplicate_release, "duplicate release version")
 
+    def test_rejects_history_that_starts_inside_a_line(self):
+        def flatten_previous_heading(source):
+            changelog = source / "CHANGELOG.md"
+            sections = re.split(r"(?m)(?=^## )", changelog.read_text(encoding="utf-8"))
+            previous = source / "previous.md"
+            previous.write_text(sections[0] + "".join(sections[2:]), encoding="utf-8")
+            changelog.write_text("".join(sections[:2]) + "- Archived: " + "".join(sections[2:]), encoding="utf-8")
+            return ["--previous-changelog", str(previous)]
+
+        self.assert_rejects_package(flatten_previous_heading, "must retain the previous release history")
+
     def test_archive_uses_the_metadata_bytes_that_were_validated(self):
         script = ROOT / "scripts/package.py"
         original_open = Path.open
