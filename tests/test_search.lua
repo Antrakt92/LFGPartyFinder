@@ -751,12 +751,29 @@ assert(not addon.Search() and #requests == sentBeforeCatalogLoss,
     "a refresh must not drop a selected off-level dungeon while the listing loads")
 assert(addon.players == previousPlayers and not addon.players[1].target and not addon.players[2].target
     and addon.status:find("Dungeon information is loading", 1, true))
+local loadingStatus, previousName = addon.status, results[1].leaderName
+results[1].leaderName = "Updated while catalog loads"
+fire("LFG_LIST_SEARCH_RESULT_UPDATED", 1)
+advance(0.2)
+assert(addon.status == loadingStatus and addon.players[1].name == "Updated while catalog loads" and not addon.players[1].target,
+    "an owned result repaint updates the rows without clearing the blocked search status or restoring actions")
+results[1].leaderName = previousName
 C_LFGList.GetActiveEntryInfo = function() return { activityIDs = {20} } end
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(#requests == sentBeforeCatalogLoss and addon.players[1].target and addon.players[2].target
     and not addon.status, "complete catalog recovery restores the same owned search without a new request")
-assert(addon.Search() and #requests[#requests].ids == 2)
+
+combat = true
+assert(not addon.Search())
+local combatBlockedStatus = addon.status
+visibleIDs = {1}
+fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
+assert(#addon.players == 1 and addon.players[1].id == 1 and addon.status == combatBlockedStatus,
+    "pruning a reported listing does not dismiss the latest blocked search status")
+combat = false
+assert(addon.Search() and #requests[#requests].ids == 2 and addon.status == "Searching…")
 receive(1, 4)
+assert(not addon.status and #addon.players == 2, "a newly completed search clears the blocked status")
 
 local activityInfo, offLevelReads = C_LFGList.GetActivityInfoTable, 0
 C_LFGList.GetActivityInfoTable = function(id)

@@ -662,6 +662,11 @@ local function ShowResults(players, groups)
     changed()
 end
 
+local function RefreshOwnedResults()
+    addon.players, addon.groups = CollectResults(activeQuery, activeResults)
+    changed()
+end
+
 local function PruneReportedResults()
     if not activeResults.ids or openingRetry then return end
     local filtered, complete = ResultSnapshot()
@@ -676,7 +681,7 @@ local function PruneReportedResults()
     end
     if #ids == #activeResults.ids then return end
     activeResults = { ids = ids, seen = seen }
-    ShowResults(CollectResults(activeQuery, activeResults))
+    RefreshOwnedResults()
 end
 
 local function FinishSearch(request)
@@ -1215,7 +1220,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         C_Timer.After(0.2, function()
             if repaintPending == snapshot then repaintPending = nil end
             if not pending and not openingRetry and activeQuery == query and activeResults == snapshot then
-                ShowResults(CollectResults(query, snapshot))
+                RefreshOwnedResults()
             end
         end)
     elseif event == "PLAYER_LEVEL_UP" or event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" or event == "LFG_LIST_AVAILABILITY_UPDATE" then
