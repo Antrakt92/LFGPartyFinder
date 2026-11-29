@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.5 - 29-Nov-2026 — Search status and listing drafts
+
+- Keep search status visible when results update or a reported listing is removed. Clear the loading message when dungeon data is ready, even before the first search.
+- Wait for Blizzard's previous listing form to be restored before reopening the comment editor. Preserve newer drafts and role choices.
+- Keep long status messages clear of the class headers at larger font sizes. Hover over a shortened message to read the full text.
+- Verify that previous release headings are retained in the packaged changelog.
+
 ## 1.4.4 - 28-Nov-2026 — Nearby zones and roster fixes
 
 - Nearby recognizes more dungeon entrance areas, including Moonbrook for Deadmines and Dun Morogh for Hall of Thanes.
