@@ -933,24 +933,44 @@ local function CloseInlineComposer()
     if not RestoreCommentControls(composer) and InCombatLockdown() then deferredComposer = composer end
 end
 
-local function NativeDraftMatches(listing, data)
+local function NativeDraftMatches(listing, data, allowUnreadable)
+    local complete = true
+    local function differs(actual, expected)
+        if actual == nil then complete = false end
+        return actual ~= expected and (not allowUnreadable or actual ~= nil)
+    end
     local view = listing.ActivityView
     local friendly = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
-    if read(listing:GetCategorySelection(), "number") ~= addon.dungeonCategory
-        or read(view.generalPlaystyle, "number") ~= data.generalPlaystyle
-        or read(listing.voiceMode, "number") ~= data.voiceMode
-        or read(listing.selectedActivities, "number") ~= #data.activityIDs
-        or not friendly or read(friendly:GetChecked(), "boolean") ~= data.newPlayerFriendly then return false end
+    local friendlyEnabled
+    if friendly then friendlyEnabled = read(friendly:GetChecked(), "boolean") end
+    if differs(read(listing:GetCategorySelection(), "number"), addon.dungeonCategory)
+        or differs(read(view.generalPlaystyle, "number"), data.generalPlaystyle)
+        or differs(read(listing.voiceMode, "number"), data.voiceMode)
+        or differs(read(listing.selectedActivities, "number"), #data.activityIDs)
+        or differs(friendlyEnabled, data.newPlayerFriendly) then return false end
     for _, id in ipairs(data.activityIDs) do
-        if read(listing:IsActivitySelected(id), "boolean") ~= true then return false end
+        if differs(read(listing:IsActivitySelected(id), "boolean"), true) then return false end
     end
-    return true
+    if allowUnreadable then
+        for key, selected in pairs(read(listing.activities, "table") or {}) do
+            local id = read(key, "number")
+            if id and read(selected, "boolean") == true then
+                local expected = false
+                for _, draftID in ipairs(data.activityIDs) do
+                    if id == draftID then expected = true; break end
+                end
+                if not expected then return false end
+            end
+        end
+    end
+    return true, complete
 end
 
-local function NativeDraftRolesMatch(roles)
-    if not roles then return true end
+local function NativeDraftRolesMatch(roles, allowUnreadable)
+    if not roles then return true, true end
     local native = addon.NativeListingRoles()
-    return native and roles.tank == native.tank and roles.healer == native.healer and roles.dps == native.dps
+    if not native then return allowUnreadable, false end
+    return roles.tank == native.tank and roles.healer == native.healer and roles.dps == native.dps, true
 end
 
 local function RestoreNativeDraftOptions(listing, before, applied)
@@ -970,32 +990,51 @@ local function RestoreNativeDraftOptions(listing, before, applied)
     end
 end
 
-local function RestoreNativeDraft(draft)
-    if not draft or draft.postAttempted or not draft.original then return end
-    local listing, before = draft.listing, draft.original
+local function ReadNativeDraftRestoreState(draft)
+    local listing = draft.listing
     if listing ~= LFGListingFrame then return end
     local grouped, active = addon.ListingState()
-    if active ~= false or grouped ~= draft.grouped then return end
-
-    local comment = addon.NativeListingComment()
-    local category = listing:GetCategorySelection()
-    if category ~= addon.dungeonCategory then
-        -- Blizzard can discard the selection table without releasing its count.
-        if not category and not listing:IsAnyActivitySelected()
-            and (comment == "" or comment == draft.text) then
-            if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then
-                listing.selectedActivities = before.count
-                listing:SetDirty(false)
-                RestoreNativeDraftOptions(listing, before, draft.data)
-            end
-            if comment ~= "" then pcall(C_LFGList.ClearCreationTextFields) end
-            addon.RestoreListingRoleDraft(draft.roleChange)
+    if active == true or (grouped ~= nil and grouped ~= draft.grouped) then return end
+    local complete = active ~= nil and grouped ~= nil
+    local rawCategory = listing:GetCategorySelection()
+    local category = read(rawCategory, "number")
+    if category and category ~= addon.dungeonCategory then return end
+    local clearedCategory = canaccessvalue(rawCategory) and rawCategory == nil
+    if clearedCategory then
+        local selected = read(listing:IsAnyActivitySelected(), "boolean")
+        if selected == true then return end
+        if selected == nil or (draft.prepared and read(listing.selectedActivities, "number") == nil) then
+            complete = false
         end
+        if addon.HasUnreadableListingRoleDraft(draft.roleChange) then complete = false end
+    elseif not category then
+        complete = false
+    end
+    local comment = addon.NativeListingComment()
+    if comment ~= nil and comment ~= draft.text and (not clearedCategory or comment ~= "") then return end
+    if comment == nil then complete = false end
+    if draft.prepared and category then
+        local matches, optionsReadable = NativeDraftMatches(listing, draft.data, true)
+        local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
+        if not matches or not rolesMatch then return end
+        complete = complete and optionsReadable and rolesReadable
+    end
+    return complete, category, comment, grouped
+end
+
+local function RestoreNativeDraft(draft, category, comment, grouped)
+    local listing, before = draft.listing, draft.original
+    if not category then
+        -- Blizzard can discard the selection table without releasing its count.
+        if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then
+            listing.selectedActivities = before.count
+            listing:SetDirty(false)
+            RestoreNativeDraftOptions(listing, before, draft.data)
+        end
+        if comment ~= "" then pcall(C_LFGList.ClearCreationTextFields) end
+        addon.RestoreListingRoleDraft(draft.roleChange)
         return
     end
-    if draft.prepared and (not NativeDraftMatches(listing, draft.data)
-        or not NativeDraftRolesMatch(draft.roles)
-        or comment ~= draft.text) then return end
     -- Stock checks each selected activity while dirty, even when we are
     -- removing an activity that has just disappeared from the catalog.
     local wasDirty = listing.dirty
@@ -1034,11 +1073,15 @@ end
 
 local function ReleaseNativeDraft(draft)
     if not draft.original or draft.postAttempted then return end
-    if not InCombatLockdown() and CanRestoreNativeCategory(draft.original.category) then
-        RestoreNativeDraft(draft)
-    else
-        deferredNativeDraft = draft
+    if not InCombatLockdown() then
+        local complete, category, comment, grouped = ReadNativeDraftRestoreState(draft)
+        if complete == nil then return end
+        if complete and CanRestoreNativeCategory(draft.original.category) then
+            RestoreNativeDraft(draft, category, comment, grouped)
+            return
+        end
     end
+    deferredNativeDraft = draft
 end
 
 RestoreDeferredNativeDraft = function()
@@ -1187,6 +1230,11 @@ OpenListingDetails = function(focus)
     parts.commentFallback:Hide()
     parts.commentRetry:Hide()
     parts.commentBlocked = nil
+    if deferredNativeDraft then
+        parts.commentHint:SetText("Waiting for WoW to restore its previous listing form.")
+        parts.commentBlocked = true
+        return
+    end
     local activities, _, catalogComplete = addon.SelectedActivities()
     local allowed, reason = addon.CanCreateListing(activities, catalogComplete)
     if not allowed then
@@ -1369,6 +1417,11 @@ RefreshCommentEditor = function(activities, catalogComplete)
         parts.commentBlocked = true
     end
     if parts.commentBlocked then
+        if deferredNativeDraft then
+            parts.commentHint:SetText("Waiting for WoW to restore its previous listing form.")
+            parts.commentRetry:Hide()
+            return
+        end
         local allowed, reason = addon.CanCreateListing(activities, catalogComplete)
         parts.commentHint:SetText(allowed and "Open the comment field to continue." or reason)
         parts.commentRetry:SetShown(allowed == true)

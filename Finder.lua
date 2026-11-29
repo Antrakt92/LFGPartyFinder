@@ -878,6 +878,10 @@ function addon.ApplyListingRoleDraft(roles, requirePrior)
     return true
 end
 
+function addon.HasUnreadableListingRoleDraft(change)
+    return change ~= nil and listingRoleRevision == change.revision and addon.NativeListingRoles() == nil
+end
+
 function addon.RestoreListingRoleDraft(change)
     if not change or listingRoleRevision ~= change.revision then return end
     local grouped, active = addon.ListingState()

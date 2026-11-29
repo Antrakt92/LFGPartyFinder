@@ -710,13 +710,51 @@ find("Button", "Players").scripts.OnClick()
 assertRestored()
 assert(nativeCategory == addon.dungeonCategory and #nativeActivities == 2,
     "a different original category waits for its own missing data before native re-selection")
+settings.scripts.OnClick()
+assertRestored()
+assert(find("FontString", "Waiting for WoW to restore its previous listing form.")
+    and not find("Button", "Open comment field") and #nativeActivities == 2,
+    "a previous draft must settle before the native editor can be borrowed again")
+local getRolesBeforeRecovery = C_LFGListRoles.GetRoles
+C_LFGListRoles.GetRoles = function() end
 otherCategoryReady = true
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeCategory == addon.dungeonCategory and #nativeActivities == 2 and not find("Button", "Open comment field"),
+    "catalog recovery alone cannot discard the deferred draft while native roles are unreadable")
+C_LFGListRoles.GetRoles = getRolesBeforeRecovery
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assert(nativeCategory == 9 and #nativeActivities == 0)
+assert(find("Button", "Open comment field")).scripts.OnClick()
+assertInline()
+find("Button", "Players").scripts.OnClick()
+assertRestored()
+assert(nativeCategory == 9 and #nativeActivities == 0, "the recovered editor restores its own copy on leaving")
+
+settings.scripts.OnClick()
+assertInline()
+otherCategoryReady = false
+find("Button", "Players").scripts.OnClick()
+assertRestored()
+LFGListingFrame:SetAllActivities(false)
+LFGListingFrame:SetActivity(1, true)
+LFGListingFrame:SetActivity(2, true)
+settings.scripts.OnClick()
+assertRestored()
+assert(find("Button", "Open Blizzard form") and #nativeActivities == 2 and nativeActivities[2] == 2,
+    "the native selected-ID table proves a replacement is foreign even when its count has not changed")
+nativeComment = "A newer native draft"
+otherCategoryReady = true
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeActivities[2] == 2 and nativeComment == "A newer native draft")
+find("Button", "Players").scripts.OnClick()
+LFGListingFrame:SetAllActivities(false)
 LFGListingFrame:ClearCategorySelection()
+LFGListingFrame:SetDirty(false)
+nativeComment = ""
 C_LFGList.GetActivityInfoTable, C_LFGList.GetLfgCategoryInfo = getInfo, getCategory
 C_LFGList.GetAvailableActivities = getAvailable
 enforceStockActivityReads = false
+C_LFGListRoles.SetRoles({ tank = false, healer = true, dps = false }, false)
 
 local setActivity = LFGListingFrame.SetActivity
 LFGListingFrame.SetActivity = function() error("activity changed during setup") end
@@ -771,9 +809,17 @@ commentChanged(edit, true)
 viewVisible = false
 LFGListingFrame:ClearCategorySelection()
 LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, Enum.LFGEntryGeneralPlaystyle.Expert)
+local readRolesAtReset = C_LFGListRoles.GetRoles
+assert(nativeRoles.tank)
+C_LFGListRoles.GetRoles = function() end
 nativeHidden()
 deferred[#deferred]()
 assertRestored()
+assert(not retryComment:IsVisible() and nativeComment ~= "",
+    "after a category reset, an unreadable owned role keeps native state pending")
+C_LFGListRoles.GetRoles = readRolesAtReset
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeRoles.healer and not nativeRoles.tank, "the still-owned role restores when the native read recovers")
 assert(retryComment:IsVisible(), "the editor can reopen after Blizzard resets its activity view")
 assert(LFGListingFrame.selectedActivities == 0 and nativeComment == ""
     and not LFGListingFrame.dirty and addon.db.listingComment == "Draft retained after an activity refresh")
