@@ -272,7 +272,8 @@ end
 
 local function ReconcileQuerySelection()
     local query = pending and not pending.discard and pending.activities or activeQuery
-    if not next(query) then return true end
+    local hasQuery = next(query) ~= nil
+    if not hasQuery and addon.status ~= catalogLoadingStatus then return true end
     local available, complete = addon.Activities()
     if not complete then
         MarkSelectionUncertain()
@@ -281,6 +282,10 @@ local function ReconcileQuerySelection()
     end
     local recovered = selectionUncertain == true
     selectionUncertain = nil
+    if not hasQuery then
+        addon.status = PreviousResultsStatus()
+        return true
+    end
     local selected, selectedActivities = {}, addon.SelectedActivities(available, complete)
     for _, entry in ipairs(selectedActivities) do
         if not query[entry.id] then addon.SelectionChanged(); return false end

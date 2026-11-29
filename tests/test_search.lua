@@ -797,6 +797,14 @@ C_LFGList.GetActiveEntryInfo = function() return { activityIDs = {20} } end
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(not addon.players[1].target and addon.status:find("Showing previous results", 1, true),
     "catalog recovery must not promote previous rows from a foreign search")
+
+selectDungeons(10, 20)
+C_LFGList.GetActiveEntryInfo = function() end
+assert(not addon.Search() and addon.status:find("Dungeon information is loading", 1, true))
+C_LFGList.GetActiveEntryInfo = function() return { activityIDs = {20} } end
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(addon.status == "Click Search to refresh.",
+    "catalog recovery clears the loading label even when no search has owned the current selection")
 hasActiveEntry = false
 C_LFGList.GetActiveEntryInfo = function() end
 
