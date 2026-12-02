@@ -5,7 +5,7 @@ local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
 local ProcessSearchCompletion, searchEvents
 local searchTimeout, searchDrainGrace = 6, 1
-local listingPending, uncertainCreate
+local listingPending, uncertainCreate, deferredQuickRoleRestore
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
 local listingRoleRevision, listingFailureRevision = 0, 0
 local inviteAttempt
@@ -1013,6 +1013,7 @@ local function RolesMatch(left, right)
 end
 
 function addon.ApplyListingRoleDraft(roles, requirePrior)
+    deferredQuickRoleRestore = nil
     local selected = { tank = roles.tank == true, healer = roles.healer == true, dps = roles.dps == true }
     if not (selected.tank or selected.healer or selected.dps) then return false end
     local prior = addon.NativeListingRoles()
@@ -1032,7 +1033,26 @@ function addon.RestoreListingRoleDraft(change)
     if not change or listingRoleRevision ~= change.revision then return end
     local grouped, active = addon.ListingState()
     if grouped ~= false or active ~= false then return end
-    if RolesMatch(addon.NativeListingRoles(), change.applied) then return SetNativeListingRoles(change.prior) end
+    local current = addon.NativeListingRoles()
+    if not current then return nil, true end
+    if RolesMatch(current, change.applied) then return SetNativeListingRoles(change.prior) end
+end
+
+function addon.CancelQuickRoleRestore()
+    deferredQuickRoleRestore = nil
+end
+
+local function RestoreQuickListingRoles(change)
+    if not change or listingPending or InCombatLockdown() then return end
+    local restored, unreadable = addon.RestoreListingRoleDraft(change)
+    if restored ~= false and not unreadable then return end
+    -- Retry once if WoW could not read or restore roles still owned by this attempt.
+    deferredQuickRoleRestore = change
+    C_Timer.After(0, function()
+        if deferredQuickRoleRestore ~= change then return end
+        deferredQuickRoleRestore = nil
+        if not listingPending and not InCombatLockdown() then addon.RestoreListingRoleDraft(change) end
+    end)
 end
 
 local function ScheduleListingTimeout(request)
@@ -1051,6 +1071,7 @@ function addon.ListingFailureRevision()
 end
 
 function addon.ObserveNativeListingPost(previousFailureRevision, kind, onRefused)
+    deferredQuickRoleRestore = nil
     kind = kind or "create"
     if kind == "create" and previousFailureRevision and previousFailureRevision ~= listingFailureRevision then
         return false, listingRefusedMessage
@@ -1068,6 +1089,7 @@ function addon.ObserveNativeListingPost(previousFailureRevision, kind, onRefused
 end
 
 local function RequestListingChange(kind, action, roleChange, ...)
+    deferredQuickRoleRestore = nil
     local request = { kind = kind, active = kind == "create", dispatching = true }
     listingPending = request
     local ok, success = pcall(action, ...)
@@ -1076,7 +1098,7 @@ local function RequestListingChange(kind, action, roleChange, ...)
     if request.failed or not ok or accepted == false or (request.active and accepted ~= true) then
         if listingPending == request then listingPending = nil end
         if request.failed or (ok and accepted == false) then
-            addon.RestoreListingRoleDraft(roleChange)
+            RestoreQuickListingRoles(roleChange)
         elseif request.active then
             uncertainCreate = true
         end
@@ -1135,7 +1157,7 @@ function addon.CreateListing()
     local cleared, result = pcall(clear)
     local comment = cleared and addon.NativeListingComment()
     if not cleared or read(result, "boolean") == false or (edit and comment ~= "") then
-        addon.RestoreListingRoleDraft(roleChange)
+        RestoreQuickListingRoles(roleChange)
         return false, "WoW could not clear the listing text. Open the comment form to review it."
     end
     if not RequestListingChange("create", create, roleChange, data) then
@@ -1384,6 +1406,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_LEVEL_UP" or event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" or event == "LFG_LIST_AVAILABILITY_UPDATE" then
         if not addon.db then return end
         if event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" then
+            deferredQuickRoleRestore = nil
             local active = read(C_LFGList.HasActiveEntryInfo(), "boolean")
             if listingPending and listingPending.active == active then
                 -- An active update could be a belated create. Start trusting
@@ -1400,6 +1423,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
         changed()
     else
+        if event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" then deferredQuickRoleRestore = nil end
         changed()
     end
 end)

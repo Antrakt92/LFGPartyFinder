@@ -207,6 +207,87 @@ C_LFGList.ClearCreationTextFields = clearCreationFields
 C_LFGList.CreateListing = function() return false end
 submit.scripts.OnClick(submit)
 assert(nativeRoles.healer and not nativeRoles.tank, "explicit refusal restores the prior native roles")
+do
+    local setNativeRoles = C_LFGListRoles.SetRoles
+    local refusedCreate = C_LFGList.CreateListing
+    local function refuseQuickListing(stage, interruption)
+        nativeRoles = { tank = false, healer = true, dps = false }
+        local rollbackCalls = 0
+        C_LFGListRoles.SetRoles = function(selection, limit)
+            if selection.tank and nativeRoles.tank then return true end
+            if selection.healer then
+                rollbackCalls = rollbackCalls + 1
+                if rollbackCalls == 1 or interruption == "still refused" then return false end
+            end
+            return setNativeRoles(selection, limit)
+        end
+        local before = #deferred
+        if stage == "text clear" then C_LFGList.ClearCreationTextFields = function() return false end end
+        assert(not addon.CreateListing() and nativeRoles.tank and rollbackCalls == 1)
+        C_LFGList.ClearCreationTextFields = clearCreationFields
+        assert(#deferred == before + 1, "an explicitly failed quick listing schedules exactly one owned role retry")
+        local retryRoles = table.remove(deferred)
+        if interruption == "new editor" then
+            assert(addon.ApplyListingRoleDraft(addon.ListingRoles(), true))
+        elseif interruption == "new post" then
+            C_LFGList.CreateListing = function() return true end
+            assert(addon.CreateListing() and select(3, addon.ListingState()))
+        elseif interruption == "combat" then
+            combat = true
+        elseif interruption == "different roles" then
+            nativeRoles = { tank = false, healer = false, dps = true }
+        elseif interruption == "group change" then
+            grouped = true
+            finderEvents.scripts.OnEvent(finderEvents, "GROUP_ROSTER_UPDATE")
+            grouped = false
+        end
+        local timersBeforeRetry = #deferred
+        retryRoles()
+        assert(#deferred == timersBeforeRetry, "role recovery attempts never schedule a second retry")
+        local expectedCalls = (not interruption or interruption == "still refused") and 2 or 1
+        assert(rollbackCalls == expectedCalls, "the failed listing's role retry must retain its original ownership")
+        if interruption == "different roles" then
+            assert(nativeRoles.dps and not nativeRoles.healer, "changed native roles cannot be overwritten")
+        else
+            assert(nativeRoles.healer == (interruption == nil), "only a successful owned retry restores the prior role")
+        end
+        combat = false
+        if interruption == "new post" then
+            active = true
+            finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+            active = false
+            finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        end
+        C_LFGList.CreateListing = refusedCreate
+        C_LFGListRoles.SetRoles = setNativeRoles
+    end
+    refuseQuickListing("post")
+    refuseQuickListing("text clear")
+    for _, interruption in ipairs({ "still refused", "new editor", "new post", "combat", "different roles", "group change" }) do
+        refuseQuickListing("post", interruption)
+    end
+    local getNativeRoles = C_LFGListRoles.GetRoles
+    for _, unchanged in ipairs({ true, false }) do
+        nativeRoles = { tank = false, healer = true, dps = false }
+        local rolesReadable = true
+        C_LFGListRoles.GetRoles = function() if rolesReadable then return getNativeRoles() end end
+        C_LFGList.CreateListing = function()
+            rolesReadable = false
+            return false
+        end
+        local before = #deferred
+        assert(not addon.CreateListing() and nativeRoles.tank)
+        assert(#deferred == before + 1, "an owned but unreadable role at explicit refusal gets a single retry")
+        if not unchanged then nativeRoles = { tank = false, healer = false, dps = true } end
+        rolesReadable = true
+        table.remove(deferred)()
+        assert(nativeRoles.healer == unchanged and #deferred == before,
+            "a newly readable role may be restored only if it still matches the attempted listing")
+    end
+    C_LFGList.CreateListing = refusedCreate
+    C_LFGListRoles.GetRoles = getNativeRoles
+    nativeRoles = { tank = false, healer = true, dps = false }
+end
 C_LFGList.CreateListing = function()
     finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ENTRY_CREATION_FAILED")
     return true
@@ -243,8 +324,10 @@ deferred[#deferred]()
 assert(nativeRoles.tank and roleWrites == writesBeforeTimeout and submit.enabled, "an unconfirmed timeout does not restore native roles")
 nativeRoles = { tank = false, healer = true, dps = false }
 C_LFGList.CreateListing = function() error("ambiguous API outcome") end
+local timersBeforeAmbiguousCreate = #deferred
 submit.scripts.OnClick(submit)
-assert(nativeRoles.tank and submit.enabled, "an ambiguous API exception does not restore native roles")
+assert(nativeRoles.tank and submit.enabled and #deferred == timersBeforeAmbiguousCreate,
+    "an ambiguous API exception neither restores native roles nor schedules a retry")
 C_LFGList.CreateListing = createListing
 -- The deferred retry timer from the failed request must not release a newer request.
 local failedTimer = deferred[#deferred]
@@ -1005,6 +1088,46 @@ do
     LFGListingFrame:ClearCategorySelection()
     LFGListingFrame:SetDirty(false)
     setNativeRoles({ tank = false, healer = true, dps = false }, false)
+    for _, editorMounts in ipairs({ true, false }) do
+        local chosen = addon.SelectedActivities()
+        local listing = addon.ListingData(chosen)
+        LFGListingFrame:SetCategorySelection(addon.dungeonCategory)
+        for _, activity in ipairs(chosen) do LFGListingFrame:SetActivity(activity.id, true) end
+        LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, listing.generalPlaystyle)
+        LFGListingFrame.voiceMode = listing.voiceMode
+        LFGListingFrame.NewPlayerFriendlyButton.CheckButton:SetChecked(listing.newPlayerFriendly)
+        local restoreAttempts = 0
+        C_LFGListRoles.SetRoles = function(selection, limit)
+            if selection.healer then
+                restoreAttempts = restoreAttempts + 1
+                if restoreAttempts == 1 then return false end
+            end
+            return setNativeRoles(selection, limit)
+        end
+        C_LFGList.CreateListing = function() return false end
+        local timersBefore = #deferred
+        assert(not addon.CreateListing() and #deferred == timersBefore + 1 and nativeRoles.tank)
+        local roleRetry = table.remove(deferred)
+        local setNativePostLevel = actualPost.SetFrameLevel
+        if not editorMounts then
+            actualPost.SetFrameLevel = function(self, level)
+                if level <= 4 then setNativePostLevel(self, level) end
+            end
+        end
+        settings.scripts.OnClick()
+        if editorMounts then assertInline() else assertRestored() end
+        actualPost.SetFrameLevel = setNativePostLevel
+        roleRetry()
+        assert(restoreAttempts == (editorMounts and 1 or 2) and nativeRoles.tank == editorMounts,
+            "only a mounted matching native editor takes ownership from an older quick role restore")
+        C_LFGList.CreateListing = oldCreate
+        C_LFGListRoles.SetRoles = setNativeRoles
+        find("Button", "Players").scripts.OnClick()
+        LFGListingFrame:SetAllActivities(false)
+        LFGListingFrame:ClearCategorySelection()
+        LFGListingFrame:SetDirty(false)
+        setNativeRoles({ tank = false, healer = true, dps = false }, false)
+    end
 end
 settings.scripts.OnClick()
 assertInline()

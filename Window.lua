@@ -1394,6 +1394,7 @@ OpenListingDetails = function(focus)
             local embedded = ShowInlineComposer(view.Comment, post)
             if embedded then
                 nativeDraft = draft
+                addon.CancelQuickRoleRestore()
                 if focus then edit:SetFocus() end
             else
                 ReleaseNativeDraft(draft)
