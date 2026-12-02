@@ -5,6 +5,7 @@ local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
 local searchTimeout, searchDrainGrace = 6, 1
 local listingPending, uncertainCreate
+local nativeCommentOwner, nativeCommentSource, nativeCommentText
 local listingRoleRevision, listingFailureRevision = 0, 0
 local inviteAttempt
 
@@ -248,8 +249,8 @@ local function ResetSearchResults(status)
     openingRetry, queuedSearch = nil, nil
     activeQuery, activeResults = {}, {}
     addon.players, addon.groups = {}, {}
-    addon.status = status
     addon.searchResultState = nil
+    addon.status = status
 end
 
 function addon.SelectionChanged()
@@ -357,9 +358,9 @@ end
 
 function addon.Search(canRetry, onInterrupted)
     if InCombatLockdown() then
-        addon.status = "Finish combat before searching."
         local olderRequest = pending or openingRetry
         if olderRequest then olderRequest.keepStatus = true end
+        addon.status = "Finish combat before searching."
         changed()
         return false
     end
@@ -594,14 +595,14 @@ end
 
 local function CollectResults(query, snapshot)
     local players, groups = {}, {}
-    local foundMatchingActivity, foundOtherActivity = false, false
     local unavailable = not snapshot.complete
+    local foundMatchingActivity, foundOtherActivity = false, false
     for _, id in ipairs(snapshot.ids) do
         local rawResult = C_LFGList.GetSearchResultInfo(id)
         local result = read(rawResult, "table")
         local count = result and read(result.numMembers, "number")
-        local delisted = result and read(result.isDelisted, "boolean")
         if not canaccessvalue(rawResult) or (result and count == nil) then unavailable = true end
+        local delisted = result and read(result.isDelisted, "boolean")
         if count and count >= 1 and count % 1 == 0 and delisted ~= true then
             local rawMember
             if count == 1 then
@@ -831,9 +832,25 @@ local function SetNativeListingRoles(roles)
     return ok and read(success, "boolean") == true
 end
 
-function addon.NativeListingComment()
+local function NativeListingEdit()
     local view = LFGListingFrame and LFGListingFrame.ActivityView
-    local edit = view and view.Comment and view.Comment.EditBox
+    return view and view.Comment and view.Comment.EditBox
+end
+
+function addon.ObserveNativeListingComment(edit, fromUser, value)
+    if fromUser then
+        nativeCommentOwner, nativeCommentSource, nativeCommentText = edit, "user", value
+    else
+        local entry = read(C_LFGList.GetActiveEntryInfo(), "table")
+        local posted = entry and read(entry.comment, "string")
+        if posted ~= nil and addon.NativeListingComment() == posted then
+            nativeCommentOwner, nativeCommentSource, nativeCommentText = edit, "posted", posted
+        end
+    end
+end
+
+function addon.NativeListingComment()
+    local edit = NativeListingEdit()
     if not edit then return end
     local ok, value = pcall(edit.GetText, edit)
     if ok and canaccessvalue(value) and type(value) == "string" then return value end
@@ -974,6 +991,20 @@ function addon.CreateListing()
     if type(create) ~= "function" or type(clear) ~= "function" then
         return false, "WoW's listing controls are unavailable."
     end
+    local listing = LFGListingFrame
+    local edit = NativeListingEdit()
+    local draft = addon.NativeListingComment()
+    if edit and draft ~= "" then
+        -- Stock can recompute dirty on reopening, and still show posted text after Unlist.
+        local source = nativeCommentOwner == edit and nativeCommentSource
+        local edited = source == "user" and (draft == nil or nativeCommentText == nil or draft == nativeCommentText)
+        local occupied = read(listing.dirty, "boolean") == true
+            or (listing.IsAnyActivitySelected and read(listing:IsAnyActivitySelected(), "boolean") == true)
+        local posted = source == "posted" and draft ~= nil and draft == nativeCommentText
+        if edited or (not posted and occupied) then
+            return false, "Review the open Blizzard listing draft before listing."
+        end
+    end
     local data = addon.ListingData(activities)
     local grouped = addon.ListingState()
     local roleChange
@@ -986,7 +1017,7 @@ function addon.CreateListing()
     end
     local cleared, result = pcall(clear)
     local comment = cleared and addon.NativeListingComment()
-    if not cleared or read(result, "boolean") == false or (comment and comment ~= "") then
+    if not cleared or read(result, "boolean") == false or (edit and comment ~= "") then
         addon.RestoreListingRoleDraft(roleChange)
         return false, "WoW could not clear the listing text. Open the comment form to review it."
     end

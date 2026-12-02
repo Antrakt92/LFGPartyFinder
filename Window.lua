@@ -6,8 +6,8 @@ local groupRoleFilters = {}
 local window, nativeLauncher
 local commentEdit, commentPost, commentListing, nativeDraft, inlineComposer
 local pendingPostButton, pendingBackButton
-local deferredNativeDraft, deferredComposer
-local OpenListingDetails, RefreshCommentEditor, RestoreDeferredNativeDraft
+local deferredNativeDraft, deferredComposer, restoringComposer
+local OpenListingDetails, RefreshCommentEditor, RestoreDeferredNativeDraft, RestoreDeferredComposer
 local openingNativeFromAddon
 local classPage, classPageCount = 1, 1
 local parts = {}
@@ -709,7 +709,7 @@ local function RefreshNativePostPending()
     if InCombatLockdown() then return end
     local grouped, active, waiting = addon.ListingState()
     local loading = inlineComposer and inlineComposer.dungeonsLoading and nativeDraft and nativeDraft.listing == listing
-    local blocked = waiting or loading
+    local blocked = waiting or loading or deferredComposer
     if not blocked and pendingPostButton == post then
         blocked = grouped ~= false and listing.dirty and not NativePartyActivitiesReadable(listing)
         if not blocked then
@@ -743,7 +743,10 @@ local function SameActivityMenuEntries(previous, current)
 end
 
 function addon.Refresh()
-    if deferredNativeDraft and not InCombatLockdown() then RestoreDeferredNativeDraft() end
+    if not InCombatLockdown() then
+        RestoreDeferredComposer()
+        if deferredNativeDraft and not deferredComposer then RestoreDeferredNativeDraft() end
+    end
     RefreshNativePostPending()
     if not window or not window:IsVisible() then return end
     parts.results:SetShown(currentView == "players" or currentView == "groups")
@@ -912,18 +915,22 @@ local function SetCommentAnchors(frame, points)
     if not CommentAnchorsMatch(frame, points) then error("Native frame could not be anchored") end
 end
 
-local function RestoreCommentControls(composer)
+RestoreDeferredComposer = function()
+    if not deferredComposer or restoringComposer then return end
+    restoringComposer = true
     local restored = true
-    for _, original in ipairs(composer.frames) do
+    for _, original in ipairs(deferredComposer.frames) do
         local frame = original.frame
         local anchors = pcall(SetCommentAnchors, frame, original.points)
         local strata = pcall(frame.SetFrameStrata, frame, original.strata)
         local level = pcall(frame.SetFrameLevel, frame, original.level)
-        restored = restored and anchors and strata and level
-            and read(frame:GetFrameStrata(), "string") == original.strata
-            and read(frame:GetFrameLevel(), "number") == original.level
+        local readStrata, actualStrata = pcall(frame.GetFrameStrata, frame)
+        local readLevel, actualLevel = pcall(frame.GetFrameLevel, frame)
+        restored = restored and anchors and strata and level and readStrata and readLevel
+            and read(actualStrata, "string") == original.strata and read(actualLevel, "number") == original.level
     end
-    return restored
+    restoringComposer = nil
+    if restored then deferredComposer = nil end
 end
 
 local function CloseInlineComposer()
@@ -934,7 +941,8 @@ local function CloseInlineComposer()
     parts.commentComposer:Hide()
     parts.commentFallback:Hide()
     parts.commentHint:Show()
-    if not RestoreCommentControls(composer) and InCombatLockdown() then deferredComposer = composer end
+    deferredComposer = composer
+    RestoreDeferredComposer()
 end
 
 local function NativeDraftMatches(listing, data, allowUnreadable)
@@ -1015,7 +1023,8 @@ local function ReadNativeDraftRestoreState(draft)
         complete = false
     end
     local comment = addon.NativeListingComment()
-    if comment ~= nil and comment ~= draft.text and (not clearedCategory or comment ~= "") then return end
+    if comment ~= nil and comment ~= draft.text
+        and (comment ~= "" or not (clearedCategory or draft.clearAttempted)) then return end
     if comment == nil then complete = false end
     if draft.prepared and category then
         local matches, optionsReadable = NativeDraftMatches(listing, draft.data, true)
@@ -1023,11 +1032,17 @@ local function ReadNativeDraftRestoreState(draft)
         if not matches or not rolesMatch then return end
         complete = complete and optionsReadable and rolesReadable
     end
-    return complete, category, comment, grouped
+    return complete, category, comment
 end
 
-local function RestoreNativeDraft(draft, category, comment, grouped)
+local function RestoreNativeDraft(draft, category, comment)
     local listing, before = draft.listing, draft.original
+    if comment ~= "" then
+        -- A clear can affect the edit box even if the operation refuses or the readback is delayed.
+        draft.clearAttempted = true
+        local cleared, result = pcall(C_LFGList.ClearCreationTextFields)
+        if not cleared or read(result, "boolean") == false or addon.NativeListingComment() ~= "" then return false end
+    end
     if not category then
         -- Blizzard can discard the selection table without releasing its count.
         if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then
@@ -1035,21 +1050,12 @@ local function RestoreNativeDraft(draft, category, comment, grouped)
             listing:SetDirty(false)
             RestoreNativeDraftOptions(listing, before, draft.data)
         end
-        if comment ~= "" then pcall(C_LFGList.ClearCreationTextFields) end
         addon.RestoreListingRoleDraft(draft.roleChange)
-        return
+        return true
     end
     -- Stock checks each selected activity while dirty, even when we are
     -- removing an activity that has just disappeared from the catalog.
-    local wasDirty = listing.dirty
     listing:SetDirty(false)
-    if comment ~= "" then
-        local cleared = pcall(C_LFGList.ClearCreationTextFields)
-        if not cleared or addon.NativeListingComment() ~= "" then
-            if wasDirty and (grouped == false or NativePartyActivitiesReadable(listing)) then listing:SetDirty(true) end
-            return
-        end
-    end
     addon.RestoreListingRoleDraft(draft.roleChange)
     listing:SetAllActivities(false)
     if before.category and before.category ~= category then
@@ -1058,6 +1064,7 @@ local function RestoreNativeDraft(draft, category, comment, grouped)
         listing:ClearCategorySelection()
     end
     RestoreNativeDraftOptions(listing, before)
+    return true
 end
 
 local function CanRestoreNativeCategory(category)
@@ -1077,13 +1084,11 @@ end
 
 local function ReleaseNativeDraft(draft)
     if not draft.original or draft.postAttempted then return end
-    if not InCombatLockdown() then
-        local complete, category, comment, grouped = ReadNativeDraftRestoreState(draft)
+    -- Retire the borrowed anchors before restoring the form that owns them.
+    if not deferredComposer and not InCombatLockdown() then
+        local complete, category, comment = ReadNativeDraftRestoreState(draft)
         if complete == nil then return end
-        if complete and CanRestoreNativeCategory(draft.original.category) then
-            RestoreNativeDraft(draft, category, comment, grouped)
-            return
-        end
+        if complete and CanRestoreNativeCategory(draft.original.category) and RestoreNativeDraft(draft, category, comment) then return end
     end
     deferredNativeDraft = draft
 end
@@ -1175,6 +1180,29 @@ local function TrackNativeListingPost(listing)
     local post = listing and listing.PostButton
     if not post or commentPost == post then return end
     commentPost = post
+    local view = listing.ActivityView
+    local edit = view and view.Comment and view.Comment.EditBox
+    if edit then
+        local function ObservePostedComment()
+            addon.ObserveNativeListingComment(edit, false)
+        end
+        if type(listing.LoadActiveEntry) == "function" then
+            hooksecurefunc(listing, "LoadActiveEntry", ObservePostedComment)
+        end
+        ObservePostedComment()
+        edit:HookScript("OnTextChanged", function(self, fromUser)
+            if read(fromUser, "boolean") ~= true then return end
+            local value = addon.NativeListingComment()
+            addon.ObserveNativeListingComment(self, true, value)
+            if not nativeDraft or nativeDraft.edit ~= self or not view:IsVisible() then return end
+            local _, active = addon.ListingState()
+            if active ~= false then addon.EndNativeDraft(); return end
+            if value ~= nil then
+                nativeDraft.text = value
+                addon.SaveListingComment(value)
+            end
+        end)
+    end
     hooksecurefunc(listing, "UpdatePostButtonEnableState", RefreshNativePostPending)
     if listing.BackButton and listing.RemoveListing then
         hooksecurefunc(listing, "UpdateBackButtonEnableState", RefreshNativePostPending)
@@ -1234,7 +1262,7 @@ OpenListingDetails = function(focus)
     parts.commentFallback:Hide()
     parts.commentRetry:Hide()
     parts.commentBlocked = nil
-    if deferredNativeDraft then
+    if deferredComposer or deferredNativeDraft then
         parts.commentHint:SetText("Waiting for WoW to restore its previous listing form.")
         parts.commentBlocked = true
         return
@@ -1328,16 +1356,6 @@ OpenListingDetails = function(focus)
         TrackNativeListingPost(listing)
         if commentEdit ~= edit then
             commentEdit = edit
-            edit:HookScript("OnTextChanged", function(self, fromUser)
-                if not fromUser or not nativeDraft or nativeDraft.edit ~= self or not view:IsVisible() then return end
-                local _, active = addon.ListingState()
-                if active ~= false then addon.EndNativeDraft(); return end
-                local value = addon.NativeListingComment()
-                if value ~= nil then
-                    nativeDraft.text = value
-                    addon.SaveListingComment(value)
-                end
-            end)
             view:HookScript("OnShow", function()
                 local composer = inlineComposer
                 if composer and nativeDraft and nativeDraft.edit == edit then
@@ -1421,7 +1439,7 @@ RefreshCommentEditor = function(activities, catalogComplete)
         parts.commentBlocked = true
     end
     if parts.commentBlocked then
-        if deferredNativeDraft then
+        if deferredComposer or deferredNativeDraft then
             parts.commentHint:SetText("Waiting for WoW to restore its previous listing form.")
             parts.commentRetry:Hide()
             return
@@ -2058,13 +2076,7 @@ loader:SetScript("OnEvent", function(self, event, addonName)
         addon.Refresh()
     elseif event == "PLAYER_REGEN_ENABLED" or event == "LFG_LIST_AVAILABILITY_UPDATE" then
         if not addon.db then return end
-        if event == "PLAYER_REGEN_ENABLED" then
-            if deferredComposer then
-                RestoreCommentControls(deferredComposer)
-                deferredComposer = nil
-            end
-            addon.Refresh()
-        end
+        if event == "PLAYER_REGEN_ENABLED" then addon.Refresh() end
         SearchOnFirstOpen()
     end
     if nativeLauncher then self:UnregisterEvent("ADDON_LOADED") end

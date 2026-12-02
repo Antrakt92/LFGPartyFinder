@@ -169,12 +169,33 @@ assert(not addon.ApplyListingRoleDraft(addon.ListingRoles(), true) and roleWrite
     "borrowing a native form requires readable previous role preferences")
 C_LFGListRoles.GetRoles = nativeGetRoles
 local nativeDraftBeforeFailure = LFGListingFrame
-LFGListingFrame = { ActivityView = { Comment = { EditBox = { GetText = function() return "previous native draft" end } } } }
+local previousDraft = "previous native draft"
+LFGListingFrame = {
+    ActivityView = { Comment = { EditBox = { GetText = function() return previousDraft end } } },
+}
+C_LFGList.ClearCreationTextFields = function()
+    cleared = true
+    previousDraft = ""
+end
+for _, dirty in ipairs({ true, false }) do
+    LFGListingFrame.dirty = dirty
+    LFGListingFrame.IsAnyActivitySelected = function() return not dirty end
+    local accepted, reason = addon.CreateListing()
+    assert(accepted == false and reason and not cleared and roleWrites == writesBeforeMissingCreate
+        and #publications == 0 and previousDraft == "previous native draft",
+        "quick listing preserves an unsent native comment and leaves its roles alone")
+end
+previousDraft = nil
+assert(not addon.CreateListing() and not cleared and roleWrites == writesBeforeMissingCreate and #publications == 0,
+    "quick listing preserves a selected native draft when its comment cannot be read")
+previousDraft = ""
 for _, clearFields in ipairs({
     function() error("native clear failure") end,
     function() return false end,
-    function() end,
+    function() previousDraft = "concurrent native draft" end,
+    function() previousDraft = nil end,
 }) do
+    previousDraft = ""
     C_LFGList.ClearCreationTextFields = clearFields
     local accepted, reason = addon.CreateListing()
     assert(accepted == false and reason and #publications == 0 and submit.enabled,
@@ -340,6 +361,10 @@ assert(find("Button", "List Party") == submit and redStatus())
 active, grouped = false, false
 local nativeActivities, focused, style, nativeCategory = {}, false, nil, nil
 local nativeComment, commentChanged, nativeHidden, nativeShown = ""
+local postedEntryComment = ""
+C_LFGList.GetActiveEntryInfo = function()
+    if active then return { newPlayerFriendly = true, comment = postedEntryComment } end
+end
 local viewVisible = true
 local enforceStockActivityReads = false
 local edit = {
@@ -360,6 +385,7 @@ local nativeView = {
 }
 LFGListingFrame = {
     IsVisible = function() return true end,
+    LoadActiveEntry = function() if active then nativeComment = postedEntryComment end end,
     LoadSoloRoles = function() end,
     UpdatePostButtonEnableState = function(self)
         if enforceStockActivityReads and grouped and self.dirty then
@@ -526,8 +552,9 @@ assert(nativePostClicks == stockClicks + 1, "repeated native posting stays block
 assert(not addon.CreateListing() and not cleared and #publications == directPublications
     and nativeComment == "Already submitted from the Blizzard form",
     "quick listing cannot resubmit or erase the stock comment in flight")
-active = true
+active, postedEntryComment = true, nativeComment
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+LFGListingFrame:LoadActiveEntry()
 local _, stockActive, stockWaiting = addon.ListingState()
 assert(stockActive and not stockWaiting, "a stock success releases the shared wait")
 assert(actualPost.enabled, "stock success restores the enabled state from native rules")
@@ -594,11 +621,32 @@ actualBack.SetEnabled = setBackEnabled
 combat = false
 loader.scripts.OnEvent(loader, "PLAYER_REGEN_ENABLED")
 assert(actualBack.enabled and not select(3, addon.ListingState()), "confirmed Unlist restores normal Back navigation")
+assert(nativeComment == "Already submitted from the Blizzard form")
+cleared = false
+assert(addon.CreateListing() and cleared and nativeComment == "" and #publications == directPublications + 1,
+    "quick relisting clears text from a confirmed old listing while native activities remain selected")
+directPublications = #publications
+active = true
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+active = false
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 LFGListingFrame:SetAllActivities(false)
 
 LFGListingFrame:SetCategorySelection(9)
-LFGListingFrame:SetActivity(5, true)
 nativeComment = "Unrelated Blizzard draft"
+commentChanged(edit, true)
+-- A result can arrive before the stock frame has replaced its text.
+active = true
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+active = false
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+-- The stock listing's OnShow recomputes dirty from its empty selection.
+LFGListingFrame:SetDirty(false)
+cleared = false
+assert(not addon.CreateListing() and not cleared and nativeComment == "Unrelated Blizzard draft",
+    "reopening the stock form preserves newly typed comments even when its dirty flag resets")
+assert(not addon.db.listingComment, "typing in the stock form does not replace the addon draft")
+LFGListingFrame:SetActivity(5, true)
 local writesBeforeSettings = roleWrites
 settings.scripts.OnClick()
 assert(nativeCategory == 9 and nativeActivities[1] == 5 and nativeComment == "Unrelated Blizzard draft")
@@ -846,11 +894,12 @@ retryComment.scripts.OnClick()
 assertInline()
 
 local clearPostPoints, setPostPoint = actualPost.ClearAllPoints, actualPost.SetPoint
+local postAnchorsBlocked = true
 function actualPost:ClearAllPoints()
-    if not combat then clearPostPoints(self) end
+    if not postAnchorsBlocked then clearPostPoints(self) end
 end
 function actualPost:SetPoint(...)
-    if not combat then setPostPoint(self, ...) end
+    if not postAnchorsBlocked then setPostPoint(self, ...) end
 end
 combat = true
 loader.scripts.OnEvent(loader, "PLAYER_REGEN_DISABLED")
@@ -858,11 +907,62 @@ assert(actualPost:GetPoint(1) == "TOPRIGHT" and actualPost:GetFrameStrata() == "
     "the combat model silently denies only the anchor restore")
 combat = false
 loader.scripts.OnEvent(loader, "PLAYER_REGEN_ENABLED")
+assert(not retryComment:IsVisible() and nativeCategory == addon.dungeonCategory,
+    "failed post-combat layout restoration keeps both the editor and native form pending")
+assert(not actualPost.enabled, "the stock Post button cannot act from the detached layout")
+postAnchorsBlocked = false
+local getPostLevel = actualPost.GetFrameLevel
+function actualPost:GetFrameLevel() error("native layout readback temporarily unavailable") end
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(not retryComment:IsVisible() and not actualPost.enabled,
+    "an unavailable layout readback keeps restoration pending")
+actualPost.GetFrameLevel = getPostLevel
+local setPostLevel = actualPost.SetFrameLevel
+local restoredLevels = 0
+function actualPost:SetFrameLevel(level)
+    restoredLevels = restoredLevels + 1
+    if restoredLevels == 1 then addon.Refresh() end
+    setPostLevel(self, level)
+end
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+actualPost.SetFrameLevel = setPostLevel
+assert(restoredLevels == 1, "a reentrant refresh cannot start restoring the same layout again")
+assertRestored()
+assert(retryComment:IsVisible() and nativeCategory == nil)
+retryComment.scripts.OnClick()
+assertInline()
+postAnchorsBlocked = true
+find("Button", "Players").scripts.OnClick()
+assert(actualPost:GetPoint(1) == "TOPRIGHT" and actualPost:GetFrameStrata() == "MEDIUM",
+    "closing the editor outside combat can also leave the native anchors temporarily unavailable")
+postAnchorsBlocked = false
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assertRestored()
 actualPost.ClearAllPoints, actualPost.SetPoint = clearPostPoints, setPostPoint
+settings.scripts.OnClick()
+assertInline()
+local clearNativeDraftText = C_LFGList.ClearCreationTextFields
+nativeComment = "Draft awaiting native text cleanup"
+commentChanged(edit, true)
+C_LFGList.ClearCreationTextFields = function() return false end
+find("Button", "Players").scripts.OnClick()
+assertRestored()
+assert(nativeCategory == addon.dungeonCategory and nativeComment == "Draft awaiting native text cleanup" and nativeRoles.tank,
+    "refusing the comment clear must leave the owned native activity and role pending together")
+settings.scripts.OnClick()
+assert(find("FontString", "Waiting for WoW to restore its previous listing form.") and not retryComment:IsVisible())
+C_LFGList.ClearCreationTextFields = function() nativeComment = ""; return false end
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeCategory == addon.dungeonCategory and not retryComment:IsVisible(),
+    "a refused clear with an observable side effect still waits for a new read")
+C_LFGList.ClearCreationTextFields = clearNativeDraftText
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank and retryComment:IsVisible(),
+    "after an attempted clear, an empty native comment still permits the owned draft cleanup")
+find("Button", "Players").scripts.OnClick()
 local longComment = string.rep("Dungeon notes. ", 12) .. "|rRead this too."
 addon.db.listingComment = longComment
-retryComment.scripts.OnClick()
+settings.scripts.OnClick()
 assertInline()
 local reference = assert(find("FontString", (longComment:gsub("|", "||")))).parent
 local tooltipOwner, tooltipLine, tooltipWrap
