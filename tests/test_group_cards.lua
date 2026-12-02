@@ -321,9 +321,30 @@ search()
 combat = false
 assert(find("Button", "Players (0)") and find("Button", "Groups (1)"),
     "a blocked search preserves both tab counts from the last complete result")
+local getSearchResult = C_LFGList.GetSearchResultInfo
 C_LFGList.GetSearchResultInfo = function() return {} end
 search()
 receiveSearch()
 assert(find("Button", "Players") and find("Button", "Groups"),
     "an unavailable result must not promise a confirmed zero in either tab")
+
+C_LFGList.GetFilteredSearchResults = function() return 3, { 1, 2, 3 } end
+C_LFGList.GetSearchResultInfo = function(id)
+    if id == 2 then return {} end
+    if id == 3 then
+        return { leaderName = "Known player", numMembers = 1, activityIDs = { 1 }, hasSelf = false, isDelisted = false }
+    end
+    return getSearchResult(id)
+end
+search()
+receiveSearch()
+assert(find("FontString", "Partial results  ·  1 player found  ·  0 nearby") and find("Button", "Players (1)"),
+    "an available player remains countable while the results header indicates missing rows")
+find("Button", "Groups (1)").scripts.OnClick()
+assert(find("FontString", "Partial results  ·  1 group"), "the groups header also identifies partial results")
+combat = true
+search()
+combat = false
+assert(find("FontString", "Finish combat before searching.") and find("Button", "Groups (1)"),
+    "a current search warning takes priority over the partial-result note")
 print("Passed group layout, roster and filters, shared class exclusions, and result counts")

@@ -653,7 +653,8 @@ local function RenderResults()
     local source = addon.groups
     if currentView == "players" then source = addon.players end
     local canResetFilters = count == 0 and source ~= nil and #source > 0
-    if not status and count == 0 and addon.searchResultState == "unavailable" then
+    local partial = addon.searchResultState == "unavailable"
+    if not status and count == 0 and partial then
         status = "Some listings are temporarily unavailable. Click Search to refresh."
     end
     if not status then
@@ -676,6 +677,7 @@ local function RenderResults()
                 status = addon.groups and "No groups found for the selected dungeons." or "Choose a dungeon and click Search."
             end
         end
+        if partial then status = "Partial results  ·  " .. status end
     end
     if canResetFilters then
         parts.status:SetPoint("TOPRIGHT", parts.resetFilters, "TOPLEFT", -8, -4)
