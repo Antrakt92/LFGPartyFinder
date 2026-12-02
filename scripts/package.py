@@ -14,6 +14,29 @@ TOC = f"{ADDON}.toc"
 RUNTIME = ("Data.lua", "Finder.lua", "Window.lua")
 FILES = (TOC, *RUNTIME, "CHANGELOG.md", "LICENSE")
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
+RELEASE_VERSION = re.compile(rf"## ({VERSION}) - ")
+FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+
+
+def release_headings(markdown):
+    """Find changelog headings outside top-level code fences and comments."""
+    fence = None
+    in_comment = False
+    for line in re.finditer(r"^.*$", markdown, re.MULTILINE):
+        body = line[0]
+        marker = FENCE.fullmatch(body)
+        if fence:
+            if (
+                marker and marker[1][0] == fence[0]
+                and len(marker[1]) >= len(fence) and not marker[2].strip(" \t")
+            ):
+                fence = None
+        elif in_comment or re.match(r" {0,3}<!--", body):
+            in_comment = "-->" not in body
+        elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
+            fence = marker[1]
+        elif body.startswith("## "):
+            yield line
 
 
 def main():
@@ -42,17 +65,21 @@ def main():
     if tuple(entry for entry in entries if entry and not entry.startswith("#")) != RUNTIME:
         parser.error("TOC file inventory or load order does not match the package")
     changelog = payload["CHANGELOG.md"].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
-    heading = next((line for line in changelog.splitlines() if line.startswith("## ")), "")
-    if not heading.startswith(f"## {version} - "):
+    headings = list(release_headings(changelog))
+    if not headings or not headings[0][0].startswith(f"## {version} - "):
         parser.error("latest changelog version must match the TOC")
-    history_versions = re.findall(rf"^## ({VERSION}) - ", changelog, re.MULTILINE)
+    history_versions = [match[1] for line in headings if (match := RELEASE_VERSION.match(line[0]))]
     if len(history_versions) != len(set(history_versions)):
         parser.error("changelog contains a duplicate release version")
     if args.previous_changelog:
         previous = args.previous_changelog.read_text(encoding="utf-8")
-        first_release = re.search(r"^## ", previous, re.MULTILINE)
-        # The previous release heading must start on its own line.
-        if not first_release or not ("\n" + changelog.rstrip()).endswith("\n" + previous[first_release.start():].rstrip()):
+        first_release = next(release_headings(previous), None)
+        if first_release is None:
+            parser.error("previous changelog has no release heading")
+        history = previous[first_release.start():].rstrip()
+        current = changelog.rstrip()
+        history_start = len(current) - len(history)
+        if not current.endswith(history) or not any(line.start() == history_start for line in headings):
             parser.error("changelog must retain the previous release history")
 
     args.out.mkdir(parents=True, exist_ok=True)
