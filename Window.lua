@@ -1005,9 +1005,10 @@ end
 local function ReadNativeDraftRestoreState(draft)
     local listing = draft.listing
     if listing ~= LFGListingFrame then return end
-    local grouped, active = addon.ListingState()
-    if active == true or (grouped ~= nil and grouped ~= draft.grouped) then return end
-    local complete = active ~= nil and grouped ~= nil
+    local grouped, active, waiting = addon.ListingState()
+    -- A newer accepted post owns the native form even before its active entry arrives.
+    if waiting or active == true or (grouped ~= nil and grouped ~= draft.grouped) then return end
+    local complete = active ~= nil and grouped ~= nil and not addon.HasUnreadableListingRoleDraft(draft.roleChange)
     local rawCategory = listing:GetCategorySelection()
     local category = read(rawCategory, "number")
     if category and category ~= addon.dungeonCategory then return end
@@ -1018,7 +1019,6 @@ local function ReadNativeDraftRestoreState(draft)
         if selected == nil or (draft.prepared and read(listing.selectedActivities, "number") == nil) then
             complete = false
         end
-        if addon.HasUnreadableListingRoleDraft(draft.roleChange) then complete = false end
     elseif not category then
         complete = false
     end
@@ -1043,6 +1043,7 @@ local function RestoreNativeDraft(draft, category, comment)
         local cleared, result = pcall(C_LFGList.ClearCreationTextFields)
         if not cleared or read(result, "boolean") == false or addon.NativeListingComment() ~= "" then return false end
     end
+    if addon.RestoreListingRoleDraft(draft.roleChange) == false then return false end
     if not category then
         -- Blizzard can discard the selection table without releasing its count.
         if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then
@@ -1050,13 +1051,11 @@ local function RestoreNativeDraft(draft, category, comment)
             listing:SetDirty(false)
             RestoreNativeDraftOptions(listing, before, draft.data)
         end
-        addon.RestoreListingRoleDraft(draft.roleChange)
         return true
     end
     -- Stock checks each selected activity while dirty, even when we are
     -- removing an activity that has just disappeared from the catalog.
     listing:SetDirty(false)
-    addon.RestoreListingRoleDraft(draft.roleChange)
     listing:SetAllActivities(false)
     if before.category and before.category ~= category then
         listing:SetCategorySelection(before.category)
@@ -1344,7 +1343,13 @@ OpenListingDetails = function(focus)
         draft.prepared = true
     end
     if view:IsShown() then
-        LFGListingActivityView_UpdateActivities(view)
+        if not pcall(LFGListingActivityView_UpdateActivities, view) then
+            ReleaseNativeDraft(draft)
+            parts.commentHint:SetText("WoW could not refresh the listing form.")
+            parts.commentBlocked = true
+            parts.commentRetry:SetShown(not deferredNativeDraft)
+            return
+        end
         if commentListing ~= listing then
             commentListing = listing
             hooksecurefunc(listing, "UpdatePostButtonEnableState", function(self)

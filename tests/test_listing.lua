@@ -813,6 +813,20 @@ assert(find("Button", "Open Blizzard form"):IsVisible())
 LFGListingFrame.SetActivity = setActivity
 find("Button", "Players").scripts.OnClick()
 
+local updateNativeActivities = LFGListingActivityView_UpdateActivities
+LFGListingActivityView_UpdateActivities = function() error("native activity data temporarily missing") end
+settings.scripts.OnClick()
+assertRestored()
+assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank,
+    "a failed native row refresh must roll back borrowed activities and roles")
+local retryNativeActivityView = assert(find("Button", "Open comment field"))
+LFGListingActivityView_UpdateActivities = updateNativeActivities
+retryNativeActivityView.scripts.OnClick()
+assertInline()
+find("Button", "Players").scripts.OnClick()
+assertRestored()
+assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank)
+
 settings.scripts.OnClick()
 assertInline()
 nativeComment = "A newer Blizzard draft"
@@ -939,6 +953,59 @@ postAnchorsBlocked = false
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assertRestored()
 actualPost.ClearAllPoints, actualPost.SetPoint = clearPostPoints, setPostPoint
+do
+    local setNativeRoles = C_LFGListRoles.SetRoles
+    for _, clearCategory in ipairs({ false, true }) do
+        settings.scripts.OnClick()
+        assertInline()
+        local selectedActivities = LFGListingFrame.selectedActivities
+        assert(selectedActivities > 0)
+        C_LFGListRoles.SetRoles = function()
+            if clearCategory then error("native role setter temporarily unavailable") end
+            return false
+        end
+        if clearCategory then LFGListingFrame:ClearCategorySelection() end
+        find("Button", "Players").scripts.OnClick()
+        assertRestored()
+        assert(LFGListingFrame.selectedActivities == selectedActivities and nativeRoles.tank and not nativeRoles.healer,
+            "a failed role restore retains the owned native draft until its role setter recovers")
+        settings.scripts.OnClick()
+        assert(find("FontString", "Waiting for WoW to restore its previous listing form.") and not retryComment:IsVisible())
+        C_LFGListRoles.SetRoles = setNativeRoles
+        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+        assert(nativeRoles.healer and not nativeRoles.tank and nativeCategory == nil and LFGListingFrame.selectedActivities == 0,
+            "role recovery also finishes restoring the native activity selection")
+        assert(retryComment:IsVisible())
+        find("Button", "Players").scripts.OnClick()
+    end
+    settings.scripts.OnClick()
+    assertInline()
+    local allowRollback = false
+    C_LFGListRoles.SetRoles = function(selection, limit)
+        -- Applying an identical role need not emit a new role update.
+        if selection.tank and nativeRoles.tank then return true end
+        if not allowRollback then return false end
+        return setNativeRoles(selection, limit)
+    end
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+    allowRollback = true
+    local oldCreate = C_LFGList.CreateListing
+    C_LFGList.CreateListing = function() return true end
+    assert(addon.CreateListing() and select(3, addon.ListingState()))
+    assert(nativeRoles.tank and not nativeRoles.healer and nativeCategory == addon.dungeonCategory,
+        "an older comment editor cannot restore roles or clear activities after a newer post starts")
+    C_LFGList.CreateListing = oldCreate
+    C_LFGListRoles.SetRoles = setNativeRoles
+    active = true
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    active = false
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    LFGListingFrame:SetAllActivities(false)
+    LFGListingFrame:ClearCategorySelection()
+    LFGListingFrame:SetDirty(false)
+    setNativeRoles({ tank = false, healer = true, dps = false }, false)
+end
 settings.scripts.OnClick()
 assertInline()
 local clearNativeDraftText = C_LFGList.ClearCreationTextFields
