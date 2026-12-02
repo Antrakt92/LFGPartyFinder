@@ -1187,8 +1187,9 @@ function addon.ShouldSuggestInvite()
 end
 
 function addon.Act(entry)
+    if InCombatLockdown() then return false, "Finish combat before inviting or asking to join." end
     local now = GetTime()
-    if InCombatLockdown() or now < nextAction then return end
+    if now < nextAction then return end
     local target = ActionTarget(entry)
     if not target then return end
 

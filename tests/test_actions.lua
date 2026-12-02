@@ -73,8 +73,11 @@ assert(blocked == false and reason and #calls == 0, "a full dungeon party neithe
 partyCount, canInvite = 0, false
 assert(addon.Act(solo) == false and #calls == 0, "native invite permission cannot be skipped")
 canInvite, combat = true, true
-addon.Act(solo)
-assert(#calls == 0)
+for _, entry in ipairs({ solo, group }) do
+    local allowed, combatError = addon.Act(entry)
+    assert(allowed == false and combatError and combatError:find("combat", 1, true) and #calls == 0,
+        "combat blocks the card action and explains why without using the action cooldown")
+end
 combat, confirmInvite = false, true
 addon.Act(solo)
 assertAction("invite", "Solo")
