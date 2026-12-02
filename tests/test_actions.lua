@@ -1,6 +1,6 @@
 -- Run with Lua 5.1 and pass the addon directory as the first argument.
 local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
-local addon, _, _, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
+local addon, _, deferred, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
 
 local now, partyCount = 1, 0
 local canInvite, lockdown, confirmInvite, inviteThrows, combat = true, false, false, false, false
@@ -56,7 +56,10 @@ C_LFGList.GetSearchResultLeaderInfo = function() return {} end
 addon.db.manualDungeonSelection = true
 addon.db.activities = { [1] = true, [2] = true }
 search()
+local timerCount = #deferred
 events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+assert(#deferred == timerCount + 1)
+table.remove(deferred)()
 local solo, group = assert(addon.players[1]), assert(addon.groups[1])
 local function assertAction(kind, target, pattern)
     local call = assert(table.remove(calls, 1))

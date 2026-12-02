@@ -3,6 +3,7 @@ local read = addon.Read
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
+local ProcessSearchCompletion, searchEvents
 local searchTimeout, searchDrainGrace = 6, 1
 local listingPending, uncertainCreate
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
@@ -324,6 +325,13 @@ local function DispatchQueuedSearch()
     end)
 end
 
+local function FlushSearchEvents()
+    local events = searchEvents
+    if not events then return end
+    searchEvents = nil
+    for _, run in ipairs(events) do run() end
+end
+
 local function BeginSearchDrain(remainingCompletions)
     -- Native search events have no request ID. Wait briefly for up to two
     -- retired or overlapping requests before dispatching another search.
@@ -331,6 +339,8 @@ local function BeginSearchDrain(remainingCompletions)
     local drain = { remainingCompletions = math.min(alreadyDraining + remainingCompletions, 2) }
     drainingSearch = drain
     C_Timer.After(searchDrainGrace, function()
+        if drainingSearch ~= drain then return end
+        FlushSearchEvents()
         if drainingSearch ~= drain then return end
         drainingSearch = nil
         DispatchQueuedSearch()
@@ -389,18 +399,24 @@ function addon.Search(canRetry, onInterrupted)
 
     local request = { activities = activities, canRetry = canRetry, onInterrupted = onInterrupted }
     ResetSearchResults("Searching…")
-    pending, callingSearch = request, true
+    pending, callingSearch = request, request
     local ok, result = pcall(C_LFGList.Search, category, 0, 0, SearchLanguageFilter(), false, nil, ids)
     callingSearch = nil
-    if request.failed then return false end
+    if request.failed then
+        ProcessSearchCompletion(false, request, nil, true)
+        return false
+    end
     if pending == request and (not ok or read(result, "boolean") == false) then
         pending, addon.status = nil, "Group Finder refused the search."
         changed()
         return false
     end
+    if request.received then ProcessSearchCompletion(true, request, request.received, true) end
     changed()
     if pending == request then
         C_Timer.After(searchTimeout, function()
+            if pending ~= request then return end
+            FlushSearchEvents()
             if pending ~= request then return end
             pending = nil
             BeginSearchDrain(1)
@@ -417,8 +433,13 @@ end
 if type(C_LFGList.Search) == "function" then
     hooksecurefunc(C_LFGList, "Search", function()
         if callingSearch then return end
-        local overlaps = pending ~= nil or foreignSearch ~= nil
-        local token = { remainingCompletions = overlaps and 2 or 1 }
+        local outstanding = pending and 1 or 0
+        if foreignSearch then outstanding = outstanding + foreignSearch.remainingCompletions end
+        if drainingSearch then
+            outstanding = outstanding + drainingSearch.remainingCompletions
+            drainingSearch = nil
+        end
+        local token = { remainingCompletions = math.min(outstanding + 1, 2) }
         foreignSearch = token
         local deferredRetry = queuedSearch and queuedSearch.canDispatch and queuedSearch
         if deferredRetry then queuedSearch = nil end
@@ -433,6 +454,8 @@ if type(C_LFGList.Search) == "function" then
             C_Timer.After(0, changed)
         end
         C_Timer.After(searchTimeout, function()
+            if foreignSearch ~= token then return end
+            FlushSearchEvents()
             if foreignSearch ~= token then return end
             foreignSearch = nil
             BeginSearchDrain(token.remainingCompletions)
@@ -685,9 +708,9 @@ local function RefreshOwnedResults()
     changed()
 end
 
-local function PruneReportedResults()
+local function PruneReportedResults(filtered)
     if not activeResults.ids or openingRetry then return end
-    local filtered = ResultSnapshot()
+    filtered = filtered or ResultSnapshot()
     if not filtered.complete then return end
     -- A native report can hide a row without removing its detail record.
     -- Only remove IDs from the snapshot this addon already owns.
@@ -702,8 +725,7 @@ local function PruneReportedResults()
     RefreshOwnedResults()
 end
 
-local function FinishSearch(request)
-    local snapshot = ResultSnapshot()
+local function FinishSearch(request, snapshot)
     local players, groups, unavailable, otherActivities = CollectResults(request.activities, snapshot)
     -- Received supplies no request ID. A response known to cover only other
     -- activities cannot complete this request, even if it arrived after a timeout.
@@ -744,6 +766,47 @@ local function FinishSearch(request)
             ShowResults(request, updatedPlayers, updatedGroups, unavailable)
         end
     end)
+end
+
+ProcessSearchCompletion = function(received, request, snapshot, inline)
+    if not inline and ConsumeUnownedSearchCompletion() then return end
+    if not request or pending ~= request then return end
+    if received and not request.discard then
+        FinishSearch(request, snapshot)
+        return
+    end
+    pending = nil
+    if not received and not request.discard then
+        if not request.keepStatus then addon.status = "Search failed. Try again." end
+        if not inline and request.onInterrupted then request.onInterrupted() end
+    end
+    changed()
+    DispatchQueuedSearch()
+end
+
+local function DeferSearchEvent(callback)
+    if searchEvents then
+        searchEvents[#searchEvents + 1] = callback
+        return
+    end
+    -- A native call can emit events before its secure post-hook identifies the owner.
+    local events = { callback }
+    searchEvents = events
+    C_Timer.After(0, function()
+        if searchEvents == events then FlushSearchEvents() end
+    end)
+end
+
+local function ObserveSearchCompletion(received)
+    if callingSearch then
+        -- Wait for the direct API call's final outcome before treating inline rows as a success.
+        if received then callingSearch.received = ResultSnapshot() else callingSearch.failed = true end
+        return
+    end
+    local request = pending
+    -- Discarded requests never become current again. Only an owned, current response needs its IDs.
+    local snapshot = received and request and not request.discard and ResultSnapshot()
+    DeferSearchEvent(function() ProcessSearchCompletion(received, request, snapshot) end)
 end
 
 local treeRoles = { WARRIOR = {"dps", "dps", "tank"}, PALADIN = {"healer", "tank", "dps"},
@@ -1235,34 +1298,21 @@ events:SetScript("OnEvent", function(_, event, ...)
                 UIErrorsFrame:AddMessage(listingRefusedMessage, 1, 0.32, 0.24)
             end
         end
-    elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" then
-        if ConsumeUnownedSearchCompletion() then return end
-        if pending and pending.discard then
-            pending = nil
-            changed()
-            DispatchQueuedSearch()
-        elseif pending then
-            FinishSearch(pending)
-        end
-    elseif event == "LFG_LIST_SEARCH_FAILED" then
-        if ConsumeUnownedSearchCompletion() then return end
-        if pending then
-            local request = pending
-            request.failed = true
-            if not request.discard and not request.keepStatus then
-                addon.status = "Search failed. Try again."
-            end
-            pending = nil
-            -- The dispatch caller handles a refusal returned from the native search call.
-            if not request.discard and not callingSearch and request.onInterrupted then request.onInterrupted() end
-            changed()
-            DispatchQueuedSearch()
-        end
+    elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" or event == "LFG_LIST_SEARCH_FAILED" then
+        ObserveSearchCompletion(event == "LFG_LIST_SEARCH_RESULTS_RECEIVED")
     elseif event == "REPORT_PLAYER_RESULT" then
         local outcome, reportType = ...
         if read(outcome, "number") == Enum.SendReportResult.Success
             and read(reportType, "number") == Enum.ReportType.GroupFinderPosting then
-            PruneReportedResults()
+            if searchEvents then
+                local query = pending and pending.activities or activeQuery
+                local filtered = ResultSnapshot()
+                DeferSearchEvent(function()
+                    if activeQuery == query then PruneReportedResults(filtered) end
+                end)
+            else
+                PruneReportedResults()
+            end
         end
     elseif event == "LFG_LIST_SEARCH_RESULT_UPDATED" then
         local resultID = read((...), "number")

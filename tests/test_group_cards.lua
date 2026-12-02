@@ -1,6 +1,13 @@
 -- Run with Lua 5.1 and pass the addon directory as the first argument.
 local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
-local addon, frames, _, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
+local addon, frames, deferred, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
+
+local function receiveSearch()
+    local timerCount = #deferred
+    events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    assert(#deferred == timerCount + 1)
+    table.remove(deferred)()
+end
 
 local function find(kind, label)
     for _, frame in ipairs(frames) do
@@ -46,7 +53,7 @@ C_LFGList.GetSearchResultMemberCounts = function(id)
     return { TANK = 1, DAMAGER = 2, HEALER_REMAINING = 1, WARRIOR = 1, ROGUE = classCountsAvailable and 3 or nil }
 end
 search()
-events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+receiveSearch()
 assert(addon.db.fitsMe == true and find("Button", "Groups (1)"), "the default filter applies to the results counter")
 find("Button", "Groups (1)").scripts.OnClick()
 local room = find("Button", "Fits me")
@@ -171,7 +178,7 @@ assert(tooltip[#tooltip] == "Ask to Join")
 
 roster[2].assignedRole = "NONE"
 search()
-events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+receiveSearch()
 assert(slots[4].unknownRole:IsVisible() and slots[4].classBar:IsVisible()
     and not slots[5]:IsVisible(), "a known class stays visible when its individual role is unknown")
 local red, green, blue = unpack(slots[4].classBar.textureColor)
@@ -180,7 +187,7 @@ roster[2].assignedRole = "DAMAGER"
 
 C_LFGList.GetSearchResultPlayerInfo = function() end
 search()
-events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+receiveSearch()
 assert(not slots[1].classBar:IsVisible() and slots[1].roleIcon:IsVisible(), "refresh clears old class colors")
 local filterRow = find("FontString", "Has roles").parent
 local tank, healer
@@ -228,7 +235,7 @@ assert(find("Button", "Groups (1)") and find("FontString", "Other group"))
 assert(not mage:GetChecked() and not priest:GetChecked())
 classCountsAvailable = false
 search()
-events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+receiveSearch()
 assert(find("Button", "Groups (0)"), "a partial class count cannot confirm the group has none of the excluded classes")
 assert(find("FontString", "No groups match your filters."))
 local resetFilters = find("Button", "Reset filters")
@@ -308,7 +315,7 @@ assert(not next(addon.db.searchLanguages) and find("DropdownButton", "Languages"
 
 C_LFGList.GetFilteredSearchResults = function() return 1, { 1 } end
 search()
-events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+receiveSearch()
 combat = true
 search()
 combat = false
@@ -316,7 +323,7 @@ assert(find("Button", "Players (0)") and find("Button", "Groups (1)"),
     "a blocked search preserves both tab counts from the last complete result")
 C_LFGList.GetSearchResultInfo = function() return {} end
 search()
-events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+receiveSearch()
 assert(find("Button", "Players") and find("Button", "Groups"),
     "an unavailable result must not promise a confirmed zero in either tab")
 print("Passed group layout, roster and filters, shared class exclusions, and result counts")

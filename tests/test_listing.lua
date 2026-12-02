@@ -1234,7 +1234,10 @@ C_LFGList.GetSearchResultLeaderInfo = function()
 end
 addon.db.fitsMe = false -- The comment test includes a group with unreported vacancies.
 search()
+local timersBeforeSearchResult = #deferred
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+assert(#deferred == timersBeforeSearchResult + 1)
+table.remove(deferred, #deferred)()
 local card = assert(find("FontString", "Commenter")).parent
 assert(card.commentMark:IsVisible() and not find("FontString", "Quiet").parent.commentMark:IsVisible())
 assert(not find("FontString", "Restricted").parent.commentMark:IsVisible())

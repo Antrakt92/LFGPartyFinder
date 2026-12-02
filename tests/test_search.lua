@@ -3,7 +3,7 @@ local root = arg[1] or "."
 local addon = {}
 local requests, timers, visibleIDs, results = {}, {}, {}, {}
 local level, combat, clock = 32, false, 0
-local searchRejected, searchFailedInline = false, false
+local searchRejected, searchFailedInline, searchReceivedInline = false, false, false
 local activities = {
     [10] = { shortName = "", groupFinderActivityGroupID = 0, orderIndex = 0, fullName = "Eligible dungeon", minLevelSuggestion = 20, maxLevelSuggestion = 60, maxNumPlayers = 5 },
     [20] = { shortName = "", groupFinderActivityGroupID = 0, orderIndex = 0, fullName = "Higher dungeon", minLevelSuggestion = 33, maxLevelSuggestion = 60 },
@@ -63,6 +63,7 @@ C_LFGList = {
     Search = function(category, _, _, languages, _, _, ids)
         requests[#requests + 1] = { category = category, ids = ids, languages = languages }
         if searchRejected then return false end
+        if searchReceivedInline then fire("LFG_LIST_SEARCH_RESULTS_RECEIVED") end
         if searchFailedInline then fire("LFG_LIST_SEARCH_FAILED") end
     end,
 }
@@ -86,6 +87,12 @@ end
 local function receive(...)
     visibleIDs = {...}
     fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    advance(0)
+end
+
+local function searchFailed()
+    fire("LFG_LIST_SEARCH_FAILED")
+    advance(0)
 end
 
 PartyFinderForeverDB = { manualDungeonSelection = "false", activities = { [10] = false, [20] = true, ["30"] = true } }
@@ -161,7 +168,7 @@ level = 33
 selectDungeons(20)
 before = #requests
 assert(addon.Search() and #requests == before)
-fire("LFG_LIST_SEARCH_FAILED")
+searchFailed()
 advance(0)
 assert(#requests == before + 1 and requests[#requests].ids[1] == 20, "a click after changing selections survives a discarded search failure")
 receive(4)
@@ -226,7 +233,7 @@ end
 
 assertTimedOutSearchDrains(function() receive(3) end)
 assertTimedOutSearchDrains(function() receive() end)
-assertTimedOutSearchDrains(function() fire("LFG_LIST_SEARCH_FAILED") end)
+assertTimedOutSearchDrains(searchFailed)
 
 assert(addon.Search())
 advance(6)
@@ -255,7 +262,7 @@ before = #requests
 assert(addon.Search())
 advance(6)
 assert(#requests == before, "a native timeout starts a drain before the queued search")
-fire("LFG_LIST_SEARCH_FAILED")
+searchFailed()
 advance(0)
 assert(#requests == before + 1)
 receive(1)
@@ -266,7 +273,7 @@ C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
 before = #requests
 assert(addon.Search())
 advance(6)
-fire("LFG_LIST_SEARCH_FAILED")
+searchFailed()
 advance(0)
 assert(#requests == before, "an overlapped native timeout can drain two unowned completions in one grace interval")
 receive(3)
@@ -378,7 +385,7 @@ assertInterruptedOpeningSearch("retry")
 
 local interruptions = 0
 assert(addon.Search(function() return true end, function() interruptions = interruptions + 1 end))
-fire("LFG_LIST_SEARCH_FAILED")
+searchFailed()
 assert(interruptions == 1, "an asynchronous failure makes the first search eligible on reopen")
 assert(addon.Search(function() return true end, function() interruptions = interruptions + 1 end))
 advance(6)
@@ -389,11 +396,11 @@ assert(addon.Search(function() return true end, function() interruptions = inter
 receive()
 advance(1)
 assert(#requests == before + 2)
-fire("LFG_LIST_SEARCH_FAILED")
+searchFailed()
 assert(interruptions == 3, "failure of the single opening retry also restores opening eligibility")
 assert(addon.Search(function() return true end, function() interruptions = interruptions + 1 end))
 addon.SelectionChanged()
-fire("LFG_LIST_SEARCH_FAILED")
+searchFailed()
 assert(interruptions == 3, "an explicitly changed selection does not become an automatic opening retry")
 
 combat = true
@@ -777,7 +784,7 @@ assert(addon.Search() and #requests[#requests].ids == 2 and addon.status == "Sea
 receive(1, 4)
 assert(not addon.status and #addon.players == 2, "a newly completed search clears the blocked status")
 
-for index, settle in ipairs({ function() receive(1) end, function() fire("LFG_LIST_SEARCH_FAILED") end,
+for index, settle in ipairs({ function() receive(1) end, searchFailed,
     function() advance(6) end }) do
     assert(addon.Search())
     combat = true
@@ -926,5 +933,103 @@ assert(addon.Search())
 receive(999)
 assert(addon.searchResultState == "complete" and #addon.players == 0, "missing details for a removed ID are not restricted")
 canaccessvalue = accessibleValue
+
+local interruptionStatus
+assert(addon.Search(function() return true end, function() interruptionStatus = addon.status end))
+searchFailedInline = true
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+searchFailedInline = false
+assert(interruptionStatus == "Click Search to refresh.", "the native hook reports ownership loss with no false local failure")
+before = #requests
+assert(addon.Search() and #requests == before)
+advance(0)
+assert(#requests == before, "an inline foreign failure does not consume the overlapping local completion")
+receive(201)
+advance(0)
+assert(#requests == before + 1 and #addon.players == 0,
+    "an inline foreign failure releases its wait without adopting the displaced local reply")
+receive(201)
+
+before = #requests
+visibleIDs = { 201 }
+searchReceivedInline, searchFailedInline = true, true
+assert(not addon.Search(function() return true end), "an inline failure supersedes an earlier inline completion")
+searchReceivedInline, searchFailedInline = false, false
+advance(1)
+assert(#requests == before + 1 and #addon.players == 0 and addon.status == "Search failed. Try again.",
+    "a failed direct call neither displays its inline rows nor retries")
+
+assert(addon.Search())
+advance(6)
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+before = #requests
+assert(addon.Search())
+advance(1)
+receive(201)
+advance(0)
+assert(#requests == before, "an overlapping native search retains the timed-out completion even after its old grace expires")
+receive(201)
+advance(0)
+assert(#requests == before + 1 and #addon.players == 0)
+receive(201)
+
+assert(addon.Search())
+visibleIDs = { 1, 201 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+visibleIDs = { 201 }
+fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
+advance(0)
+assert(#addon.players == 1 and addon.players[1].id == 201,
+    "a report arriving before completion replay removes its result even when the detail record still exists")
+
+searchFailedInline = true
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+searchFailedInline = false
+advance(0)
+before = #requests
+assert(addon.Search() and #requests == before + 1,
+    "an explicit click immediately after a replayed foreign refusal can start without waiting")
+receive(201)
+
+assert(addon.Search())
+visibleIDs = { 201 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+searchFailedInline = true
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+searchFailedInline = false
+before = #requests
+assert(addon.Search() and #requests == before)
+advance(0)
+assert(#requests == before + 1 and #addon.players == 0,
+    "a queued normal reply and a same-frame inline native refusal are drained in event order")
+receive(201)
+
+assert(addon.Search())
+visibleIDs = { 201 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+visibleIDs = { 202 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+advance(0)
+assert(#addon.players == 1 and addon.players[1].id == 201,
+    "the first delivered reply keeps its captured result IDs when the global list changes before replay")
+
+assert(addon.Search())
+clock = clock + 6
+visibleIDs = { 201 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+advance(0)
+assert(#addon.players == 1 and addon.players[1].id == 201 and not addon.status,
+    "an owned reply observed at the deadline is processed before the timeout")
+
+visibleIDs = { 201 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED") -- No local request owns this completion.
+fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
+visibleIDs = { 202 }
+searchReceivedInline = true
+assert(addon.Search())
+searchReceivedInline = false
+advance(0)
+assert(#addon.players == 1 and addon.players[1].id == 202,
+    "a deferred report cannot prune a newer search that completed inline")
 
 print("Passed search ownership, late results, queued changes, refresh isolation, DB normalization and retry bounds")
