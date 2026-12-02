@@ -1032,6 +1032,36 @@ advance(0)
 assert(#addon.players == 1 and addon.players[1].id == 202,
     "a deferred report cannot prune a newer search that completed inline")
 
+local availableMap
+local playerInfo = C_LFGList.GetSearchResultPlayerInfo
+local zoneText, maps = GetRealZoneText, C_Map
+function GetRealZoneText() end
+C_Map = { GetMapInfo = function() return availableMap end, GetAreaInfo = function() end }
+C_LFGList.GetSearchResultPlayerInfo = function() return { areaName = "Stormwind City" } end
+activities[10].mapID, activities[10].maxNumPlayers = 34, nil
+assert(addon.Search())
+receive(201)
+assert(not addon.players[1].activity.capacity and not addon.players[1].rank)
+before = #requests
+availableMap, activities[10].maxNumPlayers = { name = "Stormwind City" }, 5
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(#requests == before and addon.players[1].activity.capacity == 5 and addon.players[1].rank == 2,
+    "an availability event enriches existing search results without dispatching a new query")
+availableMap, activities[10].maxNumPlayers = nil, nil
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(addon.players[1].activity.capacity == 5 and addon.players[1].rank == 2,
+    "a later partial metadata read cannot erase still-reliable capacity or proximity")
+activities[10].mapID, activities[10].maxNumPlayers = 0, 0
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(addon.players[1].activity.capacity == 5 and addon.players[1].rank == 2,
+    "zero map and capacity placeholders cannot erase known metadata")
+activities[10].mapID = 90
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(not addon.players[1].rank, "a confirmed map change retires the previous map's proximity aliases")
+activities[10].mapID, activities[10].maxNumPlayers = nil, 5
+GetRealZoneText, C_Map = zoneText, maps
+C_LFGList.GetSearchResultPlayerInfo = playerInfo
+
 Enum.LFGEntryGeneralPlaystyle = { None = 0, Learning = 1, FunRelaxed = 2 }
 Enum.LFGEntryVoiceMode = { None = 0, Discord = 2 }
 local preferred = addon.PreferredRole

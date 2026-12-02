@@ -83,6 +83,11 @@ local function SearchLanguageFilter()
     return filter
 end
 
+local function ReadPositiveInteger(value)
+    local number = read(value, "number")
+    if number and number > 0 and number % 1 == 0 then return number end
+end
+
 function addon.Activities()
     local entries = {}
     local groups = {}
@@ -134,7 +139,7 @@ function addon.Activities()
                 end
                 entries[#entries + 1] = { id = id, name = hasShortName and shortName ~= "" and shortName or name,
                     fullName = name, min = min, max = max, order = order or 0, group = group,
-                    recommended = recommended, capacity = read(info.maxNumPlayers, "number") }
+                    recommended = recommended, capacity = ReadPositiveInteger(info.maxNumPlayers) }
             end
         else
             complete = false
@@ -246,15 +251,47 @@ end
 local function QuerySnapshot(entries)
     local ids, activities = {}, {}
     local faction = read(UnitFactionGroup("player"), "string")
-    for _, entry in ipairs(entries) do
+    for index, entry in ipairs(entries) do
         local info = read(C_LFGList.GetActivityInfoTable(entry.id), "table")
         if info then
+            local mapID = ReadPositiveInteger(info.mapID)
             ids[#ids + 1] = entry.id
-            activities[entry.id] = { id = entry.id, name = entry.name, order = #ids, zones = addon.ActivityZones(info, faction),
-                capacity = read(info.maxNumPlayers, "number") }
+            activities[entry.id] = { id = entry.id, name = entry.name, fullName = entry.fullName, order = index,
+                zones = addon.ActivityZones({ fullName = entry.fullName, mapID = mapID }, faction),
+                capacity = ReadPositiveInteger(info.maxNumPlayers), mapID = mapID, faction = faction }
         end
     end
     return ids, activities
+end
+
+local function RefreshQueryMetadata(query, entries)
+    local _, latest = QuerySnapshot(entries)
+    local updated = false
+    for id, activity in pairs(latest) do
+        local existing = query[id]
+        local changedLocation = activity.fullName ~= existing.fullName
+            or (activity.mapID and existing.mapID and activity.mapID ~= existing.mapID)
+            or (activity.faction and existing.faction and activity.faction ~= existing.faction)
+        if changedLocation then
+            existing.zones = {}
+            updated = true
+        end
+        for area, rank in pairs(activity.zones) do
+            if existing.zones[area] ~= rank then
+                existing.zones[area] = rank
+                updated = true
+            end
+        end
+        local capacity = activity.capacity or existing.capacity
+        if activity.name ~= existing.name or activity.order ~= existing.order or capacity ~= existing.capacity then
+            existing.name, existing.order, existing.capacity = activity.name, activity.order, capacity
+            updated = true
+        end
+        existing.fullName = activity.fullName
+        existing.mapID = activity.mapID or existing.mapID
+        existing.faction = activity.faction or existing.faction
+    end
+    return updated
 end
 
 local function changed()
@@ -289,7 +326,7 @@ local function MarkSelectionUncertain()
     for _, entry in ipairs(addon.groups or {}) do entry.target = nil end
 end
 
-local function ReconcileQuerySelection()
+local function ReconcileQuerySelection(refreshMetadata)
     local query = pending and not pending.discard and pending.activities or activeQuery
     local hasQuery = next(query) ~= nil
     if not hasQuery and addon.status ~= catalogLoadingStatus then return true end
@@ -316,7 +353,8 @@ local function ReconcileQuerySelection()
     if recovered and addon.status == catalogLoadingStatus then
         if activeResults.ids then addon.status = nil else addon.status = PreviousResultsStatus() end
     end
-    return true, recovered
+    local updated = (refreshMetadata or recovered) and RefreshQueryMetadata(query, selectedActivities)
+    return true, recovered or updated
 end
 
 local function DispatchQueuedSearch()
@@ -1355,9 +1393,9 @@ events:SetScript("OnEvent", function(_, event, ...)
             end
             if active == true and addon.EndNativeDraft then addon.EndNativeDraft() end
         end
-        local matched, recovered = ReconcileQuerySelection()
+        local matched, refreshResults = ReconcileQuerySelection(event == "LFG_LIST_AVAILABILITY_UPDATE")
         if not matched then return end
-        if recovered and not pending and not openingRetry and activeResults.ids then
+        if refreshResults and not pending and not openingRetry and activeResults.ids then
             StoreResults(CollectResults(activeQuery, activeResults))
         end
         changed()
