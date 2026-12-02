@@ -1032,4 +1032,25 @@ advance(0)
 assert(#addon.players == 1 and addon.players[1].id == 202,
     "a deferred report cannot prune a newer search that completed inline")
 
+Enum.LFGEntryGeneralPlaystyle = { None = 0, Learning = 1, FunRelaxed = 2 }
+Enum.LFGEntryVoiceMode = { None = 0, Discord = 2 }
+local preferred = addon.PreferredRole
+addon.PreferredRole = function() return "healer" end
+addon.db.listingPlaystyle, addon.db.listingVoice = "removed-style", "removed-voice"
+addon.db.listingRoles = { tank = "false", removed = true }
+addon.InitializeSettings()
+assert(addon.db.listingPlaystyle == "FunRelaxed" and addon.db.listingVoice == "None" and addon.ListingRoles().healer,
+    "unknown menu choices and malformed saved roles recover their real defaults")
+addon.db.listingPlaystyle = "None"
+addon.InitializeSettings()
+assert(addon.db.listingPlaystyle == "FunRelaxed", "the native unset playstyle is not an addon menu choice")
+addon.db.listingPlaystyle, addon.db.listingVoice = "Learning", "Discord"
+addon.db.listingRoles = { tank = false, healer = false, dps = false }
+addon.InitializeSettings()
+local roles = addon.ListingRoles()
+assert(addon.db.listingPlaystyle == "Learning" and addon.db.listingVoice == "Discord"
+    and not roles.tank and not roles.healer and not roles.dps,
+    "valid stored preferences, including explicitly unchecking every role, are retained")
+addon.PreferredRole = preferred
+
 print("Passed search ownership, late results, queued changes, refresh isolation, DB normalization and retry bounds")

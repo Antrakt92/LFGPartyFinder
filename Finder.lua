@@ -39,6 +39,22 @@ function addon.InitializeSettings()
             addon.db[key] = type(value) == "table" and {} or value
         end
     end
+    local playstyles = Enum and Enum.LFGEntryGeneralPlaystyle
+    local voices = Enum and Enum.LFGEntryVoiceMode
+    if playstyles and (addon.db.listingPlaystyle == "None" or not read(playstyles[addon.db.listingPlaystyle], "number")) then
+        addon.db.listingPlaystyle = addon.defaults.listingPlaystyle
+    end
+    if voices and not read(voices[addon.db.listingVoice], "number") then
+        addon.db.listingVoice = addon.defaults.listingVoice
+    end
+    local savedRoles = read(addon.db.listingRoles, "table")
+    local roles, hasSavedRole = {}, false
+    for _, role in ipairs(addon.roles) do
+        local enabled = savedRoles and read(savedRoles[role.key], "boolean")
+        if enabled ~= nil then hasSavedRole = true end
+        roles[role.key] = enabled == true
+    end
+    addon.db.listingRoles = hasSavedRole and roles or nil
     if type(addon.db.manualDungeonSelection) ~= "boolean" then addon.db.manualDungeonSelection = nil end
     for id, selected in pairs(addon.db.activities) do
         if type(id) ~= "number" or id <= 0 or id == math.huge or id % 1 ~= 0 or selected ~= true then
