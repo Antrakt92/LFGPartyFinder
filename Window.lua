@@ -653,6 +653,9 @@ local function RenderResults()
     local source = addon.groups
     if currentView == "players" then source = addon.players end
     local canResetFilters = count == 0 and source ~= nil and #source > 0
+    if not status and count == 0 and addon.searchResultState == "unavailable" then
+        status = "Some listings are temporarily unavailable. Click Search to refresh."
+    end
     if not status then
         if currentView == "players" then
             if not addon.players then
@@ -779,14 +782,15 @@ function addon.Refresh()
     paintButton(parts.roomFilter, fitsMe)
     parts.visibleGroups = addon.FilterGroups(addon.groups or {}, groupRoleFilters,
         fitsMe and roles or nil, excludedClasses)
-    if addon.players and (not addon.status or #addon.players > 0) then
+    local completeResults = addon.searchResultState == "complete"
+    if addon.players and (completeResults or #addon.players > 0) then
         local playerCount = 0
         for _, player in ipairs(addon.players) do
             if addon.PlayerMatchesFilters(player, roleFilters, excludedClasses) then playerCount = playerCount + 1 end
         end
-        playerLabel = playerLabel .. " (" .. playerCount .. ")"
+        if completeResults or playerCount > 0 then playerLabel = playerLabel .. " (" .. playerCount .. ")" end
     end
-    if addon.groups and (not addon.status or #addon.groups > 0) then
+    if addon.groups and (completeResults or #parts.visibleGroups > 0) then
         groupLabel = groupLabel .. " (" .. #parts.visibleGroups .. ")"
     end
     parts.tabs.players:SetText(playerLabel)

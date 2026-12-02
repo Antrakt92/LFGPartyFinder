@@ -73,10 +73,11 @@ function addon.ActivityZones(activity, faction)
 end
 
 function addon.Proximity(activityIDs, area, selected)
-    local best, matches = nil, false
-    if not activityIDs then return nil, true end
+    local best, matches, complete = nil, false, true
+    if not activityIDs then return nil, true, false end
     for _, value in ipairs(activityIDs) do
         local id = read(value, "number")
+        if not id then complete = false end
         local activity = id and selected[id]
         if activity then
             matches = true
@@ -84,7 +85,7 @@ function addon.Proximity(activityIDs, area, selected)
             if rank and (not best or rank < best) then best = rank end
         end
     end
-    return best, matches
+    return best, matches, complete
 end
 
 function addon.PlayerMatchesFilters(player, filters, excludedClasses)

@@ -549,6 +549,7 @@ C_LFGList.GetSearchResultInfo = function() return restrictedResult end
 fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
 advance(0.2)
 assert(#addon.groups == 0, "restricted result data cannot be decoded or used for actions")
+assert(addon.searchResultState == "unavailable", "a restricted result refresh cannot confirm an empty list")
 visibleIDs = { 101, 105, 106, 107 }
 fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
 groupsAfterReport = { 101, 105, 106 }
@@ -565,6 +566,7 @@ local retainedStatus = addon.status
 fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Inactive)
 assert(#requests == before and #addon.groups == #groupsAfterReport and addon.status == retainedStatus,
     "chat restriction recovery restores owned clean rows without another search")
+assert(addon.searchResultState == "complete")
 for index, group in ipairs(addon.groups) do
     assert(group.id == groupsAfterReport[index], "restriction recovery cannot resurrect reported or unowned listings")
 end
@@ -775,6 +777,43 @@ assert(addon.Search() and #requests[#requests].ids == 2 and addon.status == "Sea
 receive(1, 4)
 assert(not addon.status and #addon.players == 2, "a newly completed search clears the blocked status")
 
+for index, settle in ipairs({ function() receive(1) end, function() fire("LFG_LIST_SEARCH_FAILED") end,
+    function() advance(6) end }) do
+    assert(addon.Search())
+    combat = true
+    assert(not addon.Search() and addon.status == combatBlockedStatus)
+    settle()
+    assert(addon.status == combatBlockedStatus, "an older search cannot replace the newest combat rejection")
+    assert(#addon.players == (index == 1 and 1 or 0), "a successful response still publishes its rows")
+    combat = false
+    advance(1) -- Let a timed-out request drain before the next search.
+end
+
+local requestCount = #requests
+assert(addon.Search(function() return true end))
+receive()
+assert(addon.status == "Checking for listings…")
+combat = true
+assert(not addon.Search())
+advance(1)
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+advance(0)
+assert(addon.status == combatBlockedStatus and #requests == requestCount + 1,
+    "an older opening retry does not resume a newer search rejected during combat")
+
+assert(addon.Search())
+selectDungeons(10)
+combat = true
+assert(not addon.Search())
+receive(1)
+assert(addon.status == combatBlockedStatus and #addon.players == 0,
+    "a discarded response does not revive its notice or its rows after a newer rejection")
+combat = false
+selectDungeons(10, 20)
+assert(addon.Search())
+receive(1, 4)
+
 local activityInfo, offLevelReads = C_LFGList.GetActivityInfoTable, 0
 C_LFGList.GetActivityInfoTable = function(id)
     if id == 20 then
@@ -830,5 +869,62 @@ classCounts.HUNTER = restrictedActivity
 assert(not excludesClass("HUNTER"), "an unreadable class count cannot prove class absence")
 classRows, classCounts = { "MAGE", "MAGE", "WARRIOR" }, { HUNTER = 1, MAGE = 1, WARRIOR = 1 }
 assert(excludesClass("HUNTER") and not excludesClass("MAGE"), "a complete roster determines the classes")
+
+selectDungeons(10)
+result(201, "Result with temporarily hidden details", 10)
+before = #requests
+canaccessvalue = function(value) return value ~= restrictedResult end
+C_LFGList.GetSearchResultInfo = function() return restrictedResult end
+assert(addon.Search(function() return true end) and addon.searchResultState == nil)
+receive(201)
+assert(addon.searchResultState == "unavailable" and #addon.players == 0)
+advance(1)
+assert(#requests == before + 1, "an opening search retains owned IDs when only their details are restricted")
+C_LFGList.GetSearchResultInfo = readableResultInfo
+fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Inactive)
+assert(addon.searchResultState == "complete" and #addon.players == 1 and addon.players[1].id == 201)
+
+result(202, "Known ID in a partial list", 10)
+assert(addon.Search())
+receive(202, restrictedResult)
+assert(addon.searchResultState == "unavailable" and #addon.players == 1 and addon.players[1].id == 202)
+visibleIDs = { 201, 202 }
+fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Inactive)
+assert(addon.searchResultState == "unavailable" and #addon.players == 1 and addon.players[1].id == 202,
+    "recovery cannot acquire IDs that were inaccessible in the original response")
+
+local getFilteredResults = C_LFGList.GetFilteredSearchResults
+C_LFGList.GetFilteredSearchResults = function() return 0, restrictedResult end
+assert(addon.Search())
+receive()
+assert(addon.searchResultState == "unavailable" and #addon.players == 0, "an unreadable ID list is not empty")
+C_LFGList.GetFilteredSearchResults = getFilteredResults
+assert(addon.Search())
+receive(2, restrictedResult)
+assert(addon.searchResultState == nil and addon.status == "Searching…",
+    "an inaccessible ID does not let a known response for another dungeon finish the current request")
+receive(201)
+assert(addon.searchResultState == "complete" and #addon.players == 1 and addon.players[1].id == 201)
+
+result(203, "Foreign or hidden dungeon", 30, restrictedResult)
+assert(addon.Search())
+receive(203)
+assert(addon.searchResultState == "unavailable" and #addon.players == 0 and not addon.status,
+    "an unreadable activity within another dungeon's listing cannot prove the response is foreign")
+result(204, "Selected with a hidden additional dungeon", 10, restrictedResult)
+assert(addon.Search())
+receive(204)
+assert(addon.searchResultState == "unavailable" and #addon.players == 1 and addon.players[1].id == 204,
+    "an incomplete set of activities still allows a proven match to be visible")
+results[204].activityIDs = restrictedResult
+assert(addon.Search())
+receive(204)
+assert(addon.searchResultState == "unavailable" and not addon.players[1].target,
+    "an inaccessible activity list cannot lend a candidate an action target")
+
+assert(addon.Search())
+receive(999)
+assert(addon.searchResultState == "complete" and #addon.players == 0, "missing details for a removed ID are not restricted")
+canaccessvalue = accessibleValue
 
 print("Passed search ownership, late results, queued changes, refresh isolation, DB normalization and retry bounds")

@@ -305,4 +305,18 @@ languages:PickOption(localeRows.enUS)
 assert(find("DropdownButton", "ES-MX") == languages)
 languages:PickOption(1)
 assert(not next(addon.db.searchLanguages) and find("DropdownButton", "Languages") == languages)
+
+C_LFGList.GetFilteredSearchResults = function() return 1, { 1 } end
+search()
+events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+combat = true
+search()
+combat = false
+assert(find("Button", "Players (0)") and find("Button", "Groups (1)"),
+    "a blocked search preserves both tab counts from the last complete result")
+C_LFGList.GetSearchResultInfo = function() return {} end
+search()
+events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+assert(find("Button", "Players") and find("Button", "Groups"),
+    "an unavailable result must not promise a confirmed zero in either tab")
 print("Passed group layout, roster and filters, shared class exclusions, and result counts")

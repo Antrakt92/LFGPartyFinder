@@ -249,6 +249,7 @@ local function ResetSearchResults(status)
     activeQuery, activeResults = {}, {}
     addon.players, addon.groups = {}, {}
     addon.status = status
+    addon.searchResultState = nil
 end
 
 function addon.SelectionChanged()
@@ -357,6 +358,8 @@ end
 function addon.Search(canRetry, onInterrupted)
     if InCombatLockdown() then
         addon.status = "Finish combat before searching."
+        local olderRequest = pending or openingRetry
+        if olderRequest then olderRequest.keepStatus = true end
         changed()
         return false
     end
@@ -400,7 +403,9 @@ function addon.Search(canRetry, onInterrupted)
             if pending ~= request then return end
             pending = nil
             BeginSearchDrain(1)
-            addon.status = request.discard and "Selection changed. Click Search." or "No response. Click Search to try again."
+            if not request.discard and not request.keepStatus then
+                addon.status = "No response. Click Search to try again."
+            end
             if not request.discard and request.onInterrupted then request.onInterrupted() end
             changed()
         end)
@@ -584,16 +589,19 @@ local function ResultSnapshot()
             ids[#ids + 1], seen[id] = id, true
         end
     end
-    return { ids = ids, seen = seen }, complete
+    return { ids = ids, seen = seen, complete = complete }
 end
 
 local function CollectResults(query, snapshot)
     local players, groups = {}, {}
     local foundMatchingActivity, foundOtherActivity = false, false
+    local unavailable = not snapshot.complete
     for _, id in ipairs(snapshot.ids) do
-        local result = read(C_LFGList.GetSearchResultInfo(id), "table")
+        local rawResult = C_LFGList.GetSearchResultInfo(id)
+        local result = read(rawResult, "table")
         local count = result and read(result.numMembers, "number")
         local delisted = result and read(result.isDelisted, "boolean")
+        if not canaccessvalue(rawResult) or (result and count == nil) then unavailable = true end
         if count and count >= 1 and count % 1 == 0 and delisted ~= true then
             local rawMember
             if count == 1 then
@@ -604,14 +612,13 @@ local function CollectResults(query, snapshot)
             local member = read(rawMember, "table")
             local area = member and read(member.areaName, "string")
             local activities = read(result.activityIDs, "table")
-            local rank, matches = addon.Proximity(activities, area, query)
+            local rank, matches, activitiesComplete = addon.Proximity(activities, area, query)
+            if not activitiesComplete then unavailable = true end
             if activities then
                 if matches then
                     foundMatchingActivity = true
-                else
-                    for _, activityID in ipairs(activities) do
-                        if read(activityID, "number") then foundOtherActivity = true; break end
-                    end
+                elseif activitiesComplete and read(activities[1], "number") then
+                    foundOtherActivity = true
                 end
             end
             if matches then
@@ -658,24 +665,29 @@ local function CollectResults(query, snapshot)
             end
         end
     end
-    return players, groups, foundOtherActivity and not foundMatchingActivity
+    return players, groups, unavailable, foundOtherActivity and not foundMatchingActivity
 end
 
-local function ShowResults(players, groups)
+local function StoreResults(players, groups, unavailable)
     addon.players, addon.groups = players, groups
-    addon.status = nil
+    addon.searchResultState = unavailable and "unavailable" or "complete"
+end
+
+local function ShowResults(request, players, groups, unavailable)
+    StoreResults(players, groups, unavailable)
+    if not request.keepStatus then addon.status = nil end
     changed()
 end
 
 local function RefreshOwnedResults()
-    addon.players, addon.groups = CollectResults(activeQuery, activeResults)
+    StoreResults(CollectResults(activeQuery, activeResults))
     changed()
 end
 
 local function PruneReportedResults()
     if not activeResults.ids or openingRetry then return end
-    local filtered, complete = ResultSnapshot()
-    if not complete then return end
+    local filtered = ResultSnapshot()
+    if not filtered.complete then return end
     -- A native report can hide a row without removing its detail record.
     -- Only remove IDs from the snapshot this addon already owns.
     local ids, seen = {}, {}
@@ -685,20 +697,20 @@ local function PruneReportedResults()
         end
     end
     if #ids == #activeResults.ids then return end
-    activeResults = { ids = ids, seen = seen }
+    activeResults = { ids = ids, seen = seen, complete = activeResults.complete }
     RefreshOwnedResults()
 end
 
 local function FinishSearch(request)
     local snapshot = ResultSnapshot()
-    local players, groups, otherActivities = CollectResults(request.activities, snapshot)
+    local players, groups, unavailable, otherActivities = CollectResults(request.activities, snapshot)
     -- Received supplies no request ID. A response known to cover only other
     -- activities cannot complete this request, even if it arrived after a timeout.
     if otherActivities then return end
     pending = nil
     activeQuery, activeResults = request.activities, snapshot
-    if #players > 0 or #groups > 0 or not request.canRetry or not request.canRetry() then
-        ShowResults(players, groups)
+    if unavailable or #players > 0 or #groups > 0 or request.keepStatus or not request.canRetry or not request.canRetry() then
+        ShowResults(request, players, groups, unavailable)
         return
     end
 
@@ -711,12 +723,12 @@ local function FinishSearch(request)
         if openingRetry ~= request then return end
         openingRetry = nil
         local updated = ResultSnapshot()
-        local updatedPlayers, updatedGroups, unrelatedActivities = CollectResults(request.activities, updated)
+        local updatedPlayers, updatedGroups, unavailable, unrelatedActivities = CollectResults(request.activities, updated)
         if unrelatedActivities then
             updated = activeResults
-            updatedPlayers, updatedGroups = CollectResults(request.activities, updated)
+            updatedPlayers, updatedGroups, unavailable = CollectResults(request.activities, updated)
         end
-        if #updatedPlayers == 0 and #updatedGroups == 0 and request.canRetry() then
+        if not unavailable and #updatedPlayers == 0 and #updatedGroups == 0 and not request.keepStatus and request.canRetry() then
             if InCombatLockdown() then
                 -- Keep the visibility check for dispatch. This request is already the single retry.
                 queuedSearch = { canDispatch = request.canRetry, onInterrupted = request.onInterrupted }
@@ -728,7 +740,7 @@ local function FinishSearch(request)
             end
         else
             activeResults = updated
-            ShowResults(updatedPlayers, updatedGroups)
+            ShowResults(request, updatedPlayers, updatedGroups, unavailable)
         end
     end)
 end
@@ -1170,7 +1182,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             and read(state, "number") == Enum.AddOnRestrictionState.Inactive then
             if not ReconcileQuerySelection() then return end
             if not pending and not openingRetry and activeResults.ids then
-                addon.players, addon.groups = CollectResults(activeQuery, activeResults)
+                StoreResults(CollectResults(activeQuery, activeResults))
             end
             changed()
         end
@@ -1196,7 +1208,6 @@ events:SetScript("OnEvent", function(_, event, ...)
         if ConsumeUnownedSearchCompletion() then return end
         if pending and pending.discard then
             pending = nil
-            addon.status = "Selection changed. Click Search."
             changed()
             DispatchQueuedSearch()
         elseif pending then
@@ -1207,7 +1218,9 @@ events:SetScript("OnEvent", function(_, event, ...)
         if pending then
             local request = pending
             request.failed = true
-            addon.status = request.discard and "Selection changed. Click Search." or "Search failed. Try again."
+            if not request.discard and not request.keepStatus then
+                addon.status = "Search failed. Try again."
+            end
             pending = nil
             -- The dispatch caller handles a refusal returned from the native search call.
             if not request.discard and not callingSearch and request.onInterrupted then request.onInterrupted() end
@@ -1247,7 +1260,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         local matched, recovered = ReconcileQuerySelection()
         if not matched then return end
         if recovered and not pending and not openingRetry and activeResults.ids then
-            addon.players, addon.groups = CollectResults(activeQuery, activeResults)
+            StoreResults(CollectResults(activeQuery, activeResults))
         end
         changed()
     else
