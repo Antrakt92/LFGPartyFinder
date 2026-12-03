@@ -744,11 +744,13 @@ local function SameActivityMenuEntries(previous, current)
     return true
 end
 
+local function RestorePendingNativeForm()
+    RestoreDeferredComposer()
+    if deferredNativeDraft and not deferredComposer then RestoreDeferredNativeDraft() end
+end
+
 function addon.Refresh()
-    if not InCombatLockdown() then
-        RestoreDeferredComposer()
-        if deferredNativeDraft and not deferredComposer then RestoreDeferredNativeDraft() end
-    end
+    if not InCombatLockdown() then RestorePendingNativeForm() end
     RefreshNativePostPending()
     if not window or not window:IsVisible() then return end
     parts.results:SetShown(currentView == "players" or currentView == "groups")
@@ -2075,6 +2077,7 @@ loader:RegisterEvent("ADDON_LOADED")
 loader:RegisterEvent("LFG_LIST_AVAILABILITY_UPDATE")
 loader:RegisterEvent("PLAYER_REGEN_DISABLED")
 loader:RegisterEvent("PLAYER_REGEN_ENABLED")
+loader:RegisterEvent("PLAYER_LOGOUT")
 loader:SetScript("OnEvent", function(self, event, addonName)
     if event == "PLAYER_LOGIN" then
         addon.InitializeSettings()
@@ -2083,6 +2086,11 @@ loader:SetScript("OnEvent", function(self, event, addonName)
         AddNativeLauncher()
     elseif event == "PLAYER_REGEN_DISABLED" then
         addon.Refresh()
+    elseif event == "PLAYER_LOGOUT" then
+        if not InCombatLockdown() then
+            if inlineComposer then addon.EndNativeDraft() else RestorePendingNativeForm() end
+        end
+        return
     elseif event == "PLAYER_REGEN_ENABLED" or event == "LFG_LIST_AVAILABILITY_UPDATE" then
         if not addon.db then return end
         if event == "PLAYER_REGEN_ENABLED" then addon.Refresh() end

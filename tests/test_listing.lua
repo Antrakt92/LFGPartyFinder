@@ -309,6 +309,26 @@ do
         assert(nativeRoles.healer == unchanged and #deferred == before,
             "a newly readable role may be restored only if it still matches the attempted listing")
     end
+    for _, inCombat in ipairs({ false, true }) do
+        nativeRoles = { tank = false, healer = true, dps = false }
+        local rolesReadable = true
+        C_LFGListRoles.GetRoles = function() if rolesReadable then return getNativeRoles() end end
+        C_LFGList.CreateListing = function()
+            rolesReadable = false
+            return false
+        end
+        local before = #deferred
+        assert(not addon.CreateListing() and nativeRoles.tank and #deferred == before + 1)
+        rolesReadable, combat = true, inCombat
+        assert(finderEvents.events.PLAYER_LOGOUT, "a queued quick-listing rollback also needs the logout event")
+        finderEvents.scripts.OnEvent(finderEvents, "PLAYER_LOGOUT")
+        assert(nativeRoles.healer == not inCombat, "logout restores the still-owned quick listing roles outside combat")
+        local writesAfterLogout = roleWrites
+        combat = false
+        table.remove(deferred)()
+        assert(roleWrites == writesAfterLogout and #deferred == before,
+            "logout consumes the pending rollback without attempting it again")
+    end
     C_LFGList.CreateListing = refusedCreate
     C_LFGListRoles.GetRoles = getNativeRoles
     for _, outcome in ipairs({ "unchanged", "new revision", "different roles" }) do
@@ -1238,6 +1258,24 @@ do
     assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank,
         "a later event retries role restoration before releasing the borrowed category")
 end
+do
+    settings.scripts.OnClick()
+    assertInline()
+    nativeComment = "Draft saved when reloading"
+    commentChanged(edit, true)
+    assert(loader.events.PLAYER_LOGOUT, "logout must restore an open native comment form without relying on OnHide")
+    combat = true
+    loader.scripts.OnEvent(loader, "PLAYER_LOGOUT")
+    assertInline()
+    assert(nativeRoles.tank and nativeComment == addon.db.listingComment, "combat logout does not write borrowed native fields")
+    combat = false
+    loader.scripts.OnEvent(loader, "PLAYER_LOGOUT")
+    assertRestored()
+    assert(nativeRoles.healer and not nativeRoles.tank and nativeCategory == nil and nativeComment == "",
+        "logout returns the owned native roles and form before the session ends")
+    assert(addon.db.listingComment == "Draft saved when reloading", "the saved comment survives logout cleanup")
+    find("Button", "Players").scripts.OnClick()
+end
 local longComment = string.rep("Dungeon notes. ", 12) .. "|rRead this too."
 addon.db.listingComment = longComment
 settings.scripts.OnClick()
@@ -1477,6 +1515,10 @@ LFGListingFrame:ClearCategorySelection()
 LFGListingFrame:SetDirty(false)
 nativeComment = ""
 local unconfirmedText = startInlinePost()
+loader.scripts.OnEvent(loader, "PLAYER_LOGOUT")
+assertRestored()
+assert(select(3, addon.ListingState()) and nativeComment == unconfirmedText,
+    "logout does not roll back a listing whose server response is still pending")
 deferred[#deferred]()
 assertRestored()
 assert(not select(3, addon.ListingState()) and nativeComment == unconfirmedText,

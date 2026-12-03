@@ -1054,17 +1054,19 @@ function addon.CancelQuickRoleRestore()
     deferredQuickRoleRestore = nil
 end
 
+local function FinishQuickRoleRestore(change)
+    if not change or deferredQuickRoleRestore ~= change then return end
+    deferredQuickRoleRestore = nil
+    if not listingPending and not InCombatLockdown() then addon.RestoreListingRoleDraft(change) end
+end
+
 local function RestoreQuickListingRoles(change)
     if not change or listingPending or InCombatLockdown() then return end
     local restored, unreadable = addon.RestoreListingRoleDraft(change)
     if restored ~= false and not unreadable then return end
     -- Retry once if WoW could not read or restore roles still owned by this attempt.
     deferredQuickRoleRestore = change
-    C_Timer.After(0, function()
-        if deferredQuickRoleRestore ~= change then return end
-        deferredQuickRoleRestore = nil
-        if not listingPending and not InCombatLockdown() then addon.RestoreListingRoleDraft(change) end
-    end)
+    C_Timer.After(0, function() FinishQuickRoleRestore(change) end)
 end
 
 local function ScheduleListingTimeout(request)
@@ -1361,6 +1363,7 @@ events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("PARTY_LEADER_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
+events:RegisterEvent("PLAYER_LOGOUT")
 events:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
 local repaintPending
 events:SetScript("OnEvent", function(_, event, ...)
@@ -1368,6 +1371,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         if inviteAttempt then inviteAttempt.needsConfirmation = true end
     elseif event == "PLAYER_REGEN_ENABLED" then
         DispatchQueuedSearch()
+    elseif event == "PLAYER_LOGOUT" then
+        FinishQuickRoleRestore(deferredQuickRoleRestore)
     elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then
         local restriction, state = ...
         if read(restriction, "number") == Enum.AddOnRestrictionType.Chat
