@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.6 - 03-Dec-2026 — Search results and listing recovery
+
+- Keep the right status when searches overlap or resume after combat. Mark partial results and keep reported listings out of the results.
+- Update dungeon capacity and nearby marks when WoW's data arrives, without running a new search.
+- Protect unsent listing comments and recover the original roles after a refused listing. Wait for WoW to finish unlisting when you use its queue menu.
+- Recover invalid saved listing preferences and explain when combat blocks an invite or join request.
+- Check that the packaged changelog keeps previous release headings visible.
+
 ## 1.4.5 - 29-Nov-2026 — Search status and listing drafts
 
 - Keep search status visible when results update or a reported listing is removed. Clear the loading message when dungeon data is ready, even before the first search.
