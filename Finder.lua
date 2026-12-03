@@ -433,6 +433,10 @@ function addon.Search(canRetry, onInterrupted)
             queuedSearch = { canRetry = canRetry, onInterrupted = onInterrupted }
             addon.status = "Waiting for the previous search to finish…"
             changed()
+        elseif pending.keepStatus then
+            pending.keepStatus = nil
+            addon.status = "Searching…"
+            changed()
         end
         return true
     end

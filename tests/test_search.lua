@@ -796,6 +796,32 @@ for index, settle in ipairs({ function() receive(1) end, searchFailed,
     advance(1) -- Let a timed-out request drain before the next search.
 end
 
+assert(addon.Search())
+combat = true
+assert(not addon.Search() and addon.status == combatBlockedStatus)
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+local acceptedClickCount = #requests
+assert(addon.Search() and #requests == acceptedClickCount and addon.status == "Searching…",
+    "an accepted click after combat acknowledges the existing search without a duplicate request")
+receive(1, 4)
+assert(not addon.status and #addon.players == 2, "the reused request clears the superseded combat notice")
+
+assert(addon.Search())
+combat = true
+assert(not addon.Search() and addon.status == combatBlockedStatus)
+selectDungeons(20)
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+acceptedClickCount = #requests
+assert(addon.Search() and #requests == acceptedClickCount and addon.status == "Waiting for the previous search to finish…")
+receive(1)
+assert(#requests == acceptedClickCount + 1 and requests[#requests].ids[1] == 20 and addon.status == "Searching…",
+    "an accepted click for a new selection waits for the discarded old request and dispatches once")
+receive(4)
+assert(not addon.status and #addon.players == 1 and addon.players[1].id == 4)
+selectDungeons(10, 20)
+
 local requestCount = #requests
 assert(addon.Search(function() return true end))
 receive()
