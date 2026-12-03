@@ -55,11 +55,14 @@ C_LFGList.GetSearchResultPlayerInfo = function() return {} end
 C_LFGList.GetSearchResultLeaderInfo = function() return {} end
 addon.db.manualDungeonSelection = true
 addon.db.activities = { [1] = true, [2] = true }
-search()
-local timerCount = #deferred
-events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
-assert(#deferred == timerCount + 1)
-table.remove(deferred)()
+local function completeSearch()
+    search()
+    local timerCount = #deferred
+    events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    assert(#deferred == timerCount + 1)
+    table.remove(deferred)()
+end
+completeSearch()
 local solo, group = assert(addon.players[1]), assert(addon.groups[1])
 local function assertAction(kind, target, pattern)
     local call = assert(table.remove(calls, 1))
@@ -141,7 +144,14 @@ assertAction("request", "Group leader")
 now, requestThrows = 21, true
 local ok, requestError = addon.Act(group)
 assert(ok == false and requestError and #calls == 0, "a native request error is reported without sending a whisper")
-now = 23
+now, requestThrows = 23, false
+results[2].partyGUID = "replacement-group"
+addon.Act(group)
+addon.OpenWhisper(group)
+assert(#calls == 0, "an older card with no party GUID cannot act on a newly identified group")
+completeSearch()
+addon.OpenWhisper(addon.groups[1])
+assertAction("open", "Group leader")
 results[1].activityIDs = { 2 }
 addon.Act(solo)
 addon.OpenWhisper(solo)

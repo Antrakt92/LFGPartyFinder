@@ -1266,7 +1266,7 @@ local function ActionTarget(entry)
     local current = read(C_LFGList.GetSearchResultInfo(entry.id), "table")
     if not current or read(current.leaderName, "string") ~= entry.target or read(current.hasSelf, "boolean") ~= false
         or read(current.numMembers, "number") ~= entry.count or read(current.isDelisted, "boolean") ~= false then return end
-    if entry.partyGUID and read(current.partyGUID, "string") ~= entry.partyGUID then return end
+    if read(current.partyGUID, "string") ~= entry.partyGUID then return end
     for _, activity in ipairs(read(current.activityIDs, "table") or {}) do
         if read(activity, "number") == destination then return entry.target end
     end
