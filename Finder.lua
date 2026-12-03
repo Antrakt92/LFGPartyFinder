@@ -1023,6 +1023,8 @@ function addon.ApplyListingRoleDraft(roles, requirePrior)
     local prior = addon.NativeListingRoles()
     if requirePrior and not prior then return false end
     if not SetNativeListingRoles(selected) then return false end
+    local current = addon.NativeListingRoles()
+    if current and not RolesMatch(current, selected) then return false end
     if prior and not RolesMatch(prior, selected) then
         return true, { prior = prior, applied = selected, revision = listingRoleRevision }
     end
@@ -1039,7 +1041,13 @@ function addon.RestoreListingRoleDraft(change)
     if grouped ~= false or active ~= false then return end
     local current = addon.NativeListingRoles()
     if not current then return nil, true end
-    if RolesMatch(current, change.applied) then return SetNativeListingRoles(change.prior) end
+    if not RolesMatch(current, change.applied) then return end
+    local restored = SetNativeListingRoles(change.prior)
+    if listingRoleRevision ~= change.revision then return restored or nil end
+    local after = addon.NativeListingRoles()
+    if after and not RolesMatch(after, change.applied) then return restored or nil end
+    -- A positive result is inconclusive while the same owned choices are still present.
+    return restored and after == nil
 end
 
 function addon.CancelQuickRoleRestore()
@@ -1123,6 +1131,15 @@ function addon.RemoveListing()
         return false, "WoW could not remove the listing. Try again."
     end
     return true
+end
+
+if type(C_LFGList.RemoveListing) == "function" then
+    hooksecurefunc(C_LFGList, "RemoveListing", function()
+        -- The queue-status menu calls the API without using the native Post or Back buttons.
+        if not listingPending and read(C_LFGList.HasActiveEntryInfo(), "boolean") == true then
+            addon.ObserveNativeListingPost(nil, "remove")
+        end
+    end)
 end
 
 function addon.CreateListing()

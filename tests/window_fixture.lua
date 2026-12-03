@@ -196,6 +196,7 @@ C_LFGList = {
     GetActivityInfoTable = function(id) return activities[id] end,
     GetActiveEntryInfo = function() end,
     HasActiveEntryInfo = function() return false end,
+    RemoveListing = function() return C_LFGList.removeListingMock() end,
 }
 function IsInGroup() return false end
 function UnitGetAvailableRoles() return true, true, true end
@@ -218,12 +219,17 @@ function LFGVanilla_ToggleFrame(tab)
         LFGVanilla_ShowFrame(tab)
     end
 end
+local function pack(...)
+    return { n = select("#", ...), ... }
+end
+
 function hooksecurefunc(target, name, callback)
     if type(target) == "string" then target, name, callback = _G, target, name end
     local original = assert(target[name])
     target[name] = function(...)
-        original(...)
+        local returns = pack(original(...))
         callback(...)
+        return unpack(returns, 1, returns.n)
     end
 end
 for _, key in ipairs({ "ListingTab", "BrowsingTab", "WhoListingTab" }) do

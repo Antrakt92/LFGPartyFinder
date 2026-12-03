@@ -1045,7 +1045,8 @@ local function RestoreNativeDraft(draft, category, comment)
         local cleared, result = pcall(C_LFGList.ClearCreationTextFields)
         if not cleared or read(result, "boolean") == false or addon.NativeListingComment() ~= "" then return false end
     end
-    if addon.RestoreListingRoleDraft(draft.roleChange) == false then return false end
+    local restored, unreadable = addon.RestoreListingRoleDraft(draft.roleChange)
+    if restored == false or unreadable then return false end
     if not category then
         -- Blizzard can discard the selection table without releasing its count.
         if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then

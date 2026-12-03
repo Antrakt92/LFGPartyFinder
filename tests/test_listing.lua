@@ -41,7 +41,7 @@ local active, grouped, leader, publications = false, false, false, {}
 local sentRoles, cleared, removals, rejectRemoval = nil, nil, 0, false
 local nativeRoles, roleWrites = { tank = false, healer = true, dps = false }, 0
 C_LFGList.HasActiveEntryInfo = function() return active end
-C_LFGList.RemoveListing = function()
+C_LFGList.removeListingMock = function()
     removals = removals + 1
     if rejectRemoval then return false end
 end
@@ -168,6 +168,31 @@ C_LFGListRoles.GetRoles = function() error("native role read unavailable") end
 assert(not addon.ApplyListingRoleDraft(addon.ListingRoles(), true) and roleWrites == writesBeforeMissingCreate,
     "borrowing a native form requires readable previous role preferences")
 C_LFGListRoles.GetRoles = nativeGetRoles
+do
+    local nativeSetRoles = C_LFGListRoles.SetRoles
+    local writesBeforeContradiction = roleWrites
+    C_LFGListRoles.SetRoles = function(selection, limit)
+        nativeSetRoles(selection, limit)
+        return nativeSetRoles({ tank = false, healer = false, dps = true }, limit)
+    end
+    local accepted, reason = addon.CreateListing()
+    assert(accepted == false and reason and not cleared and #publications == 0,
+        "quick listing cannot post when the readable native roles contradict the accepted write")
+    assert(nativeRoles.dps and roleWrites == writesBeforeContradiction + 2,
+        "a newer role observed during SetRoles is left intact")
+    nativeRoles = { tank = false, healer = true, dps = false }
+    C_LFGListRoles.SetRoles = function(selection, limit)
+        nativeSetRoles(selection, limit)
+        C_LFGListRoles.GetRoles = function() end
+        return true
+    end
+    assert(addon.ApplyListingRoleDraft(addon.ListingRoles()),
+        "temporarily unreadable role readback does not contradict a native success")
+    nativeRoles = { tank = false, healer = true, dps = false }
+    C_LFGListRoles.SetRoles = nativeSetRoles
+    C_LFGListRoles.GetRoles = nativeGetRoles
+    writesBeforeMissingCreate = roleWrites
+end
 local nativeDraftBeforeFailure = LFGListingFrame
 local previousDraft = "previous native draft"
 LFGListingFrame = {
@@ -286,6 +311,36 @@ do
     end
     C_LFGList.CreateListing = refusedCreate
     C_LFGListRoles.GetRoles = getNativeRoles
+    for _, outcome in ipairs({ "unchanged", "new revision", "different roles" }) do
+        nativeRoles = { tank = false, healer = true, dps = false }
+        local rollbackCalls = 0
+        C_LFGListRoles.SetRoles = function(selection, limit)
+            if selection.healer then
+                rollbackCalls = rollbackCalls + 1
+                if rollbackCalls == 1 then
+                    if outcome == "new revision" then
+                        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ROLE_UPDATE")
+                    elseif outcome == "different roles" then
+                        nativeRoles = { tank = false, healer = false, dps = true }
+                    end
+                    return true
+                end
+            end
+            return setNativeRoles(selection, limit)
+        end
+        local before = #deferred
+        assert(not addon.CreateListing() and rollbackCalls == 1)
+        if outcome == "unchanged" then
+            assert(nativeRoles.tank and #deferred == before + 1,
+                "a native success that leaves the same owned roles must get one rollback retry")
+            table.remove(deferred)()
+            assert(nativeRoles.healer and rollbackCalls == 2 and #deferred == before)
+        else
+            assert(#deferred == before and not nativeRoles.healer,
+                "a newer role revision or different roles are never retried")
+        end
+    end
+    C_LFGListRoles.SetRoles = setNativeRoles
     nativeRoles = { tank = false, healer = true, dps = false }
 end
 C_LFGList.CreateListing = function()
@@ -704,6 +759,18 @@ actualBack.SetEnabled = setBackEnabled
 combat = false
 loader.scripts.OnEvent(loader, "PLAYER_REGEN_ENABLED")
 assert(actualBack.enabled and not select(3, addon.ListingState()), "confirmed Unlist restores normal Back navigation")
+active = true
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+local removalsBeforeQueue, timersBeforeQueue = removals, #deferred
+C_LFGList.RemoveListing() -- Stock queue status menu calls the API directly.
+local _, stillActive, queueRemoval = addon.ListingState()
+assert(stillActive and queueRemoval and queueRemoval.kind == "remove" and not submit.enabled,
+    "queue menu removal reserves the listing while awaiting a native outcome")
+assert(not addon.RemoveListing() and removals == removalsBeforeQueue + 1 and #deferred == timersBeforeQueue + 1,
+    "the addon cannot dispatch a second removal while the queue menu removal is pending")
+active = false
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+assert(not select(3, addon.ListingState()) and submit.enabled)
 assert(nativeComment == "Already submitted from the Blizzard form")
 cleared = false
 assert(addon.CreateListing() and cleared and nativeComment == "" and #publications == directPublications + 1,
@@ -1150,6 +1217,27 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank and retryComment:IsVisible(),
     "after an attempted clear, an empty native comment still permits the owned draft cleanup")
 find("Button", "Players").scripts.OnClick()
+do
+    settings.scripts.OnClick()
+    assertInline()
+    nativeComment = "Draft before role read restriction"
+    commentChanged(edit, true)
+    local getRoles = C_LFGListRoles.GetRoles
+    local rolesReadable = true
+    C_LFGListRoles.GetRoles = function() if rolesReadable then return getRoles() end end
+    C_LFGList.ClearCreationTextFields = function()
+        clearNativeDraftText()
+        rolesReadable = false
+    end
+    find("Button", "Players").scripts.OnClick()
+    assert(nativeCategory == addon.dungeonCategory and nativeRoles.tank,
+        "if roles become unreadable during text cleanup, the borrowed form remains pending")
+    C_LFGList.ClearCreationTextFields = clearNativeDraftText
+    C_LFGListRoles.GetRoles = getRoles
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank,
+        "a later event retries role restoration before releasing the borrowed category")
+end
 local longComment = string.rep("Dungeon notes. ", 12) .. "|rRead this too."
 addon.db.listingComment = longComment
 settings.scripts.OnClick()
