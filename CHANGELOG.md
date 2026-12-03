@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.7 - 03-Dec-2026 — Group actions and listing role recovery
+
+- Block join requests and whispers from stale group cards when the group changes after a search.
+- Restore temporary listing roles and form settings at logout or `/reload` when the game allows it. Saved listing comments are preserved.
+
 ## 1.4.6 - 03-Dec-2026 — Search results and listing recovery
 
 - Keep the right status when searches overlap or resume after combat. Mark partial results and keep reported listings out of the results.
