@@ -444,7 +444,7 @@ local function MeasuredTextWidth(label, fallback)
     return width and width > 0 and width or fallback
 end
 
-local function PaintCard(card, entry, compact, index, fontPadding)
+local function PaintCard(card, entry, index, fontPadding)
     card.entry = entry
     local color = NameColor(entry)
     card.name:SetTextColor(color.r, color.g, color.b)
@@ -460,7 +460,7 @@ local function PaintCard(card, entry, compact, index, fontPadding)
     card.zone:SetWidth(textWidth)
     local tint = index % 2 == 0 and 0.012 or 0
     card:SetBackdropColor(0.101 + tint, 0.090 + tint, 0.074 + tint, 1)
-    local isNearby = compact and entry.rank ~= nil
+    local isNearby = card.detail ~= nil and entry.rank ~= nil
     card.nearby:SetShown(isNearby)
     local nameLeft = isNearby and 15 or 6
     card.name:SetPoint("TOPLEFT", nameLeft, -7)
@@ -481,14 +481,13 @@ local function PaintCard(card, entry, compact, index, fontPadding)
     end
     card.name:SetWidth(math.max(1, nameWidth))
     card:SetBackdropBorderColor(0.66, 0.56, 0.29, isNearby and 1 or 0)
-    if compact then
+    if card.detail then
         card.detail:SetPoint("TOPLEFT", 6, -22 - fontPadding)
         local dungeonY = -36 - 2 * fontPadding
         card.dungeon:SetPoint("TOPLEFT", 6, dungeonY)
         card.extraDungeons:SetPoint("TOPRIGHT", -actionWidth - 5, dungeonY)
         card.zone:SetPoint("TOPLEFT", 6, -49 - 3 * fontPadding)
-        local detail = entry.count > 1 and (entry.count .. " players") or (entry.level and tostring(entry.level) or "")
-        card.detail:SetText(detail)
+        card.detail:SetText(entry.level and tostring(entry.level) or "")
         card.detail:SetWidth(math.max(1, width - actionWidth - 52))
         local shown = 0
         for _, role in ipairs(addon.roles) do
@@ -581,7 +580,7 @@ local function RenderResults()
             card.action:SetHeight(rowHeight - 2)
             card:SetPoint("TOPLEFT", (index - 1) % groupColumns * (width + groupGap),
                 -math.floor((index - 1) / groupColumns) * (rowHeight + groupGap))
-            PaintCard(card, entry, false, index, fontPadding)
+            PaintCard(card, entry, index, fontPadding)
             card:Show()
         end
     end
@@ -638,7 +637,7 @@ local function RenderResults()
                 card.action:SetHeight(playerHeight - 2)
                 card:ClearAllPoints()
                 card:SetPoint("TOPLEFT", 0, -(index - 1) * playerRowHeight)
-                PaintCard(card, entry, true, index, fontPadding)
+                PaintCard(card, entry, index, fontPadding)
                 card:Show()
             end
             for index = size + 1, #column.cards do column.cards[index]:Hide() end
@@ -868,12 +867,17 @@ local function SearchOnFirstOpen()
     end
 end
 
-local function SelectView(view, focusComment)
-    if currentView == view then return end
+local function ChangeView(view)
+    if not view or currentView == view then return false end
     if inlineComposer then addon.EndNativeDraft() end
     currentView = view
     viewRevision = viewRevision + 1
     parts.results:SetVerticalScroll(0)
+    return true
+end
+
+local function SelectView(view, focusComment)
+    if not ChangeView(view) then return end
     addon.Refresh()
     if view == "settings" then OpenListingDetails(focusComment) end
     SearchOnFirstOpen()
@@ -986,7 +990,7 @@ local function NativeDraftRolesMatch(roles, allowUnreadable)
     if not roles then return true, true end
     local native = addon.NativeListingRoles()
     if not native then return allowUnreadable, false end
-    return roles.tank == native.tank and roles.healer == native.healer and roles.dps == native.dps, true
+    return addon.ListingRolesMatch(roles, native), true
 end
 
 local function RestoreNativeDraftOptions(listing, before, applied)
@@ -1678,6 +1682,11 @@ local function BuildListingControls(parent)
     return controls
 end
 
+local function ResetResultsPosition()
+    classPage = 1
+    parts.results:SetVerticalScroll(0)
+end
+
 local function BuildContents()
     parts.tabs, parts.roleChecks, parts.roleChoices, parts.groupCards, parts.columns = {}, {}, {}, {}, {}
     local header = CreateFrame("Frame", nil, window)
@@ -1719,8 +1728,7 @@ local function BuildContents()
             local changed = #before ~= #after
             for _, entry in ipairs(after) do if not ids[entry.id] then changed = true end end
             if changed then
-                classPage = 1
-                parts.results:SetVerticalScroll(0)
+                ResetResultsPosition()
                 addon.SelectionChanged()
             else
                 addon.Refresh()
@@ -1752,8 +1760,7 @@ local function BuildContents()
             local label = range and (entry.name .. "  (" .. range .. ")") or entry.name
             local option = menu:CreateCheckbox(label, selected,
                 function(id)
-                    parts.results:SetVerticalScroll(0)
-                    classPage = 1
+                    ResetResultsPosition()
                     addon.ToggleActivity(id)
                 end, entry.id)
             StyleSearchOption(option, selected, entry.name, range)
@@ -1761,8 +1768,7 @@ local function BuildContents()
     end)
     parts.activity = activity
     local search = button(toolbar, "Search", toolbarButtonWidth, function()
-        parts.results:SetVerticalScroll(0)
-        classPage = 1
+        ResetResultsPosition()
         if addon.Search() then addon.openedBefore = true end
     end, toolbarButtonHeight)
     paintButton(search, true)
@@ -1774,9 +1780,8 @@ local function BuildContents()
     filterLabel:SetPoint("LEFT")
     for index, role in ipairs(addon.roles) do
         local check = iconCheck(roleFilter, role, "Show " .. role.label, function(self)
-            classPage = 1
             roleFilters[role.key] = self:GetChecked() == true or nil
-            parts.results:SetVerticalScroll(0)
+            ResetResultsPosition()
             addon.Refresh()
         end)
         check:SetPoint("LEFT", 62 + (index - 1) * 30, 0)
@@ -1847,8 +1852,7 @@ local function BuildContents()
             local icon = { icon = "groupfinder-icon-class-" .. class:lower() }
             local check = iconCheck(toolbar, icon, className or class, function(self)
                 addon.db.excludedClasses[class] = not self:GetChecked() or nil
-                classPage = 1
-                parts.results:SetVerticalScroll(0)
+                ResetResultsPosition()
                 addon.Refresh()
             end, "Click to show or hide this class in Players and Groups.")
             check:SetPoint("LEFT", toolbar, "TOPLEFT", 12 + (index - 1) * 29, -119)
@@ -1858,8 +1862,7 @@ local function BuildContents()
     local languageFilter = SearchDropdown(toolbar, "Languages", 130, true)
     languageFilter:SetPoint("RIGHT", toolbar, "TOPRIGHT", -12, -119)
     local function languageChanged()
-        classPage = 1
-        parts.results:SetVerticalScroll(0)
+        ResetResultsPosition()
         addon.SelectionChanged()
     end
     languageFilter:SetupMenu(function(_, menu)
@@ -1921,8 +1924,7 @@ local function BuildContents()
             addon.db.fitsMe = false
         end
         addon.db.excludedClasses = {}
-        classPage = 1
-        parts.results:SetVerticalScroll(0)
+        ResetResultsPosition()
         addon.Refresh()
     end, 20)
     parts.resetFilters:SetPoint("RIGHT", header, "TOPRIGHT", -65, -147)
@@ -2021,12 +2023,7 @@ local function AddNativeLauncher()
     showEmbedded = function(view)
         if not addon.db then return end
         if not parts.toolbar then BuildContents() end
-        if view and view ~= currentView then
-            if inlineComposer then addon.EndNativeDraft() end
-            currentView = view
-            viewRevision = viewRevision + 1
-            parts.results:SetVerticalScroll(0)
-        end
+        ChangeView(view)
         window:Show()
         addon.Refresh()
         if currentView == "settings" then OpenListingDetails() end

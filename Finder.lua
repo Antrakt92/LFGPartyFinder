@@ -588,8 +588,11 @@ local function GroupRoster(id, count, counts)
     return members, filled, open
 end
 
+local standardPartySize = 5
+local standardRoleLimits = { TANK = 1, HEALER = 1, DAMAGER = 3 }
+
 local function StandardRoster(members, count, activity, counts)
-    if not counts or not activity or activity.capacity ~= 5 or count > 5 then return end
+    if not counts or not activity or activity.capacity ~= standardPartySize or count > standardPartySize then return end
     if (read(counts.NOROLE, "number") or 0) ~= 0 then return end
     local buckets = { {}, {}, {} }
     for _, member in ipairs(members) do
@@ -606,7 +609,7 @@ local function StandardRoster(members, count, activity, counts)
     -- occupied totals agree on all five standard dungeon slots.
     local slots, occupied = {}, 0
     for index, role in ipairs(addon.roles) do
-        local limit = index == 3 and 3 or 1
+        local limit = standardRoleLimits[role.token]
         local bucket = buckets[index]
         local total = read(counts[role.token], "number")
         local remaining = read(counts[role.token .. "_REMAINING"], "number")
@@ -728,10 +731,13 @@ local function CollectResults(query, snapshot)
                 local entry = { id = id, name = name or (count == 1 and "Unnamed player" or "Unnamed group"),
                     target = target, partyGUID = read(result.partyGUID, "string"), count = count, own = own,
                     class = class, specName = ListingSpecialization(member, class),
-                    level = member and read(member.level, "number"), roles = rolesFrom(member),
-                    area = area, rank = count == 1 and rank or nil, activity = listedDungeons[1], listedDungeons = listedDungeons,
+                    area = area, activity = listedDungeons[1], listedDungeons = listedDungeons,
                     comment = comment and comment:find("%S") and comment or nil }
-                if count > 1 then
+                if count == 1 then
+                    entry.level = member and read(member.level, "number")
+                    entry.roles = rolesFrom(member)
+                    entry.rank = rank
+                else
                     local counts = C_LFGList.GetSearchResultMemberCounts and read(C_LFGList.GetSearchResultMemberCounts(id), "table")
                     entry.members, entry.filledRoles, entry.openRoles = GroupRoster(id, count, counts)
                     entry.memberClasses, entry.hasCompleteClasses = GroupClassSummary(entry.members, counts, count)
@@ -761,9 +767,8 @@ local function ShowResults(request, players, groups, unavailable)
     changed()
 end
 
-local function RefreshOwnedResults()
+local function RebuildOwnedResults()
     StoreResults(CollectResults(activeQuery, activeResults))
-    changed()
 end
 
 local function PruneReportedResults(filtered)
@@ -780,7 +785,8 @@ local function PruneReportedResults(filtered)
     end
     if #ids == #activeResults.ids then return end
     activeResults = { ids = ids, seen = seen, complete = activeResults.complete }
-    RefreshOwnedResults()
+    RebuildOwnedResults()
+    changed()
 end
 
 local function FinishSearch(request, snapshot)
@@ -1012,7 +1018,7 @@ function addon.CanCreateListing(activities, catalogComplete, ownPending)
     return true
 end
 
-local function RolesMatch(left, right)
+function addon.ListingRolesMatch(left, right)
     return left and right and left.tank == right.tank and left.healer == right.healer and left.dps == right.dps
 end
 
@@ -1024,8 +1030,8 @@ function addon.ApplyListingRoleDraft(roles, requirePrior)
     if requirePrior and not prior then return false end
     if not SetNativeListingRoles(selected) then return false end
     local current = addon.NativeListingRoles()
-    if current and not RolesMatch(current, selected) then return false end
-    if prior and not RolesMatch(prior, selected) then
+    if current and not addon.ListingRolesMatch(current, selected) then return false end
+    if prior and not addon.ListingRolesMatch(prior, selected) then
         return true, { prior = prior, applied = selected, revision = listingRoleRevision }
     end
     return true
@@ -1041,11 +1047,11 @@ function addon.RestoreListingRoleDraft(change)
     if grouped ~= false or active ~= false then return end
     local current = addon.NativeListingRoles()
     if not current then return nil, true end
-    if not RolesMatch(current, change.applied) then return end
+    if not addon.ListingRolesMatch(current, change.applied) then return end
     local restored = SetNativeListingRoles(change.prior)
     if listingRoleRevision ~= change.revision then return restored or nil end
     local after = addon.NativeListingRoles()
-    if after and not RolesMatch(after, change.applied) then return restored or nil end
+    if after and not addon.ListingRolesMatch(after, change.applied) then return restored or nil end
     -- A positive result is inconclusive while the same owned choices are still present.
     return restored and after == nil
 end
@@ -1228,12 +1234,14 @@ local function defaultRoster(capacity, count)
     local missing = capacity and capacity - size or 0
     local needed = ""
     if missing > 0 then
-        if capacity == 5 and assigned.TANK + assigned.HEALER + assigned.DAMAGER == size
-            and assigned.TANK <= 1 and assigned.HEALER <= 1 and assigned.DAMAGER <= 3 then
+        if capacity == standardPartySize and assigned.TANK + assigned.HEALER + assigned.DAMAGER == size
+            and assigned.TANK <= standardRoleLimits.TANK and assigned.HEALER <= standardRoleLimits.HEALER
+            and assigned.DAMAGER <= standardRoleLimits.DAMAGER then
             local wanted = {}
-            if assigned.TANK == 0 then wanted[#wanted + 1] = "a tank" end
-            if assigned.HEALER == 0 then wanted[#wanted + 1] = "a healer" end
-            if assigned.DAMAGER < 3 then wanted[#wanted + 1] = 3 - assigned.DAMAGER .. " DPS" end
+            if assigned.TANK < standardRoleLimits.TANK then wanted[#wanted + 1] = "a tank" end
+            if assigned.HEALER < standardRoleLimits.HEALER then wanted[#wanted + 1] = "a healer" end
+            local damageNeeded = standardRoleLimits.DAMAGER - assigned.DAMAGER
+            if damageNeeded > 0 then wanted[#wanted + 1] = damageNeeded .. " DPS" end
             needed = "Need " .. table.concat(wanted, ", ") .. "."
         else
             needed = missing .. (missing == 1 and " spot left." or " spots left.")
@@ -1379,7 +1387,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             and read(state, "number") == Enum.AddOnRestrictionState.Inactive then
             if not ReconcileQuerySelection() then return end
             if not pending and not openingRetry and activeResults.ids then
-                StoreResults(CollectResults(activeQuery, activeResults))
+                RebuildOwnedResults()
             end
             changed()
         end
@@ -1426,7 +1434,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         C_Timer.After(0.2, function()
             if repaintPending == snapshot then repaintPending = nil end
             if not pending and not openingRetry and activeQuery == query and activeResults == snapshot then
-                RefreshOwnedResults()
+                RebuildOwnedResults()
+                changed()
             end
         end)
     elseif event == "PLAYER_LEVEL_UP" or event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" or event == "LFG_LIST_AVAILABILITY_UPDATE" then
@@ -1445,7 +1454,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         local matched, refreshResults = ReconcileQuerySelection(event == "LFG_LIST_AVAILABILITY_UPDATE")
         if not matched then return end
         if refreshResults and not pending and not openingRetry and activeResults.ids then
-            StoreResults(CollectResults(activeQuery, activeResults))
+            RebuildOwnedResults()
         end
         changed()
     else
