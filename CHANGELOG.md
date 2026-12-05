@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.8 - 05-Dec-2026 — Listing draft protection
+
+- Keep the Blizzard listing draft untouched when WoW cannot read the comment field. Review the draft before trying List Me or List Party again.
+
 ## 1.4.7 - 03-Dec-2026 — Group actions and listing role recovery
 
 - Block join requests and whispers from stale group cards when the group changes after a search.
