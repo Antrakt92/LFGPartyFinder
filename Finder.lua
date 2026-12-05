@@ -320,10 +320,14 @@ local function PreviousResultsStatus()
     return hasPreviousResults and "Showing previous results. Click Search to refresh." or "Click Search to refresh."
 end
 
-local function MarkSelectionUncertain()
-    selectionUncertain = true
+local function ClearResultTargets()
     for _, entry in ipairs(addon.players or {}) do entry.target = nil end
     for _, entry in ipairs(addon.groups or {}) do entry.target = nil end
+end
+
+local function MarkSelectionUncertain()
+    selectionUncertain = true
+    ClearResultTargets()
 end
 
 local function ReconcileQuerySelection(refreshMetadata)
@@ -505,8 +509,7 @@ if type(C_LFGList.Search) == "function" then
             local interrupted = pending and not pending.discard and pending or openingRetry or deferredRetry
             pending, openingRetry = nil, nil
             activeResults = {}
-            for _, entry in ipairs(addon.players or {}) do entry.target = nil end
-            for _, entry in ipairs(addon.groups or {}) do entry.target = nil end
+            ClearResultTargets()
             addon.status = PreviousResultsStatus()
             if interrupted and interrupted.onInterrupted then interrupted.onInterrupted() end
             C_Timer.After(0, changed)
