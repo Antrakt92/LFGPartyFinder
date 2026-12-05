@@ -341,7 +341,12 @@ local function SetCardTooltip(control, card, action)
         if entry.members and entry.count > #entry.members then
             AddTooltipLine("+" .. (entry.count - #entry.members) .. " more", detailColor)
         end
-        if entry.comment then GameTooltip:AddLine("Comment: " .. entry.comment:gsub("|", "||"), 0.95, 0.95, 0.95, true) end
+        if entry.comment then
+            local comment = entry.comment
+            -- Let WoW render a complete listing K-string. Escape all other markup.
+            if not comment:match("^|K[rt][0-9]+|k$") then comment = comment:gsub("|", "||") end
+            GameTooltip:AddLine("Comment: " .. comment, 0.95, 0.95, 0.95, true)
+        end
         if action then AddTooltipLine(DescribeCardAction(entry), detailColor) end
         GameTooltip:Show()
     end

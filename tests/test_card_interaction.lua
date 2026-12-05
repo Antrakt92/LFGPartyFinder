@@ -40,6 +40,17 @@ for _, frame in ipairs(frames) do
     if frame.entry == alice then card = frame; break end
 end
 local action = assert(card).action
+for _, example in ipairs({
+    { "|Kt874|k", "|Kt874|k" },
+    { "|Kr875|k", "|Kr875|k" },
+    { "First run", "First run" },
+    { "Bring |Ticon:16|t or |Kt874|k", "Bring ||Ticon:16||t or ||Kt874||k" },
+}) do
+    alice.comment = example[1]
+    card.scripts.OnEnter(card)
+    assert(tooltipLastLine == "Comment: " .. example[2], "render protected listing text and escape other markup")
+end
+alice.comment = nil
 action.scripts.OnEnter(action)
 assert(tooltipTitle == "Alice" and tooltipLastLine == "Invite to Party")
 action.scripts.OnMouseDown(action, "LeftButton")
