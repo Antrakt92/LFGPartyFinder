@@ -1163,14 +1163,16 @@ function addon.CreateListing()
     local edit = NativeListingEdit()
     local draft = addon.NativeListingComment()
     if edit and draft ~= "" then
+        local reviewDraft = "Review the open Blizzard listing draft before listing."
+        if draft == nil then return false, reviewDraft end
         -- Stock can recompute dirty on reopening, and still show posted text after Unlist.
         local source = nativeCommentOwner == edit and nativeCommentSource
-        local edited = source == "user" and (draft == nil or nativeCommentText == nil or draft == nativeCommentText)
+        local edited = source == "user" and (nativeCommentText == nil or draft == nativeCommentText)
         local occupied = read(listing.dirty, "boolean") == true
             or (listing.IsAnyActivitySelected and read(listing:IsAnyActivitySelected(), "boolean") == true)
-        local posted = source == "posted" and draft ~= nil and draft == nativeCommentText
+        local posted = source == "posted" and draft == nativeCommentText
         if edited or (not posted and occupied) then
-            return false, "Review the open Blizzard listing draft before listing."
+            return false, reviewDraft
         end
     end
     local data = addon.ListingData(activities)

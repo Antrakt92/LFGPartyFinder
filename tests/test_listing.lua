@@ -213,6 +213,16 @@ end
 previousDraft = nil
 assert(not addon.CreateListing() and not cleared and roleWrites == writesBeforeMissingCreate and #publications == 0,
     "quick listing preserves a selected native draft when its comment cannot be read")
+LFGListingFrame.dirty = false
+LFGListingFrame.IsAnyActivitySelected = function() return false end
+local unreadableDraftClears = 0
+C_LFGList.ClearCreationTextFields = function()
+    unreadableDraftClears = unreadableDraftClears + 1
+    previousDraft = ""
+end
+assert(not addon.CreateListing() and unreadableDraftClears == 0 and roleWrites == writesBeforeMissingCreate
+    and #publications == 0,
+    "quick listing preserves an unreadable native comment even when the form looks clean")
 previousDraft = ""
 for _, clearFields in ipairs({
     function() error("native clear failure") end,
