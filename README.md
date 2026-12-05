@@ -34,6 +34,8 @@ listing from the same panel.
 |---|---|---|
 | Class columns, role filters and nearby players first. | Group roles, class colors, and open slots that match your roles. | Pick your roles, list yourself or your party, and unlist with one click. |
 
+The screenshots show the original release. See [Features](#features) for the current controls.
+
 ![Player search with class columns, nearby markers and invite buttons](screenshots/players.png)
 
 <details>
