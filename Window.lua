@@ -26,6 +26,7 @@ local neutralName = { r = 0.95, g = 0.95, b = 0.95 }
 local detailColor = { 0.68, 0.76, 0.79 }
 local dungeonColor = { 0.90, 0.79, 0.52 }
 local playstyleColor = { 0.66, 0.79, 0.62 }
+local commentColor = { 0.36, 0.96, 0.84 }
 
 local function surface(frame, r, g, b)
     frame:SetBackdrop({ bgFile = white, edgeFile = white, edgeSize = 1 })
@@ -345,7 +346,7 @@ local function SetCardTooltip(control, card, action)
             local comment = entry.comment
             -- Let WoW render a complete listing K-string. Escape all other markup.
             if not comment:match("^|K[rt][0-9]+|k$") then comment = comment:gsub("|", "||") end
-            GameTooltip:AddLine("Comment: " .. comment, 0.95, 0.95, 0.95, true)
+            AddTooltipLine("Comment: " .. comment, commentColor)
         end
         if action then AddTooltipLine(DescribeCardAction(entry), detailColor) end
         GameTooltip:Show()
@@ -378,7 +379,7 @@ local function BuildCard(parent, width, group)
     card.name:SetWordWrap(false)
     card.commentMark = text(card, "…", "GameFontHighlightSmall")
     card.commentMark:SetPoint("TOPRIGHT", -actionWidth - 4, -7)
-    card.commentMark:SetTextColor(unpack(dungeonColor))
+    card.commentMark:SetTextColor(unpack(commentColor))
     card.nearby = card:CreateTexture(nil, "ARTWORK")
     card.nearby:SetSize(5, 5)
     card.nearby:SetPoint("LEFT", card.name, "LEFT", -9, 0)
