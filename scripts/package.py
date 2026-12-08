@@ -14,14 +14,19 @@ TOC = f"{ADDON}.toc"
 RUNTIME = ("Data.lua", "Finder.lua", "Window.lua")
 FILES = (TOC, *RUNTIME, "CHANGELOG.md", "LICENSE")
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
-RELEASE_VERSION = re.compile(rf"## ({VERSION}) - ")
+HEADING = r" {0,3}##[ \t]+"
+RELEASE_VERSION = re.compile(rf"{HEADING}({VERSION})[ \t]+-[ \t]+")
 FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+RAW_HTML = re.compile(r" {0,3}<(pre|script|style|textarea)(?=[ \t>]|$)", re.IGNORECASE | re.ASCII)
+HTML_BLOCK_START = re.compile(r" {0,3}(<!--|<\?|<!\[CDATA\[)")
+HTML_BLOCK_ENDS = {"<!--": "-->", "<?": "?>", "<![CDATA[": "]]>"}
+HTML_DECLARATION = re.compile(r" {0,3}<![A-Za-z]")
 
 
 def release_headings(markdown):
-    """Find changelog headings outside top-level code fences and comments."""
+    """Find changelog headings outside top-level fences and raw text blocks."""
     fence = None
-    in_comment = False
+    html_end = None
     for line in re.finditer(r"^.*$", markdown, re.MULTILINE):
         body = line[0]
         marker = FENCE.fullmatch(body)
@@ -31,12 +36,29 @@ def release_headings(markdown):
                 and len(marker[1]) >= len(fence) and not marker[2].strip(" \t")
             ):
                 fence = None
-        elif in_comment or re.match(r" {0,3}<!--", body):
-            in_comment = "-->" not in body
+            continue
+        if html_end is None:
+            raw = RAW_HTML.match(body)
+            block = HTML_BLOCK_START.match(body)
+            if raw:
+                html_end = f"</{raw[1].lower()}>"
+            elif block:
+                html_end = HTML_BLOCK_ENDS[block[1]]
+            elif HTML_DECLARATION.match(body):
+                html_end = ">"
+        if html_end is not None:
+            if html_end in body.lower():
+                html_end = None
         elif marker and (marker[1][0] == "~" or "`" not in marker[2]):
             fence = marker[1]
-        elif body.startswith("## "):
+        elif re.match(HEADING, body):
             yield line
+
+
+def starts_release_section(markdown, heading):
+    # A blank separator ends HTML blocks that otherwise consume the heading.
+    start = heading.start()
+    return start == 0 or re.search(r"(?:^|\n)[ \t]*\n\Z", markdown[:start]) is not None
 
 
 def main():
@@ -66,7 +88,10 @@ def main():
         parser.error("TOC file inventory or load order does not match the package")
     changelog = payload["CHANGELOG.md"].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
     headings = list(release_headings(changelog))
-    if not headings or not headings[0][0].startswith(f"## {version} - "):
+    if (
+        not headings or not headings[0][0].startswith(f"## {version} - ")
+        or not starts_release_section(changelog, headings[0])
+    ):
         parser.error("latest changelog version must match the TOC")
     history_versions = [match[1] for line in headings if (match := RELEASE_VERSION.match(line[0]))]
     if len(history_versions) != len(set(history_versions)):
@@ -79,7 +104,9 @@ def main():
         history = previous[first_release.start():].rstrip()
         current = changelog.rstrip()
         history_start = len(current) - len(history)
-        if not current.endswith(history) or not any(line.start() == history_start for line in headings):
+        if not current.endswith(history) or not any(
+            line.start() == history_start and starts_release_section(changelog, line) for line in headings
+        ):
             parser.error("changelog must retain the previous release history")
 
     args.out.mkdir(parents=True, exist_ok=True)

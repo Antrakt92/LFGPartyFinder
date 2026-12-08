@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class PackageTests(unittest.TestCase):
-    def assert_rejects_package(self, change, message):
+    def run_package_with_changes(self, change):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "scripts").mkdir()
@@ -24,9 +24,13 @@ class PackageTests(unittest.TestCase):
                 shutil.copyfile(ROOT / name, source / name)
             args = change(source) or []
             result = subprocess.run([sys.executable, str(source / "scripts/package.py"), *args], capture_output=True, text=True)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(message, result.stderr)
-            self.assertFalse(list(source.glob("dist/*.zip")))
+            return result, any(source.glob("dist/*.zip"))
+
+    def assert_rejects_package(self, change, message):
+        result, packed = self.run_package_with_changes(change)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(message, result.stderr)
+        self.assertFalse(packed)
 
     def assert_rejects_toc(self, extra, message):
         def append_toc(source):
@@ -67,17 +71,22 @@ class PackageTests(unittest.TestCase):
         self.assert_rejects_package(truncate_history, "must retain the previous release history")
 
     def test_rejects_duplicate_release_heading_even_with_full_history(self):
-        def duplicate_release(source):
-            changelog = source / "CHANGELOG.md"
-            contents = changelog.read_text(encoding="utf-8")
-            previous = source / "previous.md"
-            previous.write_text(contents, encoding="utf-8")
-            first_release = contents.index("## ")
-            duplicate = contents[:contents.index("\n", first_release)] + "\n\n"
-            changelog.write_text(duplicate + contents[first_release:], encoding="utf-8")
-            return ["--previous-changelog", str(previous)]
+        for prefix in ("## ", "   ## ", "##\t"):
+            with self.subTest(prefix=prefix):
+                def duplicate_release(source):
+                    changelog = source / "CHANGELOG.md"
+                    contents = changelog.read_text(encoding="utf-8")
+                    previous = source / "previous.md"
+                    first_release = contents.index("## ")
+                    heading_end = contents.index("\n", first_release)
+                    previous_release = contents.index("\n## ", heading_end) + 1
+                    previous.write_text(contents[:first_release] + contents[previous_release:], encoding="utf-8")
+                    duplicate = contents[first_release:heading_end].replace("## ", prefix, 1)
+                    changelog.write_text(contents[:previous_release] + duplicate + "\n\n" + contents[previous_release:],
+                                         encoding="utf-8")
+                    return ["--previous-changelog", str(previous)]
 
-        self.assert_rejects_package(duplicate_release, "duplicate release version")
+                self.assert_rejects_package(duplicate_release, "duplicate release version")
 
     def test_rejects_history_that_starts_inside_a_line(self):
         def flatten_previous_heading(source):
@@ -91,7 +100,8 @@ class PackageTests(unittest.TestCase):
         self.assert_rejects_package(flatten_previous_heading, "must retain the previous release history")
 
     def test_rejects_release_history_hidden_in_markdown_blocks(self):
-        for marker in ("   ````markdown\n```", "~~~text", "<!--"):
+        for marker in ("   ````markdown\n```", "~~~text", "<!--", '   <PRE class="archive">', "<![CDATA[",
+                       "<!DOCTYPE test\n", "<div>", "<custom-element>"):
             with self.subTest(marker=marker):
                 def hide_history(source):
                     changelog = source / "CHANGELOG.md"
@@ -103,6 +113,30 @@ class PackageTests(unittest.TestCase):
                     return ["--previous-changelog", str(previous)]
 
                 self.assert_rejects_package(hide_history, "must retain the previous release history")
+
+    def test_closed_raw_block_does_not_hide_following_history(self):
+        def add_literal_example(source):
+            changelog = source / "CHANGELOG.md"
+            sections = re.split(r"(?m)(?=^## )", changelog.read_text(encoding="utf-8"))
+            previous = source / "previous.md"
+            history = "".join(sections[2:])
+            previous.write_text(sections[0] + history, encoding="utf-8")
+            example = sections[1].splitlines()[0]
+            changelog.write_text("".join(sections[:2]) + f"<pre>\n{example}\n</PRE>\n<div></div>\n \t\n" + history,
+                                 encoding="utf-8")
+            return ["--previous-changelog", str(previous)]
+
+        result, packed = self.run_package_with_changes(add_literal_example)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(packed)
+
+    def test_rejects_current_version_heading_inside_html_block(self):
+        def hide_current_heading(source):
+            changelog = source / "CHANGELOG.md"
+            contents = changelog.read_text(encoding="utf-8")
+            changelog.write_text(contents.replace("\n## ", "\n<div>\n## ", 1), encoding="utf-8")
+
+        self.assert_rejects_package(hide_current_heading, "latest changelog version must match")
 
     def test_archive_uses_the_metadata_bytes_that_were_validated(self):
         script = ROOT / "scripts/package.py"
