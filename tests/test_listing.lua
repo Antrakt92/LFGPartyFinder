@@ -857,6 +857,102 @@ assert(not focused and not addon.db.listingComment and #publications == directPu
 assert(nativeActivities[1] == 1 and nativeActivities[2] == 3)
 assert(sentRoles.tank and not sentRoles.healer and not sentRoles.dps)
 assert(style == Enum.LFGEntryGeneralPlaystyle.Learning and LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Discord)
+do
+    local function typeWithoutReadableText()
+        nativeComment = nil
+        commentChanged(edit, true)
+    end
+    local function reopenAfterForeignForm()
+        LFGListingFrame:SetAllActivities(false)
+        LFGListingFrame:ClearCategorySelection()
+        LFGListingFrame:SetDirty(false)
+        LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, nil)
+        LFGListingFrame.voiceMode = Enum.LFGEntryVoiceMode.Legacy
+        LFGListingFrame.NewPlayerFriendlyButton.CheckButton:SetChecked(false)
+        nativeComment = ""
+        C_LFGListRoles.SetRoles({ tank = false, healer = true, dps = false }, false)
+        settings.scripts.OnClick()
+        assertInline()
+    end
+    typeWithoutReadableText()
+    assert(not addon.db.listingComment)
+    nativeComment = "The native draft became readable."
+    addon.Refresh()
+    assert(addon.db.listingComment == nativeComment, "an owned native user edit is saved when its read recovers")
+    typeWithoutReadableText()
+    nativeComment = ""
+    addon.Refresh()
+    assert(not addon.db.listingComment, "an empty recovered user edit clears the saved draft")
+
+    typeWithoutReadableText()
+    nativeComment = "The stock form replaced the text."
+    commentChanged(edit, false)
+    addon.Refresh()
+    assert(not addon.db.listingComment, "a later programmatic replacement is never saved as the user's edit")
+
+    typeWithoutReadableText()
+    nativeComment = "Read just before closing."
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+    assert(addon.db.listingComment == "Read just before closing." and nativeComment == "",
+        "closing recovers the owned readable draft before releasing its native form")
+    addon.db.listingComment = nil
+    settings.scripts.OnClick()
+    assertInline()
+
+    typeWithoutReadableText()
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+    nativeComment = "Read after closing."
+    addon.Refresh()
+    assert(addon.db.listingComment == "Read after closing." and nativeComment == "" and nativeCategory == nil,
+        "an unreadable edit remains recoverable through deferred restoration")
+    addon.db.listingComment = nil
+    settings.scripts.OnClick()
+    assertInline()
+
+    for _, hidden in ipairs({
+        { C_LFGList, "HasActiveEntryInfo" },
+        { C_LFGListRoles, "GetRoles" },
+        { LFGListingFrame, "GetCategorySelection", "unreadable category" },
+    }) do
+        typeWithoutReadableText()
+        find("Button", "Players").scripts.OnClick()
+        nativeComment = "Read before the form state recovered."
+        local container, key, placeholder = hidden[1], hidden[2], hidden[3]
+        local originalRead = container[key]
+        container[key] = function() return placeholder end
+        addon.Refresh()
+        assert(not addon.db.listingComment and nativeComment == "Read before the form state recovered.")
+        container[key] = originalRead
+        addon.Refresh()
+        assert(addon.db.listingComment == "Read before the form state recovered." and nativeComment == "" and nativeCategory == nil,
+            "restoration waits for the remaining form reads before saving the now-readable edit")
+        addon.db.listingComment = nil
+        settings.scripts.OnClick()
+        assertInline()
+    end
+
+    for _, fromUser in ipairs({ false, true }) do
+        typeWithoutReadableText()
+        find("Button", "Players").scripts.OnClick()
+        nativeComment = "Stock replaced the closed editor's text."
+        commentChanged(edit, fromUser)
+        addon.Refresh()
+        assert(not addon.db.listingComment and nativeComment == "Stock replaced the closed editor's text.",
+            "deferred recovery cannot save or clear later edits outside the embedded editor")
+        reopenAfterForeignForm()
+    end
+
+    typeWithoutReadableText()
+    nativeCategory, nativeComment = 9, "Text from another native form."
+    addon.Refresh()
+    assertRestored()
+    assert(not addon.db.listingComment and nativeComment == "Text from another native form.",
+        "ownership loss discards the unreadable edit without saving or clearing foreign text")
+    find("Button", "Players").scripts.OnClick()
+    reopenAfterForeignForm()
+end
 nativeComment = "First run, please wait for mana."
 commentChanged(edit, true)
 local savedDraft = nativeComment

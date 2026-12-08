@@ -999,6 +999,21 @@ local function NativeDraftRolesMatch(roles, allowUnreadable)
     return addon.ListingRolesMatch(roles, native), true
 end
 
+local function RecoverNativeDraftComment(draft)
+    if not draft or not draft.unreadableUserEdit or draft.postAttempted or draft.listing ~= LFGListingFrame then return end
+    local view = draft.listing.ActivityView
+    if not view or not view.Comment or view.Comment.EditBox ~= draft.edit then return end
+    local grouped = addon.ListingState()
+    if grouped ~= draft.grouped or not addon.CanCreateListing(draft.activities, true)
+        or not NativeDraftMatches(draft.listing, draft.data) or not NativeDraftRolesMatch(draft.roles) then return end
+    local value = addon.NativeListingComment()
+    if value == nil then return end
+    draft.unreadableUserEdit = nil
+    draft.text = value
+    addon.ObserveNativeListingComment(draft.edit, true, value)
+    return value
+end
+
 local function RestoreNativeDraftOptions(listing, before, applied)
     local view = listing.ActivityView
     if not applied or read(view.generalPlaystyle, "number") == applied.generalPlaystyle then
@@ -1036,17 +1051,19 @@ local function ReadNativeDraftRestoreState(draft)
     elseif not category then
         complete = false
     end
-    local comment = addon.NativeListingComment()
-    if comment ~= nil and comment ~= draft.text
-        and (comment ~= "" or not (clearedCategory or draft.clearAttempted)) then return end
-    if comment == nil then complete = false end
     if draft.prepared and category then
         local matches, optionsReadable = NativeDraftMatches(listing, draft.data, true)
         local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
         if not matches or not rolesMatch then return end
         complete = complete and optionsReadable and rolesReadable
     end
-    return complete, category, comment
+    local comment = addon.NativeListingComment()
+    if comment ~= nil and comment ~= draft.text
+        and (comment ~= "" or not (clearedCategory or draft.clearAttempted)) then
+        if draft.unreadableUserEdit and not complete then return false end
+        return
+    end
+    return complete and comment ~= nil, category, comment
 end
 
 local function RestoreNativeDraft(draft, category, comment)
@@ -1109,13 +1126,16 @@ end
 
 RestoreDeferredNativeDraft = function()
     local draft = deferredNativeDraft
+    local comment = RecoverNativeDraftComment(draft)
     deferredNativeDraft = nil
     ReleaseNativeDraft(draft)
+    if comment ~= nil then addon.SaveListingComment(comment) end
 end
 
 function addon.EndNativeDraft()
     local draft = nativeDraft
     nativeDraft = nil
+    local comment = draft and RecoverNativeDraftComment(draft)
     if inlineComposer then
         CloseInlineComposer()
         local _, active = addon.ListingState()
@@ -1127,6 +1147,7 @@ function addon.EndNativeDraft()
     if draft then
         draft.edit:ClearFocus()
         ReleaseNativeDraft(draft)
+        if comment ~= nil then addon.SaveListingComment(comment) end
     end
 end
 
@@ -1205,14 +1226,20 @@ local function TrackNativeListingPost(listing)
         end
         ObservePostedComment()
         edit:HookScript("OnTextChanged", function(self, fromUser)
-            if read(fromUser, "boolean") ~= true then return end
+            if deferredNativeDraft and deferredNativeDraft.edit == self then deferredNativeDraft.unreadableUserEdit = nil end
+            local draft = nativeDraft and nativeDraft.edit == self and nativeDraft
+            if read(fromUser, "boolean") ~= true then
+                if draft then draft.unreadableUserEdit = nil end
+                return
+            end
             local value = addon.NativeListingComment()
             addon.ObserveNativeListingComment(self, true, value)
-            if not nativeDraft or nativeDraft.edit ~= self or not view:IsVisible() then return end
+            if not draft or not view:IsVisible() then return end
             local _, active = addon.ListingState()
             if active ~= false then addon.EndNativeDraft(); return end
+            draft.unreadableUserEdit = value == nil or nil
             if value ~= nil then
-                nativeDraft.text = value
+                draft.text = value
                 addon.SaveListingComment(value)
             end
         end)
@@ -1453,6 +1480,8 @@ RefreshCommentEditor = function(activities, catalogComplete)
                 inlineComposer.dungeonsLoading = nil
                 RefreshNativePostPending()
             end
+            local comment = RecoverNativeDraftComment(nativeDraft)
+            if comment ~= nil then addon.SaveListingComment(comment) end
             return
         end
         addon.EndNativeDraft()
