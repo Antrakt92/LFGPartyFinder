@@ -407,12 +407,11 @@ end
 
 local function ConsumeUnownedSearchCompletion()
     if foreignSearch then
-        local remainingCompletions = foreignSearch.remainingCompletions - 1
+        foreignSearch.remainingCompletions = foreignSearch.remainingCompletions - 1
+        -- The first completion can belong to the older request. Keep the
+        -- newer native search's deadline until all expected replies arrive.
+        if foreignSearch.remainingCompletions > 0 then return true end
         foreignSearch = nil
-        if remainingCompletions > 0 then
-            BeginSearchDrain(remainingCompletions)
-            return true
-        end
     elseif drainingSearch then
         drainingSearch.remainingCompletions = drainingSearch.remainingCompletions - 1
         if drainingSearch.remainingCompletions > 0 then return true end

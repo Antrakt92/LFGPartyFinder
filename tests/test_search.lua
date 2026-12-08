@@ -197,8 +197,24 @@ receive(3)
 advance(0)
 assert(#requests == before)
 advance(1)
-assert(#requests == before + 1, "a native search that superseded the old one cannot block beyond the grace interval")
+assert(#requests == before, "one ambiguous completion retains the original native deadline")
+advance(5)
+assert(#requests == before, "the native search deadline leaves one final grace interval")
+advance(1)
+assert(#requests == before + 1, "a missing second completion cannot block beyond the native deadline and grace")
 receive(1)
+
+assert(addon.Search())
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+before = #requests
+assert(addon.Search())
+searchFailed()
+advance(2)
+receive(3)
+assert(#requests == before + 1 and #addon.players == 0 and addon.status == "Searching…",
+    "a delayed same-dungeon native reply must be drained before a fresh addon search can accept results")
+receive(1)
+assert(#addon.players == 1 and addon.players[1].id == 1, "only the fresh addon's reply populates the results")
 
 selectDungeons(20)
 assert(addon.Search())
@@ -374,6 +390,7 @@ local function assertInterruptedOpeningSearch(stage)
     assert(interruptions == 1, "the window can try its first search on the next open")
     assert(addon.status == "Click Search to refresh.", "an interrupted opening search has no previous rows")
     receive(3)
+    if stage ~= "settling" then receive(1) end -- The interrupted request can still complete.
     advance(1)
     assert(interruptions == 1 and #requests == dispatched and #addon.players == 0,
         "the interrupted opener neither dispatches behind the native view nor adopts its results")
