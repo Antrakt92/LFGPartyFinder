@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.9 - 08-Dec-2026 — Readable comments and reliable search
+
+- Show listing comments as readable text. Highlight comments and their card markers in turquoise.
+- Save a listing comment once WoW makes the text readable again, including after Settings closes when the addon still owns the draft.
+- Keep late replies from Blizzard's search out of a newer Party Finder search for the same dungeon.
+- Check that the release archive preserves visible, unique changelog headings.
+
 ## 1.4.8 - 05-Dec-2026 — Listing draft protection
 
 - Keep the Blizzard listing draft untouched when WoW cannot read the comment field. Review the draft before trying List Me or List Party again.
