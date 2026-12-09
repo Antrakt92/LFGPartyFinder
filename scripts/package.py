@@ -4,9 +4,10 @@ import argparse
 from io import BytesIO
 import os
 import re
+import stat
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = "PartyFinderForever"
@@ -61,9 +62,26 @@ def starts_release_section(markdown, heading):
     return start == 0 or re.search(r"(?:^|\n)[ \t]*\n\Z", markdown[:start]) is not None
 
 
+def verify_archive(archive, payload):
+    with ZipFile(archive) as zipped:
+        expected = {f"{ADDON}/{name}": data for name, data in payload.items()}
+        entries = zipped.infolist()
+        names = [entry.orig_filename for entry in entries]
+        if len(names) != len(expected) or set(names) != expected.keys():
+            raise ValueError("archive inventory does not match the addon source")
+        for entry in entries:
+            unix_type = stat.S_IFMT(entry.external_attr >> 16) if entry.create_system == 3 else 0
+            if entry.external_attr & 0x10 or unix_type not in (0, stat.S_IFREG):
+                raise ValueError(f"{entry.orig_filename} is not a regular file")
+        for name, data in expected.items():
+            if zipped.read(name) != data:
+                raise ValueError(f"{name} does not match the addon source")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / "dist")
+    parser.add_argument("--verify-archive", type=Path, help="verify an existing ZIP against this checkout")
     parser.add_argument("--previous-changelog", type=Path, help="changelog from the previous release tag")
     args = parser.parse_args()
 
@@ -109,17 +127,21 @@ def main():
         ):
             parser.error("changelog must retain the previous release history")
 
+    if args.verify_archive:
+        try:
+            verify_archive(args.verify_archive, payload)
+        except (BadZipFile, OSError, ValueError, RuntimeError) as error:
+            parser.error(str(error))
+        print(f"Verified {args.verify_archive} against addon source")
+        return
+
     args.out.mkdir(parents=True, exist_ok=True)
     archive = args.out / f"LFGPartyFinder-{version}.zip"
     output = BytesIO()
     with ZipFile(output, "w") as zipped:
         for name, data in payload.items():
             zipped.writestr(ZipInfo(f"{ADDON}/{name}"), data, compress_type=ZIP_DEFLATED, compresslevel=9)
-    with ZipFile(output) as zipped:
-        if zipped.namelist() != [f"{ADDON}/{name}" for name in payload] or any(
-            zipped.read(f"{ADDON}/{name}") != data for name, data in payload.items()
-        ):
-            raise RuntimeError("archive does not match the source inventory")
+    verify_archive(output, payload)
     contents = output.getvalue()
     with TemporaryDirectory(prefix=".package-", dir=args.out) as temporary:
         staged = Path(temporary) / archive.name

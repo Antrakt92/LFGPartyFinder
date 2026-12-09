@@ -1,6 +1,7 @@
 import re
 import runpy
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -8,7 +9,7 @@ import unittest
 from io import BytesIO, StringIO
 from pathlib import Path
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -176,6 +177,41 @@ class PackageTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(archive.read_bytes(), existing_archive)
+
+    def test_verifies_existing_release_archive_against_source(self):
+        script = ROOT / "scripts/package.py"
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run([sys.executable, str(script), "--out", directory], check=True, capture_output=True)
+            archive, = Path(directory).glob("*.zip")
+            verify = [sys.executable, str(script), "--verify-archive", str(archive)]
+            subprocess.run(verify, check=True, capture_output=True)
+
+            with ZipFile(archive) as original:
+                entries = {name: original.read(name) for name in original.namelist()}
+            finder = "PartyFinderForever/Finder.lua"
+            for change, message in (
+                ({finder: entries[finder] + b"\n-- Changed after tagging\n"}, "does not match the addon source"),
+                ({"PartyFinderForever/Extra.lua": b""}, "inventory does not match"),
+            ):
+                with self.subTest(message=message):
+                    with ZipFile(archive, "w") as changed:
+                        for name, data in (entries | change).items():
+                            changed.writestr(name, data)
+                    result = subprocess.run(verify, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(message, result.stderr)
+
+            for system, attrs in ((3, stat.S_IFLNK << 16), (3, stat.S_IFDIR << 16), (0, 0x10)):
+                with self.subTest(system=system, attrs=attrs):
+                    with ZipFile(archive, "w") as changed:
+                        for name, data in entries.items():
+                            entry = ZipInfo(name)
+                            if name == finder:
+                                entry.create_system, entry.external_attr = system, attrs
+                            changed.writestr(entry, data)
+                    result = subprocess.run(verify, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("is not a regular file", result.stderr)
 
     def test_publishes_archive_only_after_write_finishes(self):
         script = ROOT / "scripts/package.py"

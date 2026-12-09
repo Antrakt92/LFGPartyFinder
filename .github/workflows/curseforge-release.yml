@@ -23,6 +23,24 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Verify the published ZIP matches the tagged addon
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          name="LFGPartyFinder-${GITHUB_REF_NAME#v}.zip"
+          asset=$(jq -er --arg name "$name" '.release.assets[] | select(.name == $name) | .id | numbers' "$GITHUB_EVENT_PATH")
+          digest=$(jq -er --arg name "$name" '.release.assets[] | select(.name == $name) | .digest | strings' "$GITHUB_EVENT_PATH")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          stage=$(mktemp -d)
+          trap 'rm -rf -- "$stage"' EXIT
+          archive="$stage/release.zip"
+          mkdir "$stage/source"
+          git archive "$GITHUB_SHA" | tar -x -C "$stage/source"
+          gh api -H 'Accept: application/octet-stream' "repos/$GITHUB_REPOSITORY/releases/assets/$asset" > "$archive"
+          printf '%s  %s\n' "${digest#sha256:}" "$archive" | sha256sum --check --status
+          python3 "$stage/source/scripts/package.py" --verify-archive "$archive"
       - uses: Antrakt92/LootRollsPlus/.github/actions/curseforge-publish@2c918c0e2cbf0f07d8f4dd080f21407a7510fbef
         with:
           curseforge-token: ${{ secrets.CF_API_KEY }}
