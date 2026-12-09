@@ -1584,6 +1584,7 @@ local function BuildSettings(parent)
 
     local useNative = button(pane, "Open Blizzard form", 118, function()
         local draft = nativeDraft
+        local comment = RecoverNativeDraftComment(draft)
         CloseInlineComposer()
         if draft then draft.original = nil end
         if not LFGListingFrame or not LFGListingFrame:IsVisible() then
@@ -1591,6 +1592,7 @@ local function BuildSettings(parent)
         end
         window:Hide()
         if draft then draft.edit:SetFocus() end
+        if comment ~= nil then addon.SaveListingComment(comment) end
     end)
     useNative:SetPoint("TOPLEFT", composer, "TOPLEFT", 0, -55)
     useNative:Hide()

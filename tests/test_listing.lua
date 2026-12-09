@@ -1541,9 +1541,14 @@ find("Button", "Players").scripts.OnClick()
 
 settings.scripts.OnClick()
 assertInline()
+nativeComment = nil
+commentChanged(edit, true)
+nativeComment = "Recovered at handoff."
 find("Button", "Open Blizzard form").scripts.OnClick()
 assertRestored()
 assert(focused and not submit:IsVisible())
+assert(addon.db.listingComment == "Recovered at handoff." and nativeComment == addon.db.listingComment,
+    "handing off an owned draft saves its recovered comment and keeps the text in the stock form")
 clickNativePost()
 local _, _, fallbackPostPending = addon.ListingState()
 assert(fallbackPostPending and not addon.CreateListing(), "a Post after explicit handoff also reserves the managed draft")
