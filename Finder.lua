@@ -391,10 +391,10 @@ local function FlushSearchEvents()
 end
 
 local function BeginSearchDrain(remainingCompletions)
-    -- Native search events have no request ID. Wait briefly for up to two
-    -- retired or overlapping requests before dispatching another search.
+    -- Native search events have no request ID. Wait briefly for the
+    -- outstanding retired or overlapping requests before dispatching again.
     local alreadyDraining = drainingSearch and drainingSearch.remainingCompletions or 0
-    local drain = { remainingCompletions = math.min(alreadyDraining + remainingCompletions, 2) }
+    local drain = { remainingCompletions = alreadyDraining + remainingCompletions }
     drainingSearch = drain
     C_Timer.After(searchDrainGrace, function()
         if drainingSearch ~= drain then return end
@@ -500,7 +500,7 @@ if type(C_LFGList.Search) == "function" then
             outstanding = outstanding + drainingSearch.remainingCompletions
             drainingSearch = nil
         end
-        local token = { remainingCompletions = math.min(outstanding + 1, 2) }
+        local token = { remainingCompletions = outstanding + 1 }
         foreignSearch = token
         local deferredRetry = queuedSearch and queuedSearch.canDispatch and queuedSearch
         if deferredRetry then queuedSearch = nil end

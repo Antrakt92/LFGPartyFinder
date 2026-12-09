@@ -308,9 +308,25 @@ advance(0)
 assert(#requests == before, "successive native dispatches also leave room for a second completion")
 receive(3)
 advance(0)
-assert(#requests == before + 1, "the unowned completion count remains bounded when multiple native calls overlap")
+assert(#requests == before, "two replies cannot release three observed native dispatches")
+receive(3)
+assert(#requests == before + 1 and #addon.players == 0,
+    "the third matching native reply cannot populate the queued addon's results")
 receive(1)
 assert(addon.players[1].id == 1)
+
+for _ = 1, 4 do C_LFGList.Search(2, 0, 0, nil, false, nil, {10}) end
+before = #requests
+assert(addon.Search())
+advance(6)
+searchFailed()
+receive(3)
+receive(3)
+assert(#requests == before, "the grace interval retains all expected completions after several native calls time out")
+advance(1)
+assert(#requests == before + 1 and #addon.players == 0,
+    "missing native replies cannot delay dispatch beyond the timeout and grace interval")
+receive(1)
 
 before = #requests
 assert(addon.Search(function() return true end))
