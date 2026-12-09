@@ -1098,16 +1098,40 @@ local function RestoreNativeDraft(draft, category, comment)
     return true
 end
 
-local function CanRestoreNativeCategory(category)
-    if not category or category == addon.dungeonCategory then return true end
-    if not read(C_LFGList.GetLfgCategoryInfo(category), "table") then return false end
-    local available = read(C_LFGList.GetAvailableActivities(category), "table")
-    if not available then return false end
+local function AvailableNativeCategoryActivities(category, group)
+    local ok, rawAvailable = pcall(LFGUtil_GetFilteredActivities, category, group)
+    local available = ok and read(rawAvailable, "table")
+    if not available then return end
     for _, value in ipairs(available) do
         local id = read(value, "number")
-        local info = id and read(C_LFGList.GetActivityInfoTable(id), "table")
-        if not info or not read(info.minLevelSuggestion, "number") or not read(info.maxLevelSuggestion, "number") then
-            return false
+        if not id then return end
+        if group ~= nil then
+            local info = read(C_LFGList.GetActivityInfoTable(id), "table")
+            if not info or not read(info.minLevelSuggestion, "number") or not read(info.maxLevelSuggestion, "number")
+                or not read(info.orderIndex, "number") then return end
+            local shortName = info.shortName
+            if not canaccessvalue(shortName) then return end
+            local name = shortName and shortName ~= "" and shortName or info.fullName
+            if not canaccessvalue(name) or type(name) ~= "string" then return end
+        end
+    end
+    return available
+end
+
+local function CanRestoreNativeCategory(category)
+    if not category or category == addon.dungeonCategory then return true end
+    if not read(C_LFGList.GetLfgCategoryInfo(category), "table") or not AvailableNativeCategoryActivities(category)
+        or not AvailableNativeCategoryActivities(category, 0) then return false end
+    -- Showing a newly restored category also builds and sorts the stock grouped activity view.
+    local groups = read(C_LFGList.GetAvailableActivityGroups(category), "table")
+    if not groups then return false end
+    for _, value in ipairs(groups) do
+        local group = read(value, "number")
+        local available = group and AvailableNativeCategoryActivities(category, group)
+        if not available then return false end
+        if #available > 0 then
+            local name, order = C_LFGList.GetActivityGroupInfo(group)
+            if not canaccessvalue(name) or type(name) ~= "string" or not read(order, "number") then return false end
         end
     end
     return true
@@ -1119,7 +1143,8 @@ local function ReleaseNativeDraft(draft)
     if not deferredComposer and not InCombatLockdown() then
         local complete, category, comment = ReadNativeDraftRestoreState(draft)
         if complete == nil then return end
-        if complete and CanRestoreNativeCategory(draft.original.category) and RestoreNativeDraft(draft, category, comment) then return end
+        if complete and (not category or CanRestoreNativeCategory(draft.original.category))
+            and RestoreNativeDraft(draft, category, comment) then return end
     end
     deferredNativeDraft = draft
 end
@@ -1785,7 +1810,10 @@ local function BuildContents()
         menu:CreateDivider()
         local entries, complete = addon.Activities()
         parts.activityMenuEntries, parts.activityMenuComplete = entries, complete
-        if #entries == 0 then menu:CreateTitle("No dungeons for this level"); return end
+        if #entries == 0 then
+            menu:CreateTitle(complete and "No dungeons for this level" or "Wait for the dungeon list to load.")
+            return
+        end
         menu:SetScrollMode(190)
         local selectedActivities, automatic = addon.SelectedActivities(entries, complete)
         local function selected(id)

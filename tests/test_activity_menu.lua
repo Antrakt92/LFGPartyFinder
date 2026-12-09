@@ -147,4 +147,14 @@ assert(not dropdown:IsMenuOpen() and addon.db.manualDungeonSelection == false an
 dropdown:OpenMenu()
 assertOrder({ 5 })
 assert(dropdown.options[2].selected(5))
+dropdown:CloseMenu()
+C_LFGList.GetAvailableActivities = function() end
+dropdown:OpenMenu()
+assert(dropdown.options[2].title and dropdown.options[2].label == "Wait for the dungeon list to load.",
+    "an incomplete catalog is shown as loading")
+dropdown:CloseMenu()
+C_LFGList.GetAvailableActivities = function() return {} end
+dropdown:OpenMenu()
+assert(dropdown.options[2].title and dropdown.options[2].label == "No dungeons for this level",
+    "an empty loaded catalog is distinct from loading")
 print("Passed activity menu order, in-place dungeon checks, level changes and cancellation")

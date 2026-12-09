@@ -140,6 +140,7 @@ function methods:OpenMenu()
     if openMenu then openMenu:CloseMenu() end
     local options = {}
     self.generator(self, {
+        CreateTitle = function(_, label) options[#options + 1] = { label = label, title = true } end,
         CreateCheckbox = function(_, label, selected, click, data)
             local option = {
                 label = label, selected = selected, click = click, id = data,

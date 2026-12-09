@@ -596,6 +596,23 @@ LFGListingFrame = {
         nativeCategory = category
         nativeActivities = {}
         self.activities = {}
+        if enforceStockActivityReads and category and C_LFGList.GetAvailableActivityGroups then
+            local groups = {}
+            for _, group in ipairs(C_LFGList.GetAvailableActivityGroups(category)) do
+                local activities = LFGUtil_GetFilteredActivities(category, group)
+                if #activities > 0 then
+                    local name, order = C_LFGList.GetActivityGroupInfo(group)
+                    groups[#groups + 1] = { name = name, order = order }
+                    local rows = {}
+                    for _, id in ipairs(activities) do rows[#rows + 1] = C_LFGList.GetActivityInfoTable(id) end
+                    table.sort(rows, function(left, right) return left.orderIndex < right.orderIndex end)
+                end
+            end
+            table.sort(groups, function(left, right)
+                if left.order ~= right.order then return left.order < right.order end
+                return left.name < right.name
+            end)
+        end
     end,
     SetActivity = function(self, id, selected)
         if selected then
@@ -1015,15 +1032,42 @@ grouped, enforceStockActivityReads = false, false
 addon.db.listingComment = savedDraft
 
 local getInfo, getCategory = C_LFGList.GetActivityInfoTable, C_LFGList.GetLfgCategoryInfo
+local getGroups, getGroupInfo = C_LFGList.GetAvailableActivityGroups, C_LFGList.GetActivityGroupInfo
+local getFilteredActivities = LFGUtil_GetFilteredActivities
 local otherCategoryReady = true
+local otherGroupReady = true
+local otherGroupActivitiesReady = true
+local otherGroupOrderReady = true
+local showOtherGroup = true
 C_LFGList.GetLfgCategoryInfo = function() return {} end
-C_LFGList.GetAvailableActivities = function(category, ...)
-    if category == 9 then return { 90 } end
-    return getAvailable(category, ...)
+C_LFGList.GetAvailableActivityGroups = function(category) return category == 9 and { 10, 11 } or {} end
+C_LFGList.GetActivityGroupInfo = function(group)
+    if group == 10 or otherGroupReady then return "Category group " .. group, group end
+end
+C_LFGList.GetAvailableActivities = function(category, group, ...)
+    if category == 9 then
+        if group == 11 and not otherGroupActivitiesReady then return end
+        if group == 0 then return {} end
+        if group == 10 then return { 90 } end
+        if group == 11 then return { 91, 92 } end
+        return { 90, 91, 92 }
+    end
+    return getAvailable(category, group, ...)
 end
 C_LFGList.GetActivityInfoTable = function(id)
-    if id ~= 90 then return getInfo(id) end
-    if otherCategoryReady then return { minLevelSuggestion = 0, maxLevelSuggestion = 0, maxNumPlayers = 0 } end
+    if id < 90 or id > 92 then return getInfo(id) end
+    if otherCategoryReady then
+        return { minLevelSuggestion = 0, maxLevelSuggestion = 0, maxNumPlayers = 0, fullName = "Activity " .. id,
+            orderIndex = (id ~= 92 or otherGroupOrderReady) and id or nil }
+    end
+end
+LFGUtil_GetFilteredActivities = function(category, group)
+    if group == 11 and not showOtherGroup then return {} end
+    local activities = C_LFGList.GetAvailableActivities(category, group)
+    for _, id in ipairs(activities) do
+        assert(C_LFGList.GetActivityInfoTable(id).minLevelSuggestion, "stock level filtering can read all activity rows")
+    end
+    return activities
 end
 enforceStockActivityReads = true
 LFGListingFrame:SetCategorySelection(9)
@@ -1056,7 +1100,48 @@ assert(nativeCategory == 9 and #nativeActivities == 0, "the recovered editor res
 
 settings.scripts.OnClick()
 assertInline()
-otherCategoryReady = false
+otherGroupReady = false
+find("Button", "Players").scripts.OnClick()
+assertRestored()
+assert(nativeCategory == addon.dungeonCategory and #nativeActivities == 2,
+    "native category re-selection waits when only grouped data is missing")
+otherGroupReady = true
+otherGroupActivitiesReady = false
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeCategory == addon.dungeonCategory and #nativeActivities == 2,
+    "native category re-selection also waits for each group's activity query")
+otherGroupActivitiesReady = true
+otherGroupOrderReady = false
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeCategory == addon.dungeonCategory and #nativeActivities == 2,
+    "native category re-selection waits for each displayed activity's order")
+otherGroupOrderReady = true
+finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+assert(nativeCategory == 9 and #nativeActivities == 0, "group metadata recovery restores the borrowed category")
+
+settings.scripts.OnClick()
+assertInline()
+otherGroupReady, showOtherGroup = false, false
+find("Button", "Players").scripts.OnClick()
+assertRestored()
+assert(nativeCategory == 9 and #nativeActivities == 0,
+    "stock level filters can hide the entire group and make its missing metadata irrelevant")
+otherGroupReady, showOtherGroup = true, true
+
+settings.scripts.OnClick()
+assertInline()
+otherGroupReady = false
+LFGListingFrame:ClearCategorySelection()
+find("Button", "Players").scripts.OnClick()
+assertRestored()
+assert(nativeCategory == nil and LFGListingFrame.selectedActivities == 0 and nativeRoles.healer,
+    "an already-cleared native category does not rebuild or wait on its previous catalog")
+otherGroupReady = true
+LFGListingFrame:SetCategorySelection(9)
+
+settings.scripts.OnClick()
+assertInline()
+otherGroupReady = false
 find("Button", "Players").scripts.OnClick()
 assertRestored()
 LFGListingFrame:SetAllActivities(false)
@@ -1067,7 +1152,7 @@ assertRestored()
 assert(find("Button", "Open Blizzard form") and #nativeActivities == 2 and nativeActivities[2] == 2,
     "the native selected-ID table proves a replacement is foreign even when its count has not changed")
 nativeComment = "A newer native draft"
-otherCategoryReady = true
+otherGroupReady = true
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assert(nativeActivities[2] == 2 and nativeComment == "A newer native draft")
 find("Button", "Players").scripts.OnClick()
@@ -1076,6 +1161,8 @@ LFGListingFrame:ClearCategorySelection()
 LFGListingFrame:SetDirty(false)
 nativeComment = ""
 C_LFGList.GetActivityInfoTable, C_LFGList.GetLfgCategoryInfo = getInfo, getCategory
+C_LFGList.GetAvailableActivityGroups, C_LFGList.GetActivityGroupInfo = getGroups, getGroupInfo
+LFGUtil_GetFilteredActivities = getFilteredActivities
 C_LFGList.GetAvailableActivities = getAvailable
 enforceStockActivityReads = false
 C_LFGListRoles.SetRoles({ tank = false, healer = true, dps = false }, false)
