@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.10 - 09-Dec-2026 — Reliable search and listing drafts
+
+- Keep overlapping Blizzard searches from replacing newer Party Finder results.
+- Save a recovered comment when opening the Blizzard listing form.
+- Wait for dungeon data before restoring the previous listing form, and show when the dungeon picker is still loading.
+
 ## 1.4.9 - 08-Dec-2026 — Readable comments and reliable search
 
 - Show listing comments as readable text. Highlight comments and their card markers in turquoise.
