@@ -1228,7 +1228,8 @@ function addon.EndNativeDraft()
         end
     end
     if draft then
-        draft.edit:ClearFocus()
+        -- WoW may refuse scripted focus changes while the draft still needs cleanup.
+        pcall(draft.edit.ClearFocus, draft.edit)
         ReleaseNativeDraft(draft)
         if comment ~= nil then addon.SaveListingComment(comment) end
     end
@@ -1380,7 +1381,7 @@ end
 
 OpenListingDetails = function(focus)
     if inlineComposer then
-        if focus and nativeDraft then nativeDraft.edit:SetFocus() end
+        if focus and nativeDraft then pcall(nativeDraft.edit.SetFocus, nativeDraft.edit) end
         return
     end
     parts.commentFallback:Hide()
@@ -1518,7 +1519,7 @@ OpenListingDetails = function(focus)
             if embedded then
                 nativeDraft = draft
                 addon.CancelQuickRoleRestore()
-                if focus then edit:SetFocus() end
+                if focus then pcall(edit.SetFocus, edit) end
             else
                 ReleaseNativeDraft(draft)
                 parts.commentHint:SetText("Open the Blizzard form to add a comment.")
@@ -1674,7 +1675,7 @@ local function BuildSettings(parent)
             LFGParentFrameTab1_OnClick()
         end
         window:Hide()
-        if draft then draft.edit:SetFocus() end
+        if draft then pcall(draft.edit.SetFocus, draft.edit) end
         if comment ~= nil then addon.SaveListingComment(comment) end
     end)
     useNative:SetPoint("TOPLEFT", composer, "TOPLEFT", 0, -55)

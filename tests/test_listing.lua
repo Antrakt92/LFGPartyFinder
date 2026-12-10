@@ -909,7 +909,10 @@ do
 
     typeWithoutReadableText()
     nativeComment = "Read just before closing."
+    local clearNativeFocus = edit.ClearFocus
+    edit.ClearFocus = function() error("scripted native focus is forbidden") end
     find("Button", "Players").scripts.OnClick()
+    edit.ClearFocus = clearNativeFocus
     assertRestored()
     assert(addon.db.listingComment == "Read just before closing." and nativeComment == "",
         "closing recovers the owned readable draft before releasing its native form")
@@ -1184,7 +1187,10 @@ assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank,
     "a failed native row refresh must roll back borrowed activities and roles")
 local retryNativeActivityView = assert(find("Button", "Open comment field"))
 LFGListingActivityView_UpdateActivities = updateNativeActivities
+local focusNativeActivityView = edit.SetFocus
+edit.SetFocus = function() error("scripted native focus is forbidden") end
 retryNativeActivityView.scripts.OnClick()
+edit.SetFocus = focusNativeActivityView
 assertInline()
 find("Button", "Players").scripts.OnClick()
 assertRestored()
@@ -1631,11 +1637,21 @@ assertInline()
 nativeComment = nil
 commentChanged(edit, true)
 nativeComment = "Recovered at handoff."
+do
+    local nativeFocus = edit.SetFocus
+    edit.SetFocus = function() error("scripted native focus is forbidden") end
+    find("Button", "Open Blizzard form").scripts.OnClick()
+    edit.SetFocus = nativeFocus
+end
+assertRestored()
+assert(not submit:IsVisible())
+assert(addon.db.listingComment == "Recovered at handoff." and nativeComment == addon.db.listingComment,
+    "handing off an owned draft saves its recovered comment and keeps the text in the stock form despite a focus refusal")
+SlashCmdList.PARTYFINDERFOREVER("settings")
+assertInline()
 find("Button", "Open Blizzard form").scripts.OnClick()
 assertRestored()
-assert(focused and not submit:IsVisible())
-assert(addon.db.listingComment == "Recovered at handoff." and nativeComment == addon.db.listingComment,
-    "handing off an owned draft saves its recovered comment and keeps the text in the stock form")
+assert(focused and not submit:IsVisible(), "normal native focus still works")
 clickNativePost()
 local _, _, fallbackPostPending = addon.ListingState()
 assert(fallbackPostPending and not addon.CreateListing(), "a Post after explicit handoff also reserves the managed draft")
