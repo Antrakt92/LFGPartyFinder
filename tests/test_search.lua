@@ -1062,8 +1062,12 @@ searchFailedInline = false
 before = #requests
 assert(addon.Search() and #requests == before)
 advance(0)
-assert(#requests == before + 1 and #addon.players == 0,
-    "a queued normal reply and a same-frame inline native refusal are drained in event order")
+assert(#requests == before and #addon.players == 0,
+    "queued completions observed before the native post-hook do not prove that the native search finished")
+advance(6)
+assert(#requests == before, "the ambiguous reply still allows the final native timeout grace")
+advance(1)
+assert(#requests == before + 1, "an ambiguous inline refusal can defer dispatch only through the bounded timeout")
 receive(201)
 
 assert(addon.Search())
@@ -1245,6 +1249,40 @@ advance(0.25)
 assert(#addon.players == 1 and addon.players[1].id == 301 and addon.SearchReceivedAt() == firstEmptyAt,
     "passive changes to the result cache do not become a fresh receipt")
 
+for _, replaceSelection in ipairs({ false, true }) do
+    assert(addon.Search(function() return true end))
+    receive()
+    advance(0.5)
+    visibleIDs = { 301 }
+    fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    if replaceSelection then addon.SelectionChanged() end
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    before = #requests
+    assert(addon.Search() and #requests == before)
+    advance(0)
+    assert(#requests == before, "a queued settling response does not release a newer native search")
+    receive(301)
+    assert(#requests == before + 1 and #addon.players == 0 and addon.SearchReceivedAt() == nil,
+        "the newer native reply releases the queued search without becoming its result")
+    receive(301)
+    assert(#addon.players == 1 and addon.SearchReceivedAt() == clock)
+end
+
+assert(addon.Search())
+visibleIDs = { 301 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+before = #requests
+assert(addon.Search() and #requests == before)
+advance(0)
+assert(#requests == before, "all observed responses to the pending search stay covered after native dispatch")
+receive(301)
+assert(#requests == before + 1 and #addon.players == 0 and addon.SearchReceivedAt() == nil,
+    "two observed pending responses cannot cause the next search to adopt native results")
+receive(301)
+assert(#addon.players == 1 and addon.SearchReceivedAt() == clock)
+
 assert(addon.Search(function() return true end))
 receive()
 advance(0.75)
@@ -1252,9 +1290,16 @@ visibleIDs = { 301 }
 searchReceivedInline = true
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 searchReceivedInline = false
-advance(1)
+before = #requests
+assert(addon.Search() and #requests == before)
+advance(6)
 assert(#addon.players == 0 and addon.SearchReceivedAt() == nil,
     "a matching native completion during settlement cannot publish an addon timestamp")
+assert(#requests == before, "an ambiguous inline completion keeps the one-second timeout grace")
+advance(1)
+assert(#requests == before + 1, "an ambiguous inline completion never blocks beyond the native timeout and grace")
+receive(301)
+assert(#addon.players == 1 and addon.SearchReceivedAt() == clock)
 
 assert(addon.Search())
 C_LFGList.GetAvailableActivities = function() end

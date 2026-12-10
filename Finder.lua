@@ -3,7 +3,7 @@ local read = addon.Read
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
-local ProcessSearchCompletion, searchEvents, searchReceivedAt
+local ProcessSearchCompletion, searchEvents, searchReceivedAt, deferredOwnedCompletions
 local searchTimeout, searchDrainGrace = 6, 1
 local listingPending, uncertainCreate, deferredQuickRoleRestore
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
@@ -504,6 +504,13 @@ if type(C_LFGList.Search) == "function" then
     hooksecurefunc(C_LFGList, "Search", function()
         if callingSearch then return end
         local outstanding = pending and 1 or 0
+        if deferredOwnedCompletions then
+            for request, count in pairs(deferredOwnedCompletions) do
+                -- The pending request already reserves its first completion above.
+                outstanding = outstanding + (request == pending and count - 1 or count)
+            end
+            deferredOwnedCompletions = nil
+        end
         if foreignSearch then outstanding = outstanding + foreignSearch.remainingCompletions end
         if drainingSearch then
             outstanding = outstanding + drainingSearch.remainingCompletions
@@ -900,7 +907,20 @@ local function ObserveSearchCompletion(received)
     local request = pending or openingRetry
     -- Discarded requests never become current again. Only an owned, current response needs its IDs.
     local snapshot = received and request and not request.discard and ResultSnapshot(GetTime())
-    DeferSearchEvent(function() ProcessSearchCompletion(received, request, snapshot) end)
+    local deferred
+    if request then
+        -- The native post-hook can run before a deferred completion is replayed.
+        deferred = deferredOwnedCompletions or {}
+        deferred[request] = (deferred[request] or 0) + 1
+        deferredOwnedCompletions = deferred
+    end
+    DeferSearchEvent(function()
+        if deferred then
+            local remaining = deferred[request] - 1
+            deferred[request] = remaining > 0 and remaining or nil
+        end
+        ProcessSearchCompletion(received, request, snapshot)
+    end)
 end
 
 local treeRoles = { WARRIOR = {"dps", "dps", "tank"}, PALADIN = {"healer", "tank", "dps"},
