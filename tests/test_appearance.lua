@@ -50,7 +50,7 @@ local font = find("DropdownButton", "自动")
 local sample = find("FontString", "字体预览 - 123")
 local inviteEdit = find("EditBox", addon.ListingMessage("inviteText"))
 font:OpenMenu()
-assert(#font.options == 3 and font.options[3].title)
+assert(#font.options == 2 and font.options[2].title and addon.BaselineFont() == nil)
 font:CloseMenu()
 
 local function fontRecord(id, name, scripts)
@@ -58,10 +58,18 @@ local function fontRecord(id, name, scripts)
     scripts.path = "Interface\\AddOns\\AntraktFonts\\fonts\\" .. scripts.file
     return scripts
 end
+local baseline = { id = "antrakt-ui-sans", name = "Antrakt UI Sans", file = "AntraktUISans.ttf",
+    path = "Interface\\AddOns\\AntraktFonts\\fonts\\AntraktUISans.ttf" }
+addon.db.interfaceFont = baseline.id
+assert(addon.SelectedFont() == nil and addon.db.interfaceFont == baseline.id, "an absent provider keeps the saved selection")
 local cjk = fontRecord("cjk", "CJK sample", { latin = true, hans = true })
 local roman = fontRecord("roman", "Roman sample", { latin = true, cyrillic = true })
-AntraktFonts = { GetCatalog = function() return { formatMajor = 1, fonts = { cjk, roman } } end }
+AntraktFonts = { GetCatalog = function() return { formatMajor = 1, fonts = { cjk, roman }, baseline = baseline } end }
 loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+assert(addon.SelectedFont().path == baseline.path and inviteEdit:GetFont() == baseline.path,
+    "an existing saved universal font switches to the provider when it loads")
+addon.db.interfaceFont = nil
+addon.RefreshAppearance()
 font:OpenMenu()
 assert(#font.options == 3 and font.options[3].label == cjk.name)
 font.options[3].enter()
@@ -200,12 +208,19 @@ loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
 assert(addon.SelectedFont() == nil and addon.db.interfaceFont == cjk.id)
 addon.PaintContentFont(mixed, "Mage")
 assert(mixed:GetFont() == "Blizzard.ttf", "automatic font is restored on loss of the provider")
+addon.PaintContentFont(mixed, "Игрок 龍")
+assert(mixed:GetFont() == "Blizzard.ttf", "mixed text restores its Blizzard font if the provider is unavailable")
 
 local traditional = fontRecord("traditional", "Traditional sample", { region = "zhTW", hant = true })
 AntraktFonts.GetCatalog = function() return { formatMajor = 1, fonts = { cjk, traditional } } end
 clientLanguage = "zhTW"
 addon.RefreshAppearance()
 assert(#addon.FontChoices() == 1 and addon.FontChoices()[1].id == traditional.id)
+assert(addon.BaselineFont() == nil, "older providers still offer their existing fonts")
+addon.SetAppearancePreview(nil, traditional)
+addon.PaintContentFont(mixed, "Игрок 龍")
+assert(mixed:GetFont() == "Blizzard.ttf", "a legacy provider's selected face is not forced onto mixed text")
+addon.SetAppearancePreview(nil)
 
 for _, locale in ipairs(addon.searchLocales) do
     clientLanguage = locale[1]

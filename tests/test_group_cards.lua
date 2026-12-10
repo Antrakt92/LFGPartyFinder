@@ -2,6 +2,10 @@
 local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
 GameFontHighlightSmall = { GetFont = function() return "Small.ttf", 10, "" end }
 GameFontHighlightLarge = { GetFont = function() return "Large.ttf", 16, "" end }
+AntraktFonts = { GetCatalog = function()
+    return { formatMajor = 1, fonts = {}, baseline = { id = "antrakt-ui-sans", name = "Antrakt UI Sans", file = "AntraktUISans.ttf",
+        path = "Interface\\AddOns\\AntraktFonts\\fonts\\AntraktUISans.ttf" } }
+end }
 local addon, frames, deferred, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
 
 local function receiveSearch()

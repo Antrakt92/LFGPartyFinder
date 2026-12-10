@@ -23,7 +23,6 @@ class PackageTests(unittest.TestCase):
             for name in ("PartyFinderForever.toc", "Data.lua", "Locales.lua", "Appearance.lua", "Finder.lua", "Window.lua", "LICENSE",
                          "CHANGELOG.md", "scripts/package.py"):
                 shutil.copyfile(ROOT / name, source / name)
-            shutil.copytree(ROOT / "fonts", source / "fonts")
             args = change(source) or []
             result = subprocess.run([sys.executable, str(source / "scripts/package.py"), *args], capture_output=True, text=True)
             return result, any(source.glob("dist/*.zip"))
@@ -44,12 +43,10 @@ class PackageTests(unittest.TestCase):
     def test_rejects_unpackaged_toc_entry(self):
         self.assert_rejects_toc("\nExtra.xml\n", "TOC file inventory")
 
-    def test_rejects_damaged_baseline_font(self):
-        def damage_font(source):
-            font = source / "fonts/AntraktUISans.ttf"
-            font.write_bytes(font.read_bytes()[:64])
-
-        self.assert_rejects_package(damage_font, "Antrakt UI Sans checksum")
+    def test_package_builds_without_bundled_font_assets(self):
+        result, packed = self.run_package_with_changes(lambda _: None)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(packed)
 
     def test_rejects_conflicting_toc_metadata(self):
         for extra in ("## Version: invalid", "## Version: 9.9.9", "## Interface: 99999"):
@@ -257,6 +254,7 @@ class PackageTests(unittest.TestCase):
             archive, = out.iterdir()
             with ZipFile(archive) as packaged:
                 self.assertIsNone(packaged.testzip())
+                self.assertFalse(any(name.startswith("PartyFinderForever/fonts/") for name in packaged.namelist()))
 
     def test_failed_write_does_not_block_retry(self):
         script = ROOT / "scripts/package.py"

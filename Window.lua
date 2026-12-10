@@ -195,19 +195,21 @@ local function SearchDropdown(parent, label, width, alignRight)
     return dropdown
 end
 
-local menuFont
+local menuFont, menuFontPath
 local function StyleMenuFont(option, useBaseline)
     if not useBaseline or not CreateFont then return end
-    if menuFont == nil then
+    local baseline = addon.BaselineFont()
+    if not baseline then return end
+    local path = baseline.path
+    if menuFontPath ~= path then
         local _, size, flags = GameFontHighlight:GetFont()
-        local candidate = CreateFont("LFGPartyFinderMenuFont")
-        local path = addon.BaselineFont().path
-        local ok = pcall(candidate.SetFont, candidate, path, size, flags or "")
-        local actual = ok and read(candidate:GetFont(), "string")
+        menuFont = menuFont or CreateFont("LFGPartyFinderMenuFont")
+        local ok = pcall(menuFont.SetFont, menuFont, path, size, flags or "")
+        local actual = ok and read(menuFont:GetFont(), "string")
         -- SimpleFont:SetFont has no return value on Forever.
-        menuFont = actual and actual:gsub("/", "\\"):lower() == path:lower() and candidate or false
+        if not actual or actual:gsub("/", "\\"):lower() ~= path:lower() then return end
+        menuFontPath = path
     end
-    if not menuFont then return end
     local originals = {}
     option:AddInitializer(function(frame)
         local label = frame.fontString
@@ -1815,7 +1817,8 @@ local function BuildSettings(parent)
             previewOption(font, option, nil, choice or false)
         end
         addOption(L("Automatic"))
-        addOption(addon.BaselineFont().name, addon.BaselineFont())
+        local baseline = addon.BaselineFont()
+        if baseline then addOption(baseline.name, baseline) end
         if #choices == 0 then
             LocalMenuText(menu:CreateTitle(L("Install or enable Antrakt Fonts for more choices.")))
         else

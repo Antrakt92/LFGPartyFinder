@@ -1,7 +1,6 @@
 """Build and verify the installable LFG Party Finder ZIP."""
 
 import argparse
-from hashlib import sha256
 from io import BytesIO
 import os
 import re
@@ -14,17 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDON = "PartyFinderForever"
 TOC = f"{ADDON}.toc"
 RUNTIME = ("Data.lua", "Locales.lua", "Appearance.lua", "Finder.lua", "Window.lua")
-BASELINE_FONT = "fonts/AntraktUISans.ttf"
-BASELINE_SHA256 = "37190dfd4749516601d23e846f7cbc20243d5791da2b1fda6b3b6a301e94a4d4"
-FONT_FILES = (
-    BASELINE_FONT,
-    "fonts/NOTICE.txt",
-    "fonts/licenses/Apache-2.0.txt",
-    "fonts/licenses/Droid-NOTICE.txt",
-    "fonts/licenses/Droid-README.txt",
-    "fonts/licenses/NotoSans-OFL.txt",
-)
-FILES = (TOC, *RUNTIME, *FONT_FILES, "CHANGELOG.md", "LICENSE")
+FILES = (TOC, *RUNTIME, "CHANGELOG.md", "LICENSE")
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 HEADING = r" {0,3}##[ \t]+"
 RELEASE_VERSION = re.compile(rf"{HEADING}({VERSION})[ \t]+-[ \t]+")
@@ -97,8 +86,6 @@ def main():
     args = parser.parse_args()
 
     payload = {name: (ROOT / name).read_bytes() for name in FILES}
-    if sha256(payload[BASELINE_FONT]).hexdigest() != BASELINE_SHA256:
-        parser.error("Antrakt UI Sans checksum does not match the reviewed baseline")
     toc_lines = payload[TOC].decode("utf-8").splitlines()
     versions = []
     interfaces = []

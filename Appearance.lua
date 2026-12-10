@@ -1,13 +1,12 @@
-local addonName, addon = ...
+local _, addon = ...
 local read = addon.Read
 local fontRoot = "Interface\\AddOns\\AntraktFonts\\fonts\\"
-local baseline = { id = "antrakt-ui-sans", name = "Antrakt UI Sans",
-    path = "Interface\\AddOns\\" .. addonName .. "\\fonts\\AntraktUISans.ttf" }
+local baselineID, baselineFile = "antrakt-ui-sans", "AntraktUISans.ttf"
 local regional = { ruRU = "cyrillic", zhCN = "hans", zhTW = "hant", koKR = "hangul" }
 local localeAliases = { enGB = "enUS" }
 local translations = addon.translations
 local fonts = setmetatable({}, { __mode = "k" })
-local catalog, previewFont, previewLanguage
+local catalog, sharedBaseline, previewFont, previewLanguage
 
 local function clientLanguage()
     local code = GetLocale and GetLocale() or "enUS"
@@ -56,7 +55,7 @@ local function readFonts()
         or #snapshot.fonts > 256 then return {} end
     local result, seen = {}, {}
     for _, font in ipairs(snapshot.fonts) do
-        if type(font) == "table" and read(font.id, "string") and font.id ~= baseline.id and font.id:match("^[a-z0-9][a-z0-9%-]*$")
+        if type(font) == "table" and read(font.id, "string") and font.id ~= baselineID and font.id:match("^[a-z0-9][a-z0-9%-]*$")
             and not seen[font.id] and read(font.name, "string") and not font.name:find("[|%c]")
             and read(font.file, "string") and font.file:match("^[A-Za-z0-9_.%-]+%.[to]tf$")
             and font.path == fontRoot .. font.file
@@ -65,13 +64,19 @@ local function readFonts()
             result[#result + 1] = { id = font.id, name = font.name, path = font.path }
         end
     end
+    local face = read(snapshot.baseline, "table")
+    if face and read(face.id, "string") == baselineID and read(face.file, "string") == baselineFile
+        and read(face.path, "string") == fontRoot .. baselineFile and read(face.name, "string") == "Antrakt UI Sans" then
+        return result, { id = baselineID, name = face.name, path = face.path }
+    end
     return result
 end
 
 function addon.FontChoices()
     if not catalog then
-        local ok, available = pcall(readFonts)
+        local ok, available, face = pcall(readFonts)
         catalog = ok and available or {}
+        sharedBaseline = ok and face or nil
     end
     return catalog
 end
@@ -79,7 +84,7 @@ end
 function addon.SelectedFont()
     local id = addon.db and addon.db.interfaceFont
     if not id then return end
-    if id == baseline.id then return baseline end
+    if id == baselineID then return addon.BaselineFont() end
     for _, font in ipairs(addon.FontChoices()) do
         if font.id == id then return font end
     end
@@ -87,17 +92,18 @@ end
 
 function addon.DefaultFont()
     local locale = previewLanguage or addon.InterfaceLanguage()
-    if regional[locale] and locale ~= clientLanguage() then return baseline end
+    if regional[locale] and locale ~= clientLanguage() then return addon.BaselineFont() end
 end
 
 function addon.BaselineFont()
-    return baseline
+    addon.FontChoices()
+    return sharedBaseline
 end
 
 function addon.EffectiveFont()
     if previewFont == false then return addon.DefaultFont() end
     if previewLanguage and regional[previewLanguage] ~= regional[addon.InterfaceLanguage()] then
-        return baseline
+        return addon.BaselineFont()
     end
     return previewFont or addon.SelectedFont() or addon.DefaultFont()
 end
@@ -146,11 +152,16 @@ local function ApplyTrackedFont(control, original, font)
     original.fontApplied = addon.PaintFont(control, font)
 end
 
+local function ContentFont(needsContentFont, selected)
+    if needsContentFont then return addon.BaselineFont() end
+    return selected
+end
+
 function addon.PaintContentFont(control, value)
     local original = fonts[control]
     if not original then return end
     original.needsContentFont = addon.NeedsContentFont(value)
-    local font = original.needsContentFont and baseline or addon.EffectiveFont()
+    local font = ContentFont(original.needsContentFont, addon.EffectiveFont())
     if not original.fontApplied or original.contentFont ~= font then
         ApplyTrackedFont(control, original, font)
     end
@@ -182,7 +193,7 @@ local function ApplyFonts()
     local font = addon.EffectiveFont()
     for control, original in pairs(fonts) do
         if not original.previewOnly then
-            local effective = original.needsContentFont and baseline or font
+            local effective = ContentFont(original.needsContentFont, font)
             ApplyTrackedFont(control, original, effective)
         end
     end
@@ -196,6 +207,6 @@ function addon.SetAppearancePreview(language, font)
 end
 
 function addon.RefreshAppearance()
-    catalog, previewFont, previewLanguage = nil, nil, nil
+    catalog, sharedBaseline, previewFont, previewLanguage = nil, nil, nil, nil
     ApplyFonts()
 end
