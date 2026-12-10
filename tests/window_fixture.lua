@@ -38,6 +38,12 @@ end
 function methods:GetHighlightTexture() return self:CreateTexture() end
 function methods:SetText(label) self.label = label end
 function methods:GetText() return self.label or "" end
+function methods:GetFont() return self.fontPath or "Blizzard.ttf", self.fontSize or 11, self.fontFlags or "" end
+function methods:SetFont(path, size, flags)
+    if path == _G.rejectedTestFont then return false end
+    self.fontPath, self.fontSize, self.fontFlags = path, size, flags
+    return true
+end
 function methods:SetWordWrap(enabled) self.wordWrap = enabled end
 function methods:SetMaxLines(count) self.maxLines = count end
 function methods:IsTruncated() return self.truncated == true end
@@ -95,6 +101,7 @@ function methods:SetHitRectInsets(_, right) self.hitRight = right end
 function methods:SetAtlas(atlas) self.atlas = atlas end
 function methods:SetTexture(texture) self.texture = texture end
 function methods:OverrideText(label) self.label = label end
+function methods:SetDefaultText(label) self.label = label end
 function methods:RegisterEvent(event)
     self.events = self.events or {}
     self.events[event] = true
@@ -139,18 +146,23 @@ function methods:OpenMenu()
     assert(not self:IsMenuOpen(), "never replace an open menu")
     if openMenu then openMenu:CloseMenu() end
     local options = {}
+    local function addOption(_, label, selected, click, data)
+        local option = {
+            label = label, selected = selected, click = click, id = data,
+            SetSelectionIgnored = function(self) self.ignored = true end,
+            SetResponse = function(self, response) self.response = response end,
+            AddInitializer = function(self, initializer) self.initializer = initializer end,
+            AddResetter = function(self, resetter) self.resetter = resetter end,
+            SetOnEnter = function(self, callback) self.enter = callback end,
+            SetOnLeave = function(self, callback) self.leave = callback end,
+        }
+        options[#options + 1] = option
+        return option
+    end
     self.generator(self, {
         CreateTitle = function(_, label) options[#options + 1] = { label = label, title = true } end,
-        CreateCheckbox = function(_, label, selected, click, data)
-            local option = {
-                label = label, selected = selected, click = click, id = data,
-                SetSelectionIgnored = function(self) self.ignored = true end,
-                SetResponse = function(self, response) self.response = response end,
-                AddInitializer = function(self, initializer) self.initializer = initializer end,
-            }
-            options[#options + 1] = option
-            return option
-        end,
+        CreateCheckbox = addOption,
+        CreateRadio = addOption,
         CreateDivider = function() self.dividerAfter = #options end,
         SetScrollMode = function(_, height) self.scrollHeight = height end,
         SetMinimumWidth = function(_, width) self.menuWidth = width end,
@@ -241,7 +253,7 @@ for _, key in ipairs({ "ListingTab", "BrowsingTab", "WhoListingTab" }) do
 end
 
 local addon, finderEvents = {}, nil
-for _, file in ipairs({ "Data", "Finder", "Window" }) do
+for _, file in ipairs({ "Data", "Locales", "Appearance", "Finder", "Window" }) do
     assert(loadfile(addonRoot .. "/" .. file .. ".lua"))("PartyFinderForever", addon)
     if file == "Finder" then finderEvents = frames[#frames] end
 end

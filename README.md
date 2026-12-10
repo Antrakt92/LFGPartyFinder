@@ -62,7 +62,7 @@ client. The addon is standalone and is built for WoW Forever 1.60.1.
 2. Select one or more dungeons and click **Search**. The first recommended dungeon
    is selected automatically until you choose dungeons by hand or turn that setting off.
 3. Switch between **Players** and **Groups**. Click a class icon to include or
-   exclude it in both views, or use **Languages** to narrow the search languages.
+   exclude it in both views, or use **Search languages** to narrow the results.
    If class or role filters hide all results, click **Reset filters** to see them again.
 4. Hover over **+** to see whether it invites a player, suggests an invite to your
    party leader, or contacts a group. Right-click a card for **Send Message** and
@@ -90,6 +90,16 @@ client. The addon is standalone and is built for WoW Forever 1.60.1.
   when it is empty.
 - **Search languages.** All supported languages are enabled by default. The search
   uses the listings available in your WoW session.
+- **Interface language.** Settings follows the game language by default. You can
+  pick another language for the addon without changing search filters. Dungeon
+  names, player names, and other game data are displayed as supplied by WoW.
+- **Fonts.** Automatic uses Blizzard fonts and falls back to the included
+  Antrakt UI Sans when the selected interface language needs a different script.
+  Install and enable
+  [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
+  to see compatible options. Hover over a font to preview it, then click to keep it.
+  The included font has its own [license notices](fonts/NOTICE.txt) and
+  [upstream build and sources](https://github.com/Antrakt92/AntraktFonts/tree/3bcd777c20a2b0d01ec7631fb58a1cd578a73124/baseline).
 
 ## Help and feedback
 

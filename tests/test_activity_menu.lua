@@ -5,7 +5,7 @@ local addon, frames, deferred, finderEvents = assert(loadfile(fixturePath))(arg[
 local dropdown, languages
 for _, frame in ipairs(frames) do
     if frame.kind == "DropdownButton" and frame:IsVisible() then
-        if not dropdown then dropdown = frame elseif frame.label == "Languages" then languages = frame end
+        if not dropdown then dropdown = frame elseif frame.label == "Search languages" then languages = frame end
     end
 end
 assert(dropdown and dropdown:IsVisible())

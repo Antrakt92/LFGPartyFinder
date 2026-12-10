@@ -306,7 +306,7 @@ addon.Refresh()
 assert(find("Button", "Groups (2)") and not resetFilters:IsVisible(),
     "another view's existing results do not offer a reset before this view has results")
 addon.players = players
-local languages = find("DropdownButton", "Languages")
+local languages = find("DropdownButton", "Search languages")
 languages:OpenMenu()
 local localeRows = {}
 for index, option in ipairs(languages.options) do
@@ -323,7 +323,7 @@ languages:PickOption(localeRows.ruRU)
 languages:PickOption(localeRows.enUS)
 assert(find("DropdownButton", "ES-MX") == languages)
 languages:PickOption(1)
-assert(not next(addon.db.searchLanguages) and find("DropdownButton", "Languages") == languages)
+assert(not next(addon.db.searchLanguages) and find("DropdownButton", "Search languages") == languages)
 
 C_LFGList.GetFilteredSearchResults = function() return 1, { 1 } end
 search()

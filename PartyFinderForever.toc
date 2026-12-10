@@ -4,11 +4,25 @@
 ## Author: Antrakt
 ## Version: 1.5.0
 ## Notes: Find dungeon groups and players in WoW Forever.
+## Notes-deDE: Finde Dungeongruppen und Spieler in WoW Forever.
+## Notes-frFR: Trouvez des groupes et des joueurs pour les donjons de WoW Forever.
+## Notes-itIT: Trova gruppi e giocatori per le spedizioni di WoW Forever.
+## Notes-esES: Encuentra grupos y jugadores para mazmorras en WoW Forever.
+## Notes-esMX: Encuentra grupos y jugadores para mazmorras en WoW Forever.
+## Notes-ptBR: Encontre grupos e jogadores para masmorras no WoW Forever.
+## Notes-ruRU: Поиск игроков и групп в подземелья WoW Forever.
+## Notes-koKR: WoW Forever의 던전 파티와 플레이어를 찾으세요.
+## Notes-zhCN: 查找 WoW Forever 的地下城队伍和玩家。
+## Notes-zhTW: 搜尋 WoW Forever 的地城隊伍和玩家。
 ## IconTexture: Interface\Icons\inv_misc_map02
 ## X-Website: https://github.com/Antrakt92/LFGPartyFinder
 ## X-License: Custom (see LICENSE)
 ## SavedVariablesPerCharacter: PartyFinderForeverDB
 
+## OptionalDeps: AntraktFonts
+
 Data.lua
+Locales.lua
+Appearance.lua
 Finder.lua
 Window.lua

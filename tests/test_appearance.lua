@@ -1,0 +1,100 @@
+local root = arg[1] or "."
+local clientLanguage = "zhCN"
+GetLocale = function() return clientLanguage end
+PartyFinderForeverDB = { askText = "", searchLanguages = { ruRU = true }, listingComment = "备注 — сохранён" }
+local addon, frames, _, _, _, loader = assert(loadfile(root .. "/tests/window_fixture.lua"))(root)
+
+local function find(kind, value)
+    for _, frame in ipairs(frames) do
+        if frame.kind == kind and frame.label == value then return frame end
+    end
+    error("missing " .. kind .. " " .. value)
+end
+
+local function choose(dropdown, value)
+    for _, option in ipairs(dropdown.options) do
+        if option.label == value then option.click(option.id); dropdown:CloseMenu(); return end
+    end
+    error("missing option " .. value)
+end
+
+assert(addon.InterfaceLanguage() == "zhCN")
+assert(addon.Translate("Choose a dungeon first.") == "请先选择地下城。")
+assert(addon.ListingMessage("inviteText"):find("你好", 1, true))
+assert(addon.ListingMessage("askText") == "")
+find("Button", "玩家")
+find("Button", "设置").scripts.OnClick()
+local language = find("DropdownButton", "游戏语言")
+local font = find("DropdownButton", "自动")
+local sample = find("FontString", "字体预览 · 123")
+local inviteEdit = find("EditBox", addon.ListingMessage("inviteText"))
+font:OpenMenu()
+assert(#font.options == 3 and font.options[3].title)
+font:CloseMenu()
+
+local function fontRecord(id, name, scripts)
+    scripts.id, scripts.name, scripts.file = id, name, id .. ".ttf"
+    scripts.path = "Interface\\AddOns\\AntraktFonts\\fonts\\" .. scripts.file
+    return scripts
+end
+local cjk = fontRecord("cjk", "CJK sample", { latin = true, hans = true })
+local roman = fontRecord("roman", "Roman sample", { latin = true, cyrillic = true })
+AntraktFonts = { GetCatalog = function() return { formatMajor = 1, fonts = { cjk, roman } } end }
+loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+font:OpenMenu()
+assert(#font.options == 3 and font.options[3].label == cjk.name)
+font.options[3].enter()
+assert(sample:GetFont() == cjk.path and addon.db.interfaceFont == nil)
+assert(inviteEdit:GetFont() ~= cjk.path)
+font:CloseMenu()
+assert(sample:GetFont() ~= cjk.path)
+font:OpenMenu()
+choose(font, cjk.name)
+assert(sample:GetFont() == cjk.path and addon.db.interfaceFont == cjk.id)
+assert(inviteEdit:GetFont() == cjk.path)
+
+language:OpenMenu()
+choose(language, "Русский")
+assert(addon.InterfaceLanguage() == "ruRU")
+assert(sample:GetFont() == addon.BaselineFont().path)
+assert(inviteEdit:GetText() == addon.ListingMessage("inviteText"))
+find("Button", "Настройки")
+assert(sample:GetFont() ~= cjk.path and addon.db.interfaceFont == cjk.id)
+assert(addon.db.searchLanguages.ruRU and addon.db.listingComment == "备注 — сохранён")
+assert(addon.ListingMessage("askText") == "")
+
+language:OpenMenu()
+choose(language, "Язык игры")
+assert(addon.InterfaceLanguage() == "zhCN" and addon.db.interfaceLanguage == nil)
+assert(sample:GetFont() == cjk.path)
+rejectedTestFont = cjk.path
+addon.RefreshAppearance()
+assert(inviteEdit:GetFont() ~= cjk.path)
+AntraktFonts.GetCatalog = function() error("unavailable") end
+loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+assert(addon.SelectedFont() == nil and addon.db.interfaceFont == cjk.id)
+
+local traditional = fontRecord("traditional", "Traditional sample", { region = "zhTW", hant = true })
+AntraktFonts.GetCatalog = function() return { formatMajor = 1, fonts = { cjk, traditional } } end
+clientLanguage = "zhTW"
+addon.RefreshAppearance()
+assert(#addon.FontChoices() == 1 and addon.FontChoices()[1].id == traditional.id)
+
+for _, locale in ipairs(addon.searchLocales) do
+    clientLanguage = locale[1]
+    assert(addon.InterfaceLanguage() == locale[1])
+    assert(addon.Translate("%d players found", 8):find("8", 1, true))
+    for _, key in ipairs({ "Settings", "Find roles", "Listing comment", "Search failed. Try again." }) do
+        assert(locale[1] == "enUS" or addon.Translate(key) ~= key, locale[1] .. " missing " .. key)
+    end
+    for key in pairs(addon.translations.deDE) do
+        assert(locale[1] == "enUS" or addon.translations[locale[1]][key], locale[1] .. " missing " .. key)
+        if key:find("%%d%f[%A]") then addon.Translate(key, 1)
+        elseif key:find("%%s%f[%A]") then addon.Translate(key, "test") end
+    end
+    addon.db.inviteText = nil
+    assert(addon.ListingMessage("inviteText"):find("%dungeon%", 1, true))
+end
+clientLanguage = "unsupported"
+assert(addon.InterfaceLanguage() == "enUS")
+print("Passed automatic locale, live language switch, template preservation, font hover, catalog filtering and fallback")

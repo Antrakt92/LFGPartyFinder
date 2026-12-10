@@ -1,5 +1,5 @@
 local _, addon = ...
-local read = addon.Read
+local read, L = addon.Read, addon.Translate
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
@@ -12,8 +12,6 @@ local inviteAttempt
 
 addon.defaults = {
     inviteWhisper = true,
-    inviteText = "Hey! Invited you for %dungeon%. %party% %needed%",
-    askText = "Hey! Got room for a level %level% %talents% %class%?",
     activities = {},
     excludedClasses = {},
     searchLanguages = {},
@@ -24,6 +22,16 @@ addon.defaults = {
     listingVoice = "None",
     listingNewPlayerFriendly = false,
 }
+
+local messageDefaults = {
+    inviteText = "Hey! Invited you for %dungeon%. %party% %needed%",
+    askText = "Hey! Got room for a level %level% %talents% %class%?",
+}
+
+function addon.ListingMessage(key)
+    local saved = addon.db[key]
+    return type(saved) == "string" and saved or L(messageDefaults[key])
+end
 
 addon.searchLocales = {
     { "enUS", "English" }, { "deDE", "Deutsch" }, { "frFR", "Français" },
@@ -746,7 +754,7 @@ local function CollectResults(query, snapshot)
                 end)
                 local comment = read(result.comment, "string")
                 local class = member and read(member.classFilename, "string")
-                local entry = { id = id, name = name or (count == 1 and "Unnamed player" or "Unnamed group"),
+                local entry = { id = id, name = name or (count == 1 and "Unnamed player" or "Unnamed group"), nameMissing = not name,
                     target = target, partyGUID = read(result.partyGUID, "string"), count = count, own = own,
                     class = class, specName = ListingSpecialization(member, class),
                     area = area, activity = listedDungeons[1], listedDungeons = listedDungeons,
@@ -763,6 +771,7 @@ local function CollectResults(query, snapshot)
                     entry.rosterSlots = StandardRoster(entry.members, count, entry.activity, counts)
                     if not GroupHasSpace(count, listedDungeons) then entry.openRoles = {} end
                     local playstyle = read(result.generalPlaystyle, "number")
+                    entry.playstyleID = playstyle
                     if playstyle and GetGeneralPlaystyleString then
                         entry.playstyle = read(GetGeneralPlaystyleString(playstyle), "string")
                     end
@@ -1061,7 +1070,7 @@ function addon.CanCreateListing(activities, catalogComplete, ownPending)
         for _, activity in ipairs(activities) do
             local capacity = activity.capacity
             if count and capacity and capacity > 0 and count >= capacity then
-                return nil, "Your party is full for " .. activity.name .. "."
+                return nil, L("Your party is full for %s.", activity.name)
             end
         end
     end
@@ -1252,7 +1261,8 @@ local function defaultRoster(capacity, count)
     if not count or raid == nil then return "", "" end
     local size, roster = math.max(count, 1), {}
     local _, talent = addon.PreferredRole()
-    local roles = { TANK = "tank", HEALER = "healer", DAMAGER = "DPS" }
+    local roles = { TANK = L("Tank"), HEALER = L("Healer"), DAMAGER = L("Damage") }
+    if addon.InterfaceLanguage() == "enUS" then roles = { TANK = "tank", HEALER = "healer", DAMAGER = "DPS" } end
     local assigned = { TANK = 0, HEALER = 0, DAMAGER = 0 }
     for i = 1, math.min(size, 4) do
         local unit = raid and "raid" .. i or i == 1 and "player" or "party" .. (i - 1)
@@ -1282,7 +1292,7 @@ local function defaultRoster(capacity, count)
         local roleCount = role and assigned[role]
         if role and roleCount then assigned[role] = roleCount + 1 end
     end
-    if #roster > 0 and #roster < size then roster[#roster + 1] = "+" .. (size - #roster) .. " more" end
+    if #roster > 0 and #roster < size then roster[#roster + 1] = L("+%d more", size - #roster) end
     local missing = capacity and capacity - size or 0
     local needed = ""
     if missing > 0 then
@@ -1290,16 +1300,16 @@ local function defaultRoster(capacity, count)
             and assigned.TANK <= standardRoleLimits.TANK and assigned.HEALER <= standardRoleLimits.HEALER
             and assigned.DAMAGER <= standardRoleLimits.DAMAGER then
             local wanted = {}
-            if assigned.TANK < standardRoleLimits.TANK then wanted[#wanted + 1] = "a tank" end
-            if assigned.HEALER < standardRoleLimits.HEALER then wanted[#wanted + 1] = "a healer" end
+            if assigned.TANK < standardRoleLimits.TANK then wanted[#wanted + 1] = L("a tank") end
+            if assigned.HEALER < standardRoleLimits.HEALER then wanted[#wanted + 1] = L("a healer") end
             local damageNeeded = standardRoleLimits.DAMAGER - assigned.DAMAGER
-            if damageNeeded > 0 then wanted[#wanted + 1] = damageNeeded .. " DPS" end
-            needed = "Need " .. table.concat(wanted, ", ") .. "."
+            if damageNeeded > 0 then wanted[#wanted + 1] = L("%d DPS", damageNeeded) end
+            needed = L("Need %s.", table.concat(wanted, ", "))
         else
-            needed = missing .. (missing == 1 and " spot left." or " spots left.")
+            needed = L(missing == 1 and "%d spot left." or "%d spots left.", missing)
         end
     end
-    local party = #roster > 0 and ((size == 1 and "I'm " or "We have ") .. table.concat(roster, ", ") .. ".") or ""
+    local party = #roster > 0 and L(size == 1 and "I'm %s." or "We have %s.", table.concat(roster, ", ")) or ""
     return party, needed
 end
 
@@ -1356,7 +1366,7 @@ function addon.ResolveCardAction(entry)
     end
     local _, talent = addon.PreferredRole()
     local level = read(UnitLevel("player"), "number")
-    local message = addon.RenderTemplate(addon.db.askText, { level = level and tostring(level) or "", talents = talent or "",
+    local message = addon.RenderTemplate(addon.ListingMessage("askText"), { level = level and tostring(level) or "", talents = talent or "",
         class = read(UnitClass("player"), "string") or "" })
     return message == "" and "request" or "joinMessage", message
 end
@@ -1394,7 +1404,7 @@ function addon.Act(entry, expectedAction)
         end
         if not suggest and not attempt.needsConfirmation and addon.db.inviteWhisper and entry.activity then
             local party, needed = defaultRoster(capacity, count)
-            local text = addon.RenderTemplate(addon.db.inviteText, { dungeon = entry.activity.name, party = party, needed = needed })
+            local text = addon.RenderTemplate(addon.ListingMessage("inviteText"), { dungeon = entry.activity.name, party = party, needed = needed })
             if not whisper(target, text) then
                 return false, "Invite requested. WoW could not send the follow-up whisper."
             end

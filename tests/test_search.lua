@@ -69,7 +69,7 @@ C_LFGList = {
     end,
 }
 
-for _, name in ipairs({ "Data", "Finder" }) do
+for _, name in ipairs({ "Data", "Locales", "Appearance", "Finder" }) do
     assert(loadfile(root .. "/" .. name .. ".lua"))("PartyFinderForever", addon)
 end
 

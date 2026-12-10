@@ -20,9 +20,10 @@ class PackageTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory)
             (source / "scripts").mkdir()
-            for name in ("PartyFinderForever.toc", "Data.lua", "Finder.lua", "Window.lua", "LICENSE",
+            for name in ("PartyFinderForever.toc", "Data.lua", "Locales.lua", "Appearance.lua", "Finder.lua", "Window.lua", "LICENSE",
                          "CHANGELOG.md", "scripts/package.py"):
                 shutil.copyfile(ROOT / name, source / name)
+            shutil.copytree(ROOT / "fonts", source / "fonts")
             args = change(source) or []
             result = subprocess.run([sys.executable, str(source / "scripts/package.py"), *args], capture_output=True, text=True)
             return result, any(source.glob("dist/*.zip"))

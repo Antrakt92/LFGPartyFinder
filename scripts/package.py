@@ -12,8 +12,16 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = "PartyFinderForever"
 TOC = f"{ADDON}.toc"
-RUNTIME = ("Data.lua", "Finder.lua", "Window.lua")
-FILES = (TOC, *RUNTIME, "CHANGELOG.md", "LICENSE")
+RUNTIME = ("Data.lua", "Locales.lua", "Appearance.lua", "Finder.lua", "Window.lua")
+FONT_FILES = (
+    "fonts/AntraktUISans.ttf",
+    "fonts/NOTICE.txt",
+    "fonts/licenses/Apache-2.0.txt",
+    "fonts/licenses/Droid-NOTICE.txt",
+    "fonts/licenses/Droid-README.txt",
+    "fonts/licenses/NotoSans-OFL.txt",
+)
+FILES = (TOC, *RUNTIME, *FONT_FILES, "CHANGELOG.md", "LICENSE")
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 HEADING = r" {0,3}##[ \t]+"
 RELEASE_VERSION = re.compile(rf"{HEADING}({VERSION})[ \t]+-[ \t]+")

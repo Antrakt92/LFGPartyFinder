@@ -1,9 +1,11 @@
 local _, addon = ...
-local read = addon.Read
+local read, L = addon.Read, addon.Translate
+local labels = {}
 local title = "LFG Party Finder"
 local currentView, roleFilters, viewRevision = "players", {}, 0
 local groupRoleFilters = {}
 local window, nativeLauncher
+local ownTooltip
 local commentEdit, commentPost, commentListing, nativeDraft, inlineComposer
 local pendingPostButton, pendingBackButton
 local deferredNativeDraft, deferredComposer, restoringComposer
@@ -27,9 +29,34 @@ local detailColor = { 0.68, 0.76, 0.79 }
 local dungeonColor = { 0.90, 0.79, 0.52 }
 local playstyleColor = { 0.66, 0.79, 0.62 }
 local commentColor = { 0.36, 0.96, 0.84 }
-local leaderZoneLabel = "Leader zone: "
 local friendlyFlagAtlas = "UI-LFG-RoleIcon-Leader"
 local friendlyFlagSize = 14
+
+local function Tooltip()
+    if not GameTooltip.GetName then return GameTooltip end
+    if not ownTooltip then
+        ownTooltip = CreateFrame("GameTooltip", "LFGPartyFinderTooltip", UIParent, "GameTooltipTemplate")
+    end
+    return ownTooltip
+end
+
+local function HideTooltip()
+    if ownTooltip then ownTooltip:Hide()
+    elseif not GameTooltip.GetName then GameTooltip_Hide() end
+end
+
+local function ShowTooltip()
+    local tooltip = Tooltip()
+    if tooltip == ownTooltip then
+        local font = addon.SelectedFont() or addon.DefaultFont()
+        for line = 1, tooltip:NumLines() do
+            local label = _G["LFGPartyFinderTooltipTextLeft" .. line]
+            addon.TrackFont(label, nil, true)
+            addon.PaintFont(label, font)
+        end
+    end
+    tooltip:Show()
+end
 
 local function surface(frame, r, g, b)
     frame:SetBackdrop({ bgFile = white, edgeFile = white, edgeSize = 1 })
@@ -52,7 +79,9 @@ local function button(parent, label, width, action, height)
     control:SetNormalFontObject(GameFontHighlightSmall)
     control:SetHighlightTexture(white)
     control:GetHighlightTexture():SetVertexColor(0.89, 0.75, 0.39, 0.16)
-    control:SetText(label)
+    control:SetText(L(label))
+    if label ~= "" then labels[control] = label end
+    addon.TrackFont(control:GetFontString(), GameFontHighlightSmall)
     control:SetScript("OnClick", action)
     return control
 end
@@ -77,10 +106,12 @@ local function GroupFinderRule(parent, y)
     line:SetPoint("RIGHT", parent, "TOPRIGHT", -8, -y)
 end
 
-local function text(parent, label, style)
+local function text(parent, label, style, previewOnly)
     local control = parent:CreateFontString(nil, "ARTWORK", style or "GameFontNormal")
+    addon.TrackFont(control, _G[style or "GameFontNormal"], previewOnly)
     control:SetJustifyH("LEFT")
-    control:SetText(label)
+    control:SetText(L(label))
+    if label ~= "" then labels[control] = label end
     return control
 end
 
@@ -106,7 +137,7 @@ function searchMenuStyle:GetChildExtentPadding() return searchMenuPadding end
 local function SearchDropdown(parent, label, width, alignRight)
     local dropdown = CreateFrame("DropdownButton", nil, parent, "BackdropTemplate,WowStyle1DropdownTemplate")
     dropdown:SetSize(width, toolbarButtonHeight)
-    dropdown:SetDefaultText(label)
+    dropdown:SetDefaultText(L(label))
     dropdown.menuMixin = searchMenuStyle
     dropdown:SetMenuAnchor(AnchorUtil.CreateAnchor(alignRight and "TOPRIGHT" or "TOPLEFT", dropdown,
         alignRight and "BOTTOMRIGHT" or "BOTTOMLEFT", 0, -2))
@@ -115,6 +146,7 @@ local function SearchDropdown(parent, label, width, alignRight)
     if dropdown.Background then dropdown.Background:Hide() end
     if dropdown.Arrow then dropdown.Arrow:Hide() end
     if dropdown.Text then
+        addon.TrackFont(dropdown.Text, dropdown.Text.GetFontObject and dropdown.Text:GetFontObject())
         dropdown.Text:ClearAllPoints()
         dropdown.Text:SetPoint("LEFT", alignRight and 26 or 8, 0)
         dropdown.Text:SetPoint("RIGHT", -22, 0)
@@ -149,7 +181,31 @@ local function SearchDropdown(parent, label, width, alignRight)
     return dropdown
 end
 
-local function StyleSearchOption(option, selected, name, range)
+local menuFont
+local function StyleMenuFont(option, useBaseline)
+    if not useBaseline or not CreateFont then return end
+    if not menuFont then
+        local _, size, flags = GameFontHighlight:GetFont()
+        local candidate = CreateFont("LFGPartyFinderMenuFont")
+        if not candidate:SetFont(addon.BaselineFont().path, size, flags or "") then return end
+        menuFont = candidate
+    end
+    local originals = {}
+    option:AddInitializer(function(frame)
+        local label = frame.fontString
+        if not label then return end
+        originals[frame] = label:GetFontObject()
+        label:SetFontObject(menuFont)
+    end)
+    option:AddResetter(function(frame)
+        local original = originals[frame]
+        if original then frame.fontString:SetFontObject(original) end
+        originals[frame] = nil
+    end)
+end
+
+local function StyleSearchOption(option, selected, name, range, useBaseline)
+    StyleMenuFont(option, useBaseline or addon.DefaultFont())
     option:AddInitializer(function(frame, description)
         local font = frame.fontString
         if selected(description:GetData()) then
@@ -184,21 +240,26 @@ local function SearchLanguageLabel(selected)
             codes[#codes + 1] = language
         end
     end
-    if #codes == 0 then return "Languages" end
+    if #codes == 0 then return L("Search languages") end
     if #codes == 1 or (#codes == 2 and #codes[1] + #codes[2] == 4) then
         return table.concat(codes, " · ")
     end
-    return #codes .. " selected"
+    return L("%d selected", #codes)
+end
+
+local function LocalMenuText(option)
+    if option then StyleMenuFont(option, addon.DefaultFont()) end
+    return option
 end
 
 local function hover(control, label, detail)
     control:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(label)
-        if detail then GameTooltip:AddLine(detail, 1, 1, 1, true) end
-        GameTooltip:Show()
+        Tooltip():SetOwner(self, "ANCHOR_TOP")
+        Tooltip():SetText(type(label) == "function" and label() or L(label))
+        if detail then Tooltip():AddLine(L(detail), 1, 1, 1, true) end
+        ShowTooltip()
     end)
-    control:SetScript("OnLeave", GameTooltip_Hide)
+    control:SetScript("OnLeave", HideTooltip)
 end
 
 local function CardCanAct(entry)
@@ -212,13 +273,13 @@ local function SameCardEntry(previous, current)
 end
 
 local function ReportActionFailure(ok, reason)
-    if ok == false and reason then UIErrorsFrame:AddMessage(reason, 1, 0.32, 0.24) end
+    if ok == false and reason then UIErrorsFrame:AddMessage(L(reason), 1, 0.32, 0.24) end
 end
 
 local cardActionLabels = {
-    invite = PARTY_INVITE or "Invite to Party",
-    suggest = SUGGEST_INVITE or "Suggest Invite",
-    request = REQUEST_INVITE or "Request Invite",
+    invite = "Invite to Party",
+    suggest = "Suggest Invite",
+    request = "Request Invite",
     joinMessage = "Send join message",
 }
 
@@ -229,18 +290,18 @@ local function OpenCardMenu(card, entry)
         if card:IsVisible() and CardCanAct(current) and SameCardEntry(entry, current) then return current end
         ReportActionFailure(false, addon.staleListingMessage)
     end
-    GameTooltip_Hide()
+    HideTooltip()
     local action = addon.ResolveCardAction(entry)
     MenuUtil.CreateContextMenu(card, function(_, menu)
-        menu:CreateTitle(entry.name)
-        menu:CreateButton(SEND_MESSAGE or "Send Message", function()
+        LocalMenuText(menu:CreateTitle(entry.name))
+        LocalMenuText(menu:CreateButton(L("Send Message"), function()
             local current = currentEntry()
             if current then ReportActionFailure(addon.OpenWhisper(current)) end
-        end)
-        menu:CreateButton(cardActionLabels[action], function()
+        end))
+        LocalMenuText(menu:CreateButton(L(cardActionLabels[action]), function()
             local current = currentEntry()
             if current then ReportActionFailure(addon.Act(current, action)) end
-        end)
+        end))
     end)
 end
 
@@ -295,67 +356,84 @@ local function NameColor(entry)
     return RAID_CLASS_COLORS and RAID_CLASS_COLORS[entry.class] or neutralName
 end
 
+local function DisplayName(entry)
+    if entry.nameMissing then return L(entry.name) end
+    return entry.name
+end
+
+local function DisplayPlaystyle(entry)
+    local styles = Enum and Enum.LFGEntryGeneralPlaystyle
+    if styles and entry.playstyleID then
+        if entry.playstyleID == styles.Learning then return L("Learning") end
+        if entry.playstyleID == styles.FunRelaxed then return L("Relaxed") end
+        if entry.playstyleID == styles.FunSerious then return L("Competitive") end
+        if entry.playstyleID == styles.Expert then return L("Expert") end
+    end
+    return entry.playstyle
+end
+
 local function AddTooltipLine(value, color)
-    GameTooltip:AddLine(value, color[1], color[2], color[3], true)
+    Tooltip():AddLine(value, color[1], color[2], color[3], true)
 end
 
 local function SetCardTooltip(control, card, action)
     local function show(self)
         local entry = card.entry
         if not entry or (action and not CardCanAct(entry)) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        Tooltip():SetOwner(self, "ANCHOR_TOP")
         local color = NameColor(entry)
-        GameTooltip:SetText(entry.name, color.r, color.g, color.b)
+        Tooltip():SetText(DisplayName(entry), color.r, color.g, color.b)
         local details = {}
         if entry.count > 1 then
-            details[#details + 1] = entry.count .. " players"
+            details[#details + 1] = L("%d players", entry.count)
         elseif entry.level then
-            details[#details + 1] = "Level " .. entry.level
+            details[#details + 1] = L("Level %d", entry.level)
         end
         if entry.specName then
-            details[#details + 1] = (entry.count > 1 and "Leader: " or "") .. entry.specName
+            details[#details + 1] = entry.count > 1 and L("Leader: %s", entry.specName) or entry.specName
         end
         if #details > 0 then AddTooltipLine(table.concat(details, " · "), detailColor) end
 
         local dungeons = entry.listedDungeons or {}
-        local dungeon = entry.activity and entry.activity.name or "Unknown"
-        AddTooltipLine((#dungeons > 1 and "Dungeons: " or "Dungeon: ") .. dungeon, dungeonColor)
+        local dungeon = entry.activity and entry.activity.name or L("Unknown")
+        AddTooltipLine(L(#dungeons > 1 and "Dungeons: %s" or "Dungeon: %s", dungeon), dungeonColor)
         for index = 2, #dungeons do
             AddTooltipLine(dungeons[index].name, dungeonColor)
         end
 
-        local zone = entry.area or "Unknown"
-        if entry.rank then zone = zone .. " (nearby)" end
-        AddTooltipLine((entry.count > 1 and leaderZoneLabel or "Zone: ") .. zone, detailColor)
-        if entry.playstyle then AddTooltipLine(entry.playstyle, playstyleColor) end
+        local zone = entry.area or L("Unknown")
+        if entry.rank then zone = L("%s (nearby)", zone) end
+        AddTooltipLine(L(entry.count > 1 and "Leader zone: %s" or "Zone: %s", zone), detailColor)
+        local playstyle = DisplayPlaystyle(entry)
+        if playstyle then AddTooltipLine(playstyle, playstyleColor) end
         if entry.newPlayerFriendly then
-            AddTooltipLine(LFG_LIST_NEW_PLAYER_FRIENDLY_HEADER or "New Player Friendly", playstyleColor)
+            AddTooltipLine(L("New Player Friendly"), playstyleColor)
         end
         for _, member in ipairs(entry.members or {}) do
             local role = addon.roles[member.role]
             local class = member.className or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[member.class])
-            local label = role and role.label or "Role unknown"
+            local label = L(role and role.label or "Role unknown")
             if member.name then label = label .. " · " .. member.name:gsub("|", "||") end
             if class then label = label .. " · " .. class end
             if member.specName then label = label .. " · " .. member.specName end
-            if member.leader then label = label .. " (leader)" end
+            if member.leader then label = L("%s (leader)", label) end
             local memberColor = NameColor(member)
-            GameTooltip:AddLine(label, memberColor.r, memberColor.g, memberColor.b, true)
+            Tooltip():AddLine(label, memberColor.r, memberColor.g, memberColor.b, true)
         end
         if entry.members and entry.count > #entry.members then
-            AddTooltipLine("+" .. (entry.count - #entry.members) .. " more", detailColor)
+            AddTooltipLine(L("+%d more", entry.count - #entry.members), detailColor)
         end
         if entry.comment then
             local comment = entry.comment
             -- Let WoW render a complete listing K-string. Escape all other markup.
             if not comment:match("^|K[rt][0-9]+|k$") then comment = comment:gsub("|", "||") end
-            AddTooltipLine("Comment: " .. comment, commentColor)
+            AddTooltipLine(L("Comment: %s", comment), commentColor)
         end
-        if action then AddTooltipLine(cardActionLabels[addon.ResolveCardAction(entry)], detailColor) end
-        GameTooltip:Show()
+        if action then AddTooltipLine(L(cardActionLabels[addon.ResolveCardAction(entry)]), detailColor) end
+        ShowTooltip()
     end
     local function hide(self)
-        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+        if Tooltip():GetOwner() == self then HideTooltip() end
     end
     control:SetScript("OnEnter", show)
     control:SetScript("OnLeave", hide)
@@ -464,16 +542,16 @@ local function PaintCard(card, entry, index, fontPadding)
     card.entry = entry
     local color = NameColor(entry)
     card.name:SetTextColor(color.r, color.g, color.b)
-    card.name:SetText(entry.name)
+    card.name:SetText(DisplayName(entry))
     local width = card:GetWidth()
     local textWidth = math.max(1, width - actionWidth - 11)
     local extra = entry.listedDungeons and #entry.listedDungeons - 1 or 0
-    card.dungeon:SetText(entry.activity and entry.activity.name or "Unknown dungeon")
+    card.dungeon:SetText(entry.activity and entry.activity.name or L("Unknown dungeon"))
     card.extraDungeons:SetText(extra > 0 and ("+" .. extra) or "")
     local badgeSpace = extra > 0 and (MeasuredTextWidth(card.extraDungeons, 16) + 4) or 0
     card.dungeon:SetWidth(math.max(1, textWidth - badgeSpace))
-    local zone = entry.area or (card.members and "Unknown" or "Unknown zone")
-    card.zone:SetText(card.members and leaderZoneLabel .. zone or zone)
+    local zone = entry.area or L(card.members and "Unknown" or "Unknown zone")
+    card.zone:SetText(card.members and L("Leader zone: %s", zone) or zone)
     card.zone:SetWidth(textWidth)
     local tint = index % 2 == 0 and 0.012 or 0
     card:SetBackdropColor(0.101 + tint, 0.090 + tint, 0.074 + tint, 1)
@@ -487,9 +565,10 @@ local function PaintCard(card, entry, index, fontPadding)
     local nameWidth = width - titleRight - nameLeft
     if card.playstyle then
         local styleSpace = 0
-        card.playstyle:SetText(entry.playstyle or "")
-        card.playstyle:SetShown(entry.playstyle ~= nil)
-        if entry.playstyle then
+        local playstyle = DisplayPlaystyle(entry)
+        card.playstyle:SetText(playstyle or "")
+        card.playstyle:SetShown(playstyle ~= nil)
+        if playstyle then
             local widthLimit = textWidth * 0.43
             local styleWidth = math.min(MeasuredTextWidth(card.playstyle, 64), widthLimit)
             card.playstyle:SetWidth(styleWidth)
@@ -565,7 +644,7 @@ local function PaintCard(card, entry, index, fontPadding)
     end
     local actionable = CardCanAct(entry)
     card.action:SetShown(actionable)
-    local tooltipOwner = GameTooltip:GetOwner()
+    local tooltipOwner = Tooltip():GetOwner()
     if tooltipOwner == card or (actionable and tooltipOwner == card.action) then
         tooltipOwner:ShowTooltip()
     end
@@ -582,10 +661,10 @@ end
 
 local function ResultAgeText(receivedAt)
     local seconds = math.max(0, math.floor(GetTime() - receivedAt))
-    local age = seconds < 60 and seconds .. "s"
-        or seconds < 3600 and math.floor(seconds / 60) .. "m"
-        or math.floor(seconds / 3600) .. "h"
-    return "Updated " .. age .. " ago"
+    local age = seconds < 60 and L("%ds", seconds)
+        or seconds < 3600 and L("%dm", math.floor(seconds / 60))
+        or L("%dh", math.floor(seconds / 3600))
+    return L("Updated %s ago", age)
 end
 
 local function UpdateResultStatusText(hover)
@@ -595,7 +674,7 @@ local function UpdateResultStatusText(hover)
         hover.displayedStatus = status
         parts.status:SetText(status)
     end
-    local owner = GameTooltip:GetOwner()
+    local owner = Tooltip():GetOwner()
     if hover.mouseInside and (not owner or owner == hover) then hover:ShowTooltip() end
 end
 
@@ -697,35 +776,35 @@ local function RenderResults()
         parts.pageLabel:Hide()
     end
     parts.content:SetHeight(math.max(1, height))
-    local status = addon.status
+    local status = L(addon.status)
     local source = addon.groups
     if currentView == "players" then source = addon.players end
     local canResetFilters = count == 0 and source ~= nil and #source > 0
     local partial = addon.searchResultState == "unavailable"
     if not status and count == 0 and partial then
-        status = "Some listings are temporarily unavailable. Click Search to refresh."
+        status = L("Some listings are temporarily unavailable. Click Search to refresh.")
     end
     if not status then
         if currentView == "players" then
             if not addon.players then
-                status = "Choose a dungeon and click Search."
+                status = L("Choose a dungeon and click Search.")
             elseif count > 0 then
-                status = (count == 1 and "1 player" or count .. " players") .. " found"
+                status = L(count == 1 and "%d player found" or "%d players found", count)
             elseif canResetFilters then
-                status = addon.db.nearbyOnly and "No nearby players match your filters." or "No players match your filters."
+                status = addon.db.nearbyOnly and L("No nearby players match your filters.") or L("No players match your filters.")
             else
-                status = "No players found for the selected dungeons. Try Search again or choose another dungeon."
+                status = L("No players found for the selected dungeons. Try Search again or choose another dungeon.")
             end
         else
             if count > 0 then
-                status = count == 1 and "1 group" or count .. " groups"
+                status = L(count == 1 and "%d group" or "%d groups", count)
             elseif canResetFilters then
-                status = "No groups match your filters."
+                status = L("No groups match your filters.")
             else
-                status = addon.groups and "No groups found for the selected dungeons." or "Choose a dungeon and click Search."
+                status = addon.groups and L("No groups found for the selected dungeons.") or L("Choose a dungeon and click Search.")
             end
         end
-        if partial then status = "Partial results  ·  " .. status end
+        if partial then status = L("Partial results") .. "  ·  " .. status end
     end
     if canResetFilters then
         parts.status:SetPoint("TOPRIGHT", parts.resetFilters, "TOPLEFT", -8, -4)
@@ -819,7 +898,7 @@ function addon.Refresh()
     parts.toolbar:SetShown(currentView ~= "settings")
     for key, tab in pairs(parts.tabs) do paintButton(tab, key == currentView) end
 
-    local playerLabel, groupLabel = "Players", "Groups"
+    local playerLabel, groupLabel = L("Players"), L("Groups")
     local grouped, active, waiting = addon.ListingState()
     local listedSolo = grouped == false and active == true
     local roles
@@ -857,7 +936,7 @@ function addon.Refresh()
         if addon.db.nearbyOnly then playerCount = nearbyCount end
         if completeResults or playerCount > 0 then playerLabel = playerLabel .. " (" .. playerCount .. ")" end
     end
-    parts.nearbyFilter:SetText(nearbyCount and (nearbyCount .. " nearby") or "Nearby only")
+    parts.nearbyFilter:SetText(nearbyCount and L("%d nearby", nearbyCount) or L("Nearby only"))
     parts.nearbyFilter.tick:SetShown(addon.db.nearbyOnly)
     paintButton(parts.nearbyFilter, addon.db.nearbyOnly)
     if addon.groups and (completeResults or #parts.visibleGroups > 0) then
@@ -874,14 +953,14 @@ function addon.Refresh()
         parts.activity:CloseMenu()
     end
     parts.automaticDungeon:SetChecked(automatic)
-    local label = activities[1] and activities[1].name or "Choose dungeons"
+    local label = activities[1] and activities[1].name or L("Choose dungeons")
     if #activities > 1 then label = label .. " +" .. (#activities - 1) end
     parts.activity:OverrideText(label)
     if currentView == "settings" then RefreshCommentEditor(activities, complete) end
     local showListing = currentView ~= "settings" and (#activities > 0 or active == true or waiting ~= nil)
     parts.listingControls:SetShown(showListing)
     parts.myRoles:SetShown(currentView == "groups" or (showListing and grouped == false))
-    parts.myRolesLabel:SetText(listedSolo and "Listed" or "My roles")
+    parts.myRolesLabel:SetText(L(listedSolo and "Listed" or "My roles"))
     for _, role in ipairs(addon.roles) do
         local check = parts.roleChoices[role.key]
         check:SetChecked(roles ~= nil and roles[role.key] == true)
@@ -890,7 +969,7 @@ function addon.Refresh()
     if showListing then
         local buttonLabel = grouped and "List Party" or "List Me"
         local canManage = addon.CanManageListing(grouped)
-        if canManage and GameTooltip:GetOwner() == parts.createListing then GameTooltip_Hide() end
+        if canManage and Tooltip():GetOwner() == parts.createListing then HideTooltip() end
         local friendly = addon.db.listingNewPlayerFriendly
         if active == true then
             local entry = read(C_LFGList.GetActiveEntryInfo(), "table")
@@ -903,7 +982,7 @@ function addon.Refresh()
         elseif active == true then
             buttonLabel = canManage and "Unlist" or "Listed"
         end
-        parts.createListing:SetText(buttonLabel)
+        parts.createListing:SetText(L(buttonLabel))
         parts.createListing:SetEnabled(canManage and active ~= nil and not waiting)
         parts.updateListingStatus(active)
     end
@@ -949,7 +1028,7 @@ end
 
 local function OpenNativeListing(keepOverlay)
     if InCombatLockdown() then
-        print(title .. ": open Group Finder after combat.")
+        print(title .. ": " .. L("Open Group Finder after combat."))
         return
     end
     addon.EndNativeDraft()
@@ -1009,7 +1088,7 @@ local function CloseInlineComposer()
     local composer = inlineComposer
     if not composer then return end
     inlineComposer = nil
-    if GameTooltip:GetOwner() == parts.commentReferenceOwner then GameTooltip_Hide() end
+    if Tooltip():GetOwner() == parts.commentReferenceOwner then HideTooltip() end
     parts.commentComposer:Hide()
     parts.commentFallback:Hide()
     parts.commentHint:Show()
@@ -1224,7 +1303,7 @@ function addon.EndNativeDraft()
         local _, active = addon.ListingState()
         if active == true then
             parts.commentBlocked = true
-            parts.commentHint:SetText("Unlist before writing a new comment.")
+            parts.commentHint:SetText(L("Unlist before writing a new comment."))
         end
     end
     if draft then
@@ -1292,7 +1371,7 @@ local function ShowInlineComposer(comment, post)
 end
 
 local function ListingError(reason)
-    UIErrorsFrame:AddMessage(reason, 1, 0.32, 0.24)
+    UIErrorsFrame:AddMessage(L(reason), 1, 0.32, 0.24)
 end
 
 local function TrackNativeListingPost(listing)
@@ -1388,25 +1467,25 @@ OpenListingDetails = function(focus)
     parts.commentRetry:Hide()
     parts.commentBlocked = nil
     if deferredComposer or deferredNativeDraft then
-        parts.commentHint:SetText("Waiting for WoW to restore its previous listing form.")
+        parts.commentHint:SetText(L("Waiting for WoW to restore its previous listing form."))
         parts.commentBlocked = true
         return
     end
     local activities, _, catalogComplete = addon.SelectedActivities()
     local allowed, reason = addon.CanCreateListing(activities, catalogComplete)
     if not allowed then
-        parts.commentHint:SetText(reason)
+        parts.commentHint:SetText(L(reason))
         parts.commentBlocked = true
         return
     end
     local listing = LFGListingFrame
     if not listing then
-        parts.commentHint:SetText("WoW's comment field is unavailable.")
+        parts.commentHint:SetText(L("WoW's comment field is unavailable."))
         return
     end
     if C_LFGList.IsPlayerAuthenticatedForLFG
         and read(C_LFGList.IsPlayerAuthenticatedForLFG(addon.dungeonCategory), "boolean") == false then
-        parts.commentHint:SetText("WoW requires account authentication for listing comments.")
+        parts.commentHint:SetText(L("WoW requires account authentication for listing comments."))
         return
     end
     local view = listing.ActivityView
@@ -1414,7 +1493,7 @@ OpenListingDetails = function(focus)
     local grouped = addon.ListingState()
     local roles = addon.ListingRoles()
     if grouped == false and not (roles.tank or roles.healer or roles.dps) then
-        parts.commentHint:SetText("Choose at least one listing role.")
+        parts.commentHint:SetText(L("Choose at least one listing role."))
         return
     end
     local category = listing:GetCategorySelection()
@@ -1426,7 +1505,7 @@ OpenListingDetails = function(focus)
     local occupied = listing.dirty or listing:IsAnyActivitySelected() or nativeComment ~= ""
     if occupied then
         if not NativeDraftMatches(listing, data) or not NativeDraftRolesMatch(draft.roles) then
-            parts.commentHint:SetText("A different Blizzard listing draft is already open.")
+            parts.commentHint:SetText(L("A different Blizzard listing draft is already open."))
             parts.commentFallback:Show()
             return
         end
@@ -1438,7 +1517,7 @@ OpenListingDetails = function(focus)
         }
     end
     if not OpenNativeListing(true) or not listing:IsVisible() then
-        parts.commentHint:SetText("WoW's comment field is unavailable.")
+        parts.commentHint:SetText(L("WoW's comment field is unavailable."))
         return
     end
 
@@ -1462,7 +1541,7 @@ OpenListingDetails = function(focus)
         end)
         if not ok or not prepared then
             pcall(ReleaseNativeDraft, draft)
-            parts.commentHint:SetText("WoW could not prepare the listing form.")
+            parts.commentHint:SetText(L("WoW could not prepare the listing form."))
             parts.commentFallback:Show()
             return
         end
@@ -1471,7 +1550,7 @@ OpenListingDetails = function(focus)
     if view:IsShown() then
         if not pcall(LFGListingActivityView_UpdateActivities, view) then
             ReleaseNativeDraft(draft)
-            parts.commentHint:SetText("WoW could not refresh the listing form.")
+            parts.commentHint:SetText(L("WoW could not refresh the listing form."))
             parts.commentBlocked = true
             parts.commentRetry:SetShown(not deferredNativeDraft)
             return
@@ -1493,7 +1572,7 @@ OpenListingDetails = function(focus)
                     if NativeDraftMatches(nativeDraft.listing, nativeDraft.data) and NativeDraftRolesMatch(nativeDraft.roles)
                         and pcall(PositionCommentControls, composer) then return end
                     addon.EndNativeDraft()
-                    parts.commentHint:SetText("WoW refreshed the listing form.")
+                    parts.commentHint:SetText(L("WoW refreshed the listing form."))
                     parts.commentBlocked = true
                     RefreshCommentEditor()
                 end
@@ -1507,7 +1586,7 @@ OpenListingDetails = function(focus)
                     local wasInline = inlineComposer ~= nil
                     addon.EndNativeDraft()
                     if wasInline and window:IsVisible() and currentView == "settings" then
-                        parts.commentHint:SetText("WoW refreshed the listing form.")
+                        parts.commentHint:SetText(L("WoW refreshed the listing form."))
                         parts.commentBlocked = true
                         RefreshCommentEditor()
                     end
@@ -1522,16 +1601,16 @@ OpenListingDetails = function(focus)
                 if focus then pcall(edit.SetFocus, edit) end
             else
                 ReleaseNativeDraft(draft)
-                parts.commentHint:SetText("Open the Blizzard form to add a comment.")
+                parts.commentHint:SetText(L("Open the Blizzard form to add a comment."))
                 parts.commentFallback:Show()
             end
         else
             ReleaseNativeDraft(draft)
-            parts.commentHint:SetText("WoW has disabled the comment field for this listing.")
+            parts.commentHint:SetText(L("WoW has disabled the comment field for this listing."))
         end
     else
         ReleaseNativeDraft(draft)
-        parts.commentHint:SetText("WoW's comment field is unavailable.")
+        parts.commentHint:SetText(L("WoW's comment field is unavailable."))
     end
 end
 
@@ -1569,17 +1648,17 @@ RefreshCommentEditor = function(activities, catalogComplete)
             return
         end
         addon.EndNativeDraft()
-        parts.commentHint:SetText(reason or "Listing selections changed.")
+        parts.commentHint:SetText(L(reason or "Listing selections changed."))
         parts.commentBlocked = true
     end
     if parts.commentBlocked then
         if deferredComposer or deferredNativeDraft then
-            parts.commentHint:SetText("Waiting for WoW to restore its previous listing form.")
+            parts.commentHint:SetText(L("Waiting for WoW to restore its previous listing form."))
             parts.commentRetry:Hide()
             return
         end
         local allowed, reason = addon.CanCreateListing(activities, catalogComplete)
-        parts.commentHint:SetText(allowed and "Open the comment field to continue." or reason)
+        parts.commentHint:SetText(L(allowed and "Open the comment field to continue." or reason))
         parts.commentRetry:SetShown(allowed == true)
     end
 end
@@ -1592,22 +1671,106 @@ local function BuildSettings(parent)
     local heading = text(pane, "Settings", "GameFontNormalLarge")
     heading:SetPoint("TOPLEFT", 16, -15)
     GroupFinderRule(pane, 44)
+    local language = SearchDropdown(pane, "Game language", 167)
+    language:SetPoint("TOPLEFT", 14, -69)
+    text(pane, "Interface language"):SetPoint("BOTTOMLEFT", language, "TOPLEFT", 0, 4)
+    local font = SearchDropdown(pane, "Automatic", 167)
+    font:SetPoint("LEFT", language, "RIGHT", 12, 0)
+    text(pane, "Font"):SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 4)
+    local sample = text(pane, "", "GameFontHighlightSmall", true)
+    local templates = {}
+    sample:SetPoint("TOPLEFT", language, "BOTTOMLEFT", 0, -6)
+    sample:SetPoint("RIGHT", font, "LEFT", -8, 0)
+    sample:SetWordWrap(false)
+
+    local function preview(choice)
+        sample:SetText(L("Font preview") .. " · 123")
+        addon.PaintFont(sample, choice or addon.DefaultFont())
+    end
+    local function refreshAppearance()
+        addon.RefreshAppearance()
+        for control, key in pairs(labels) do control:SetText(L(key)) end
+        for key, edit in pairs(templates) do
+            if addon.db[key] == nil then edit:SetText(addon.ListingMessage(key)) end
+        end
+        local selectedLanguage
+        local chosen = addon.db.interfaceLanguage
+        for _, locale in ipairs(addon.searchLocales) do
+            if locale[1] == chosen then selectedLanguage = locale[2]; break end
+        end
+        language:OverrideText(selectedLanguage or L("Game language"))
+        local selectedFont = addon.SelectedFont()
+        font:OverrideText(selectedFont and selectedFont.name or L("Automatic"))
+        preview(selectedFont)
+        addon.Refresh()
+    end
+    parts.refreshAppearance = refreshAppearance
+    language:SetupMenu(function(_, menu)
+        local function selected(code) return (addon.db.interfaceLanguage or "auto") == code end
+        local function selectLanguage(code)
+            addon.db.interfaceLanguage = code ~= "auto" and code or nil
+            refreshAppearance()
+        end
+        StyleSearchOption(menu:CreateRadio(L("Game language"), selected, selectLanguage, "auto"), selected, nil, nil, true)
+        menu:CreateDivider()
+        for _, locale in ipairs(addon.searchLocales) do
+            local option = menu:CreateRadio(locale[2], selected, selectLanguage, locale[1])
+            StyleSearchOption(option, selected, nil, nil, true)
+        end
+    end)
+    font:SetupMenu(function(_, menu)
+        local choices = addon.FontChoices()
+        local function selected(choice)
+            local current = addon.SelectedFont()
+            return (current and current.id) == (choice and choice.id)
+        end
+        local function selectFont(choice)
+            addon.db.interfaceFont = choice and choice.id
+            refreshAppearance()
+        end
+        local function addOption(label, choice)
+            local option = menu:CreateRadio(label, selected, selectFont, choice)
+            StyleSearchOption(option, selected)
+            option:SetOnEnter(function() preview(choice) end)
+            option:SetOnLeave(function() preview(addon.SelectedFont()) end)
+        end
+        addOption(L("Automatic"))
+        addOption(addon.BaselineFont().name, addon.BaselineFont())
+        if #choices == 0 then
+            LocalMenuText(menu:CreateTitle(L("Install or enable Antrakt Fonts for more choices.")))
+        else
+            menu:SetScrollMode(200)
+            for _, choice in ipairs(choices) do addOption(choice.name, choice) end
+        end
+    end)
+    font:RegisterCallback("OnMenuClose", function() preview(addon.SelectedFont()) end)
+    local chosen = addon.db.interfaceLanguage
+    for _, locale in ipairs(addon.searchLocales) do
+        if locale[1] == chosen then language:OverrideText(locale[2]); break end
+    end
+    local selectedFont = addon.SelectedFont()
+    if selectedFont then font:OverrideText(selectedFont.name) end
+    preview(selectedFont)
+
     local function checkbox(y, label, detail, click)
         local check = CreateFrame("CheckButton", nil, pane, "UICheckButtonTemplate")
         check:SetSize(25, 25)
         check:SetPoint("TOPLEFT", 14, -y)
         local caption = text(check, label, "GameFontHighlight")
         caption:SetPoint("LEFT", check, "RIGHT", 4, 0)
+        caption:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
+        caption:SetMaxLines(2)
         check:SetHitRectInsets(0, -305, 0, 0)
         check:SetScript("OnClick", function(self) click(self:GetChecked() == true) end)
         hover(check, label, detail)
         return check
     end
-    parts.automaticDungeon = checkbox(54, "Automatically select the first recommended dungeon",
+    parts.automaticDungeon = checkbox(115, "Automatically select the first recommended dungeon",
         "Uses the first dungeon recommended for your level.", addon.SetAutomaticDungeonSelection)
     local selectionHint = text(pane, "When off, only your manually picked dungeons stay selected.", "GameFontDisableSmall")
-    selectionHint:SetPoint("TOPLEFT", 44, -80)
-    local whisper = checkbox(102, "Whisper on invite", "Send the message when you click + on a player.",
+    selectionHint:SetPoint("TOPLEFT", 44, -144)
+    selectionHint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
+    local whisper = checkbox(161, "Whisper on invite", "Send the message when you click + on a player.",
         function(enabled) addon.db.inviteWhisper = enabled end)
     whisper:SetChecked(addon.db.inviteWhisper)
     local function template(y, key, label, tokens)
@@ -1618,34 +1781,37 @@ local function BuildSettings(parent)
         edit:SetPoint("TOPLEFT", caption, "BOTTOMLEFT", 5, -7)
         edit:SetAutoFocus(false)
         edit:SetMaxLetters(255)
-        edit:SetText(addon.db[key])
+        templates[key] = edit
+        addon.TrackFont(edit, edit.GetFontObject and edit:GetFontObject())
+        edit:SetText(addon.ListingMessage(key))
         edit:SetScript("OnTextChanged", function(self, fromUser)
             if fromUser then addon.db[key] = self:GetText() end
         end)
         edit:SetScript("OnEnterPressed", edit.ClearFocus)
         edit:SetScript("OnEscapePressed", edit.ClearFocus)
         local reset = button(pane, "Reset", 72, function()
-            addon.db[key] = addon.defaults[key]
-            edit:SetText(addon.db[key])
+            addon.db[key] = nil
+            edit:SetText(addon.ListingMessage(key))
         end)
         reset:SetPoint("LEFT", edit, "RIGHT", 9, 0)
         local hint = text(pane, tokens, "GameFontDisableSmall")
         hint:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 0, -6)
     end
-    template(139, "inviteText", "Invite message", "%dungeon%   %party%   %needed%")
-    template(233, "askText", "Ask to join message", "%level%   %talents%   %class%")
+    template(195, "inviteText", "Invite message", "%dungeon%   %party%   %needed%")
+    template(270, "askText", "Ask to join message", "%level%   %talents%   %class%")
     local caption = text(pane, "Listing comment")
-    caption:SetPoint("TOPLEFT", 12, -327)
+    caption:SetPoint("TOPLEFT", 12, -345)
     local hint = text(pane, "", "GameFontDisableSmall")
     hint:SetPoint("TOPLEFT", caption, "BOTTOMLEFT", 5, -9)
+    hint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
     parts.commentHint = hint
 
     local composer = CreateFrame("Frame", nil, pane)
     composer:SetPoint("TOPLEFT", caption, "BOTTOMLEFT", 5, -7)
     composer:SetSize(377, 86)
     local referenceOwner = CreateFrame("Frame", nil, composer)
-    referenceOwner:SetPoint("TOPLEFT", caption, "TOPLEFT", 110, 0)
-    referenceOwner:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -17, -327)
+    referenceOwner:SetPoint("TOPLEFT", caption, "TOPRIGHT", 12, 0)
+    referenceOwner:SetPoint("TOPRIGHT", pane, "TOPRIGHT", -17, -345)
     referenceOwner:SetHeight(15)
     referenceOwner:EnableMouse(true)
     local reference = text(referenceOwner, "", "GameFontDisableSmall")
@@ -1655,13 +1821,13 @@ local function BuildSettings(parent)
     referenceOwner:SetScript("OnEnter", function(self)
         local saved = read(reference:GetText(), "string")
         if not saved then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Saved listing comment")
-        GameTooltip:AddLine(saved, 1, 1, 1, true)
-        GameTooltip:Show()
+        Tooltip():SetOwner(self, "ANCHOR_TOP")
+        Tooltip():SetText(L("Saved listing comment"))
+        Tooltip():AddLine(saved, 1, 1, 1, true)
+        ShowTooltip()
     end)
     referenceOwner:SetScript("OnLeave", function(self)
-        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+        if Tooltip():GetOwner() == self then HideTooltip() end
     end)
     parts.commentReference = reference
     parts.commentReferenceOwner = referenceOwner
@@ -1716,12 +1882,12 @@ local function BuildListingControls(parent)
     submit:SetScript("OnEnter", function(self)
         local grouped = addon.ListingState()
         if grouped ~= true or addon.CanManageListing(grouped) then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Only the party leader can list or unlist the party.")
-        GameTooltip:Show()
+        Tooltip():SetOwner(self, "ANCHOR_TOP")
+        Tooltip():SetText(L("Only the party leader can list or unlist the party."))
+        ShowTooltip()
     end)
     submit:SetScript("OnLeave", function(self)
-        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+        if Tooltip():GetOwner() == self then HideTooltip() end
     end)
     local light = submit:CreateTexture(nil, "OVERLAY")
     light:SetSize(6, 6)
@@ -1740,7 +1906,7 @@ local function BuildListingControls(parent)
     fade:SetSmoothing("IN_OUT")
     submit:HookScript("OnHide", function(self)
         pulse:Stop()
-        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+        if Tooltip():GetOwner() == self then HideTooltip() end
     end)
     parts.updateListingStatus = function(active)
         light:SetShown(active ~= nil)
@@ -1755,38 +1921,38 @@ local function BuildListingControls(parent)
 
     options:HookScript("OnEnter", function(self)
         local saved = read(addon.db.listingComment, "string")
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText("Listing options")
-        if saved then GameTooltip:AddLine(saved:gsub("|", "||"), 1, 1, 1, true) end
-        GameTooltip:Show()
+        Tooltip():SetOwner(self, "ANCHOR_TOP")
+        Tooltip():SetText(L("Listing options"))
+        if saved then Tooltip():AddLine(saved:gsub("|", "||"), 1, 1, 1, true) end
+        ShowTooltip()
     end)
-    options:HookScript("OnLeave", function() GameTooltip_Hide() end)
+    options:HookScript("OnLeave", function() HideTooltip() end)
     options:SetupMenu(function(_, menu)
-        local styles = menu:CreateButton("Playstyle")
+        local styles = LocalMenuText(menu:CreateButton(L("Playstyle")))
         for _, value in ipairs({ {"Learning", "Learning"}, {"FunRelaxed", "Relaxed"},
             {"FunSerious", "Competitive"}, {"Expert", "Expert"} }) do
             local key, fallback = value[1], value[2]
-            local label = GetGeneralPlaystyleString and GetGeneralPlaystyleString(Enum.LFGEntryGeneralPlaystyle[key]) or fallback
-            styles:CreateRadio(label, function(choice) return addon.db.listingPlaystyle == choice end,
-                function(choice) addon.db.listingPlaystyle = choice end, key)
+            local label = L(fallback)
+            LocalMenuText(styles:CreateRadio(label, function(choice) return addon.db.listingPlaystyle == choice end,
+                function(choice) addon.db.listingPlaystyle = choice end, key))
         end
-        local voice = menu:CreateButton("Voice chat")
-        for _, value in ipairs({ {"None", VOICE_CHAT_MODE_NONE or "None"}, {"Discord", VOICE_CHAT_MODE_DISCORD or "Discord"},
-            {"Legacy", VOICE_CHAT_MODE_LEGACY or "In-game"}, {"Custom", VOICE_CHAT_MODE_CUSTOM or "Custom"} }) do
-            voice:CreateRadio(value[2], function(choice) return addon.db.listingVoice == choice end,
-                function(choice) addon.db.listingVoice = choice end, value[1])
+        local voice = LocalMenuText(menu:CreateButton(L("Voice chat")))
+        for _, value in ipairs({ {"None", "None"}, {"Discord", "Discord"},
+            {"Legacy", "In-game"}, {"Custom", "Custom"} }) do
+            LocalMenuText(voice:CreateRadio(L(value[2]), function(choice) return addon.db.listingVoice == choice end,
+                function(choice) addon.db.listingVoice = choice end, value[1]))
         end
         menu:CreateDivider()
-        menu:CreateButton("Comment…", function()
+        LocalMenuText(menu:CreateButton(L("Comment…"), function()
             SelectView("settings", true)
-        end)
+        end))
     end)
 
     local myRoles = CreateFrame("Frame", nil, parent)
     myRoles:SetSize(135, 27)
-    local friendly = iconCheck(controls, { icon = friendlyFlagAtlas }, LFG_LIST_NEW_PLAYER_FRIENDLY_HEADER or "New Player Friendly", function(self)
+    local friendly = iconCheck(controls, { icon = friendlyFlagAtlas }, "New Player Friendly", function(self)
         addon.db.listingNewPlayerFriendly = self:GetChecked() == true
-    end, LFG_LIST_NEW_PLAYER_FRIENDLY_TOOLTIP or "Welcome players who are new to the dungeon.")
+    end, "Welcome players who are new to the dungeon.")
     friendly:SetPoint("TOPRIGHT", -12, -77)
     parts.newPlayerFriendly = friendly
     myRoles:SetPoint("RIGHT", friendly, "LEFT", -4, 0)
@@ -1838,7 +2004,7 @@ local function BuildContents()
     activity:SetPoint("LEFT", toolbar, "TOPLEFT", 12, -48 - toolbarButtonHeight / 2)
     activity:SetupMenu(function(dropdown, menu)
         local function showAllLevels() return addon.db.showAllLevels end
-        local allLevels = menu:CreateCheckbox("Show all levels", showAllLevels, function()
+        local allLevels = menu:CreateCheckbox(L("Show all levels"), showAllLevels, function()
             local before = addon.SelectedActivities()
             -- The response closes this menu before it is rebuilt with the new scope.
             parts.activityMenuEntries = nil
@@ -1870,7 +2036,7 @@ local function BuildContents()
         local entries, complete = addon.Activities()
         parts.activityMenuEntries, parts.activityMenuComplete = entries, complete
         if #entries == 0 then
-            menu:CreateTitle(complete and "No dungeons for this level" or "Wait for the dungeon list to load.")
+            LocalMenuText(menu:CreateTitle(L(complete and "No dungeons for this level" or "Wait for the dungeon list to load.")))
             return
         end
         menu:SetScrollMode(190)
@@ -1903,7 +2069,7 @@ local function BuildContents()
     local filterLabel = text(roleFilter, "Find roles", "GameFontHighlightSmall")
     filterLabel:SetPoint("LEFT")
     for index, role in ipairs(addon.roles) do
-        local check = iconCheck(roleFilter, role, "Show " .. role.label, function(self)
+        local check = iconCheck(roleFilter, role, function() return L("Show %s", L(role.label)) end, function(self)
             roleFilters[role.key] = self:GetChecked() == true or nil
             ResetResultsPosition()
             addon.Refresh()
@@ -1929,7 +2095,7 @@ local function BuildContents()
     nearby.tick:SetPoint("LEFT", 4, 0)
     hover(nearby, "Nearby only", "Only show players in or near a selected dungeon.")
     nearby:HookScript("OnHide", function(self)
-        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+        if Tooltip():GetOwner() == self then HideTooltip() end
     end)
     parts.nearbyFilter = nearby
     parts.roleFilter = roleFilter
@@ -2006,7 +2172,7 @@ local function BuildContents()
             parts.classChecks[class] = check
         end
     end
-    local languageFilter = SearchDropdown(toolbar, "Languages", 130, true)
+    local languageFilter = SearchDropdown(toolbar, "Search languages", 139, true)
     languageFilter:SetPoint("RIGHT", toolbar, "TOPRIGHT", -12, -119)
     local function languageChanged()
         ResetResultsPosition()
@@ -2016,7 +2182,7 @@ local function BuildContents()
         local function allLanguages() return not next(addon.db.searchLanguages) end
         menu:SetMinimumWidth(194)
         menu:SetScrollMode(190)
-        local all = menu:CreateCheckbox("All languages", allLanguages, function()
+        local all = menu:CreateCheckbox(L("All languages"), allLanguages, function()
             if not next(addon.db.searchLanguages) then return end
             addon.db.searchLanguages = {}
             languageChanged()
@@ -2032,7 +2198,7 @@ local function BuildContents()
                     selected[code] = not selected[code] or nil
                     languageChanged()
                 end, locale[1])
-            StyleSearchOption(option, selected)
+            StyleSearchOption(option, selected, nil, nil, true)
             option:SetSelectionIgnored()
         end
     end)
@@ -2049,16 +2215,16 @@ local function BuildContents()
     statusHover:EnableMouseWheel(true)
     statusHover:SetScript("OnMouseWheel", header:GetScript("OnMouseWheel"))
     local function hideStatusTooltip(self)
-        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+        if Tooltip():GetOwner() == self then HideTooltip() end
     end
     statusHover.ShowTooltip = function(self)
         local message = read(parts.status:GetText(), "string")
         local tooltipAge = self.receivedAt and not self.inlineAge and ResultAgeText(self.receivedAt)
         if not message or (not tooltipAge and not parts.status:IsTruncated()) then hideStatusTooltip(self); return end
         if tooltipAge then message = message .. "\n" .. tooltipAge end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        GameTooltip:SetText(message, nil, nil, nil, nil, true)
-        GameTooltip:Show()
+        Tooltip():SetOwner(self, "ANCHOR_TOP")
+        Tooltip():SetText(message, nil, nil, nil, nil, true)
+        ShowTooltip()
     end
     statusHover:SetScript("OnEnter", function(self)
         self.mouseInside = true
@@ -2171,6 +2337,7 @@ local function AddNativeLauncher()
     end)
     window:SetScript("OnHide", function()
         viewRevision = viewRevision + 1
+        HideTooltip()
         if inlineComposer then addon.EndNativeDraft() end
         for texture, alpha in pairs(selectionAlpha) do texture:SetAlpha(alpha) end
         selectionAlpha = {}
@@ -2232,12 +2399,15 @@ loader:RegisterEvent("LFG_LIST_AVAILABILITY_UPDATE")
 loader:RegisterEvent("PLAYER_REGEN_DISABLED")
 loader:RegisterEvent("PLAYER_REGEN_ENABLED")
 loader:RegisterEvent("PLAYER_LOGOUT")
-loader:SetScript("OnEvent", function(self, event, addonName)
+loader:SetScript("OnEvent", function(_, event, addonName)
     if event == "PLAYER_LOGIN" then
         addon.InitializeSettings()
         AddNativeLauncher()
-    elseif event == "ADDON_LOADED" and addonName == "Blizzard_GroupFinder_VanillaStyle" then
-        AddNativeLauncher()
+    elseif event == "ADDON_LOADED" then
+        if addonName == "Blizzard_GroupFinder_VanillaStyle" then AddNativeLauncher() end
+        if addonName == "AntraktFonts" then
+            if parts.refreshAppearance then parts.refreshAppearance() else addon.RefreshAppearance() end
+        end
     elseif event == "PLAYER_REGEN_DISABLED" then
         addon.Refresh()
     elseif event == "PLAYER_LOGOUT" then
@@ -2250,7 +2420,6 @@ loader:SetScript("OnEvent", function(self, event, addonName)
         if event == "PLAYER_REGEN_ENABLED" then addon.Refresh() end
         SearchOnFirstOpen()
     end
-    if nativeLauncher then self:UnregisterEvent("ADDON_LOADED") end
 end)
 
 SLASH_PARTYFINDERFOREVER1 = "/pff"
