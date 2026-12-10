@@ -34,16 +34,16 @@ listing from the same panel.
 |---|---|---|
 | Class columns, role filters and nearby players first. | Group roles, class colors, and open slots that match your roles. | Pick your roles, list yourself or your party, and unlist with one click. |
 
-The screenshots show the original release. See [Features](#features) for the current controls.
+The screenshots show the development version with example listings.
 
-![Player search with class columns, nearby markers and invite buttons](screenshots/players.png)
+![Player search with class columns, the nearby toggle and time since the last search](screenshots/players.png)
 
 <details>
 <summary>Group search, class filters, and settings</summary>
 
-![Group search with role icons and class-colored bars](screenshots/groups.png)
-![Player search on a second page with classes excluded](screenshots/player-classes.png)
-![Settings for automatic dungeon selection, whispers and listing comments](screenshots/settings.png)
+![Group search with open roles, leader zones and New Player Friendly flags](screenshots/groups.png)
+![The second page of player classes with Nearby only enabled](screenshots/player-classes.png)
+![Settings with invite and join messages and the listing comment editor](screenshots/settings.png)
 
 </details>
 
@@ -64,25 +64,30 @@ client. The addon is standalone and is built for WoW Forever 1.60.1.
 3. Switch between **Players** and **Groups**. Click a class icon to include or
    exclude it in both views, or use **Languages** to narrow the search languages.
    If class or role filters hide all results, click **Reset filters** to see them again.
-4. Click **+** to invite a player or contact a group leader. Right-click a card for
-   **Send Message** and other actions.
+4. Hover over **+** to see whether it invites a player, suggests an invite to your
+   party leader, or contacts a group. Right-click a card for **Send Message** and
+   other actions.
 
 ## Features
 
 - **Players.** Browse by class and role. Players in or near the selected dungeon
-  appear first in each class column. Hover for the full name, location, activities,
-  and specialization when the game supplies it.
+  appear first in each class column. Click the nearby count to show just those
+  players. Hover for the full name, location, activities, and specialization when
+  the game supplies it.
 - **Groups.** See the playstyle, class colors, and open roles when available. In a
   standard dungeon lineup, slots appear in tank, healer, and damage order. Gray
   icons show open slots. **Fits me** starts enabled and shows groups with an opening
   for any selected role. Click it to see other groups that match your filters. The
-  setting is saved per character. Hover to see the roster and any listing comment.
+  setting is saved per character. The card shows the leader's zone and a flag for
+  listings that welcome new players. Hover to see the roster and listing comment.
+  The results status shows how long ago the last complete search finished.
 - **Listing.** Choose one or more roles and use **List Me** or **List Party**. The flag
   marks a listing as **New Player Friendly**. Listing options include playstyle and
   voice chat. To publish with a comment, type in the WoW field in Settings and use
   the listing button below it.
-- **Messages.** Customize invite and join whispers in Settings. With an empty
-  join-message template, the addon uses WoW's request-invite action.
+- **Messages.** Customize invite and join whispers in Settings. The group action
+  is **Send join message** when the template produces a message or **Request Invite**
+  when it is empty.
 - **Search languages.** All supported languages are enabled by default. The search
   uses the listings available in your WoW session.
 
