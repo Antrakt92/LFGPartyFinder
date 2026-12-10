@@ -345,6 +345,7 @@ local function ReconcileQuerySelection(refreshMetadata)
     local available, complete = addon.Activities()
     if not complete then
         MarkSelectionUncertain()
+        if not addon.status then addon.status = catalogLoadingStatus end
         changed()
         return false
     end
@@ -775,7 +776,7 @@ end
 local function ShowResults(request, players, groups, unavailable)
     StoreResults(players, groups, unavailable)
     searchReceivedAt = request.receivedAt
-    if not request.keepStatus then addon.status = nil end
+    if not request.keepStatus then addon.status = selectionUncertain and catalogLoadingStatus or nil end
     changed()
 end
 
@@ -801,6 +802,14 @@ local function PruneReportedResults(filtered)
     changed()
 end
 
+local function SameResultIDs(left, right)
+    if not left or not left.complete or not right.complete or #left.ids ~= #right.ids then return false end
+    for _, id in ipairs(left.ids) do
+        if not right.seen[id] then return false end
+    end
+    return true
+end
+
 local function FinishSearch(request, snapshot)
     local players, groups, unavailable, otherActivities = CollectResults(request.activities, snapshot)
     -- Received supplies no request ID. A response known to cover only other
@@ -821,12 +830,16 @@ local function FinishSearch(request, snapshot)
     changed()
     C_Timer.After(1, function()
         if openingRetry ~= request then return end
+        FlushSearchEvents()
+        if openingRetry ~= request then return end
         openingRetry = nil
         local updated = ResultSnapshot()
         local updatedPlayers, updatedGroups, unavailable, unrelatedActivities = CollectResults(request.activities, updated)
         if unrelatedActivities then
             updated = activeResults
             updatedPlayers, updatedGroups, unavailable = CollectResults(request.activities, updated)
+        elseif SameResultIDs(request.settledReply, updated) then
+            request.receivedAt = request.settledReply.receivedAt
         end
         if not unavailable and #updatedPlayers == 0 and #updatedGroups == 0 and not request.keepStatus and request.canRetry() then
             if InCombatLockdown() then
@@ -847,6 +860,10 @@ end
 
 ProcessSearchCompletion = function(received, request, snapshot, inline)
     if not inline and ConsumeUnownedSearchCompletion() then return end
+    if received and request and openingRetry == request then
+        request.settledReply = snapshot
+        return
+    end
     if not request or pending ~= request then return end
     if received and not request.discard then
         FinishSearch(request, snapshot)
@@ -880,7 +897,7 @@ local function ObserveSearchCompletion(received)
         if received then callingSearch.received = ResultSnapshot(GetTime()) else callingSearch.failed = true end
         return
     end
-    local request = pending
+    local request = pending or openingRetry
     -- Discarded requests never become current again. Only an owned, current response needs its IDs.
     local snapshot = received and request and not request.discard and ResultSnapshot(GetTime())
     DeferSearchEvent(function() ProcessSearchCompletion(received, request, snapshot) end)

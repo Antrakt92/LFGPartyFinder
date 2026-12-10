@@ -665,6 +665,8 @@ C_LFGList.GetActiveEntryInfo = function() return restrictedActivity end
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(addon.players[1].id == 4 and not addon.players[1].target,
     "an unreadable active listing cannot prove an off-level dungeon was deselected")
+assert(addon.status and addon.status:find("Dungeon information is loading", 1, true),
+    "temporarily disabled cards explain why their activities cannot be verified")
 addon.OpenWhisper(staleEntry)
 assert(not whispered, "an older actionable card stays blocked while its selection is unverified")
 C_LFGList.GetActiveEntryInfo = function() return { activityIDs = activeActivityIDs } end
@@ -676,7 +678,7 @@ assert(addon.players[1].id == 4 and not addon.players[1].target and #requests ==
     "partially readable active activity IDs preserve the query without reactivating targets")
 activeActivityIDs = { 20 }
 fire("LFG_LIST_AVAILABILITY_UPDATE")
-assert(addon.players[1].id == 4 and addon.players[1].target and #requests == before,
+assert(addon.players[1].id == 4 and addon.players[1].target and #requests == before and not addon.status,
     "a clean catalog restores owned targets without another search")
 local resultReads = 0
 C_LFGList.GetSearchResultInfo = function(id)
@@ -1213,5 +1215,59 @@ searchReceivedInline = false
 assert(addon.Search())
 searchFailed()
 assert(addon.SearchReceivedAt() == nil)
+
+selectDungeons(10)
+assert(addon.Search(function() return true end))
+receive()
+advance(0.75)
+receive(301)
+local settledAt = clock
+advance(0.25)
+assert(#addon.players == 1 and addon.players[1].id == 301 and addon.SearchReceivedAt() == settledAt,
+    "a matching result received during the opening settle keeps its own receipt time")
+
+assert(addon.Search(function() return true end))
+receive()
+clock = clock + 1
+visibleIDs = { 301 }
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+local deadlineReceipt = clock
+advance(0)
+assert(#addon.players == 1 and addon.SearchReceivedAt() == deadlineReceipt,
+    "an observed result at the settling deadline keeps its receipt time before rendering")
+
+assert(addon.Search(function() return true end))
+receive()
+local firstEmptyAt = clock
+advance(0.75)
+visibleIDs = { 301 }
+advance(0.25)
+assert(#addon.players == 1 and addon.players[1].id == 301 and addon.SearchReceivedAt() == firstEmptyAt,
+    "passive changes to the result cache do not become a fresh receipt")
+
+assert(addon.Search(function() return true end))
+receive()
+advance(0.75)
+visibleIDs = { 301 }
+searchReceivedInline = true
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+searchReceivedInline = false
+advance(1)
+assert(#addon.players == 0 and addon.SearchReceivedAt() == nil,
+    "a matching native completion during settlement cannot publish an addon timestamp")
+
+assert(addon.Search())
+C_LFGList.GetAvailableActivities = function() end
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(addon.status == "Searching…", "catalog uncertainty does not overwrite an in-flight status")
+receive(301)
+local uncertainReceipt = clock
+assert(#addon.players == 1 and not addon.players[1].target and addon.SearchReceivedAt() == nil
+    and addon.status and addon.status:find("Dungeon information is loading", 1, true),
+    "publishing during catalog uncertainty explains why the new cards cannot be used")
+C_LFGList.GetAvailableActivities = visibleActivities
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(addon.players[1].target and addon.SearchReceivedAt() == uncertainReceipt and not addon.status,
+    "recovering the catalog on owned results restores actions and the actual receipt time")
 
 print("Passed search ownership, late results, queued changes, refresh isolation, DB normalization and retry bounds")
