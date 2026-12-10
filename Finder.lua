@@ -717,10 +717,10 @@ local function CollectResults(query, snapshot)
     for _, id in ipairs(snapshot.ids) do
         local rawResult = C_LFGList.GetSearchResultInfo(id)
         local result = read(rawResult, "table")
-        local count = result and read(result.numMembers, "number")
-        if not canaccessvalue(rawResult) or (result and count == nil) then unavailable = true end
         local delisted = result and read(result.isDelisted, "boolean")
-        if count and count >= 1 and count % 1 == 0 and delisted ~= true then
+        local count = result and ReadPositiveInteger(result.numMembers)
+        if not canaccessvalue(rawResult) or (result and delisted ~= true and not count) then unavailable = true end
+        if count and delisted ~= true then
             local rawMember
             if count == 1 then
                 rawMember = C_LFGList.GetSearchResultPlayerInfo(id, 1)

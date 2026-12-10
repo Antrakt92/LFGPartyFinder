@@ -991,6 +991,21 @@ receive(204)
 assert(addon.searchResultState == "unavailable" and not addon.players[1].target,
     "an inaccessible activity list cannot lend a candidate an action target")
 
+for _, field in ipairs({ "activityIDs", "numMembers" }) do
+    result(205, "Late listing details", 10)
+    local original = results[205][field]
+    results[205][field] = field == "activityIDs" and {} or 0
+    assert(addon.Search())
+    receive(205)
+    assert(addon.searchResultState == "unavailable" and #addon.players == 0,
+        "impossible details from a still-listed row are partial: " .. field)
+    results[205][field] = original
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 205)
+    advance(0.2)
+    assert(addon.searchResultState == "complete" and #addon.players == 1 and addon.players[1].id == 205,
+        "the retained result ID becomes displayable once its details arrive")
+end
+
 assert(addon.Search())
 receive(999)
 assert(addon.searchResultState == "complete" and #addon.players == 0, "missing details for a removed ID are not restricted")
