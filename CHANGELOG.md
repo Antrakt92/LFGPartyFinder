@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.6.0 - 10-Dec-2026 — Localized interface and live font previews
+
+### New
+
+- The interface follows the game language by default. Choose a language in Settings and hover to preview it before saving. There are 11 locale choices, including both Chinese variants, Korean, and Russian. Search languages have a separate control.
+- Choose a font for the interface in Settings and preview it across the addon by hovering. Click to keep the preview or move away to restore the saved font.
+- Antrakt Fonts is a required CurseForge dependency for this release. The CurseForge app installs the Forever font pack with LFG Party Finder. The addon includes Antrakt UI Sans for multilingual text and keeps a usable font when the separate pack is unavailable.
+
+### Improved
+
+- Localize the default invite and ask-to-join messages, including defaults saved by older versions. Keep custom messages, intentionally empty templates, and saved comments.
+- Keep names, locations, and comments with mixed scripts readable when a decorative font is selected. Preserve the selected font for ordinary interface text and preview samples.
+- Give role labels and checkmarks room beside their icons. Widen the search language selector and keep the plus button, page arrows, and comment indicator readable when changing fonts.
+
+### Fixed
+
+- Restore fonts and language previews safely when leaving or closing their menus. Rapid hover changes no longer use the edit-box font operation that caused a client crash.
+- Update listing comment hints when previewing another language. Show a delayed listing refusal in the saved interface language.
+- Keep partial search rows when Blizzard has yet to supply dungeon IDs or a valid member count. Show the listing when its details arrive without another search.
+- Treat templates and comments made only of Unicode whitespace as blank. The join button uses the native invite request for a blank template, and meaningful text keeps its original Unicode spacing.
+- Check the bundled font's integrity before packaging.
+
 ## 1.5.0 - 10-Dec-2026 — Nearby filtering and clearer group actions
 
 ### New

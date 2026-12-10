@@ -96,9 +96,9 @@ client. The addon is standalone and is built for WoW Forever 1.60.1.
   names, player names, and other game data are displayed as supplied by WoW.
 - **Fonts.** Automatic uses Blizzard fonts and falls back to the included
   Antrakt UI Sans when the selected interface language needs a different script.
-  Install and enable
-  [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
-  to see compatible options. Hover over a font to preview it across the addon.
+  CurseForge installs [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
+  as a required dependency. For a manual installation, add it to see the full
+  set of compatible fonts. Hover over a font to preview it across the addon.
   Move away to restore your saved font, or click to keep the previewed font.
   The included font has its own [license notices](fonts/NOTICE.txt) and
   [upstream build and sources](https://github.com/Antrakt92/AntraktFonts/tree/3bcd777c20a2b0d01ec7631fb58a1cd578a73124/baseline).
