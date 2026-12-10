@@ -765,7 +765,7 @@ local function CollectResults(query, snapshot)
                     target = target, partyGUID = read(result.partyGUID, "string"), count = count, own = own,
                     class = class, specName = ListingSpecialization(member, class),
                     area = area, activity = listedDungeons[1], listedDungeons = listedDungeons,
-                    comment = comment and comment:find("%S") and comment or nil }
+                    comment = addon.HasVisibleText(comment) and comment or nil }
                 if count == 1 then
                     entry.level = member and read(member.level, "number")
                     entry.roles = rolesFrom(member)
@@ -1050,7 +1050,7 @@ function addon.NativeListingComment()
 end
 
 function addon.SaveListingComment(value)
-    addon.db.listingComment = value and value:find("%S") and value or nil
+    addon.db.listingComment = addon.HasVisibleText(value) and value or nil
     changed()
 end
 
@@ -1329,7 +1329,8 @@ function addon.RenderTemplate(template, tokens)
         if following < 128 or following >= 192 then break end
         length = length - 1
     end
-    return message:sub(1, length)
+    message = message:sub(1, length)
+    return addon.HasVisibleText(message) and message or ""
 end
 
 local function whisper(target, text)

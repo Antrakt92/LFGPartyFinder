@@ -46,6 +46,22 @@ end
 
 local read = addon.Read
 
+local unicodeSpaces = {
+    ["\194\133"] = true, ["\194\160"] = true, ["\225\154\128"] = true,
+    ["\226\128\168"] = true, ["\226\128\169"] = true, ["\226\128\175"] = true,
+    ["\226\129\159"] = true, ["\227\128\128"] = true,
+}
+for byte = 128, 138 do unicodeSpaces[string.char(226, 128, byte)] = true end
+
+function addon.HasVisibleText(value)
+    local text = read(value, "string")
+    if not text then return false end
+    local withoutUnicodeSpaces = text:gsub("[\194-\244][\128-\191]+", function(char)
+        if unicodeSpaces[char] then return "" end
+    end)
+    return withoutUnicodeSpaces:find("%S") ~= nil
+end
+
 function addon.ActivityZones(activity, faction)
     local zones = {}
     local function add(value, rank)

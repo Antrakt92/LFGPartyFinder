@@ -104,6 +104,14 @@ assertAction("send", "Group leader", "level 32 Mage")
 addon.OpenWhisper(group)
 assertAction("open", "Group leader")
 now = 11
+for _, blank in ipairs({ " ", "\194\160", "\227\128\128", "\226\128\137 \227\128\128" }) do
+    addon.db.askText = blank
+    assert(addon.ResolveCardAction(group) == "request", "visually blank templates must request entry")
+end
+assert(addon.RenderTemplate("Mage\227\128\128你好", {}) == "Mage\227\128\128你好",
+    "nonblank templates keep their Unicode spacing")
+addon.SaveListingComment("\227\128\128")
+assert(addon.db.listingComment == nil, "visual-blank comments do not persist")
 addon.db.askText = " "
 addon.db.listingRoles = { tank = false, healer = true, dps = true }
 addon.Act(group)
