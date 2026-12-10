@@ -1302,7 +1302,9 @@ addon.staleListingMessage = "This listing changed. Search again to refresh it."
 function addon.OpenWhisper(entry)
     local target = ActionTarget(entry)
     if not target then return false, addon.staleListingMessage end
-    ChatFrameUtil.SendTell(target)
+    if not pcall(ChatFrameUtil.SendTell, target) then
+        return false, "WoW could not open the whisper field."
+    end
 end
 
 local function ShouldSuggestInvite()

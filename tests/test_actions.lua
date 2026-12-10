@@ -227,6 +227,18 @@ assert(coolingDown == false and cooldownError == addon.staleListingMessage and #
 results[2].isDelisted = false
 assert(addon.Act(group, "joinMessage") == nil and #calls == 0, "a current action still observes the cooldown")
 
+local nativeSendTell = ChatFrameUtil.SendTell
+ChatFrameUtil.SendTell = function(target)
+    assert(target == "Group leader")
+    error("native chat field is unavailable")
+end
+local opened, whisperError = addon.OpenWhisper(group)
+assert(opened == false and whisperError and whisperError:find("open", 1, true) and #calls == 0,
+    "a refused manual whisper is reported without escaping the card callback or sending a message")
+ChatFrameUtil.SendTell = nativeSendTell
+addon.OpenWhisper(group)
+assertAction("open", "Group leader")
+
 local prefix = string.rep("a", 254)
 assert(addon.RenderTemplate(prefix .. "€", {}) == prefix, "cuts at the 255-byte limit without breaking UTF-8")
 assert(addon.RenderTemplate("x %unknown%  %class%", { class = "Mage" }) == "x %unknown% Mage")
