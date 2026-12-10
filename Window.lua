@@ -2147,7 +2147,8 @@ local function BuildContents()
     parts.activity = activity
     local search = button(toolbar, "Search", toolbarButtonWidth, function()
         ResetResultsPosition()
-        if addon.SearchFromClick() then addon.openedBefore = true end
+        local accepted, requiresAnotherClick = addon.SearchFromClick()
+        if accepted or requiresAnotherClick then addon.openedBefore = true end
     end, toolbarButtonHeight)
     paintButton(search, true)
 

@@ -107,4 +107,9 @@ assert(searchAttempts == 3 and addon.openedBefore)
 addon.openedBefore = nil
 visibleButton("Search").scripts.OnClick()
 assert(searchAttempts == 4 and addon.openedBefore, "a manual search also satisfies first-open search")
+addon.openedBefore = nil
+addon.SearchFromClick = function() return false, true end
+visibleButton("Search").scripts.OnClick()
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(searchAttempts == 4 and addon.openedBefore, "availability cannot turn a required second click into an automatic search")
 print("Passed default Group Finder tab, native close, explicit native tabs, and direct Settings opening")

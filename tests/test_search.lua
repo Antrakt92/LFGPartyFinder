@@ -1350,7 +1350,8 @@ end
 
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 before = #requests
-assert(not addon.SearchFromClick(), "an overlapping native search requires another click when it finishes")
+local acceptedClick, requiresAnotherClick = addon.SearchFromClick()
+assert(not acceptedClick and requiresAnotherClick, "an overlapping native search requires another click when it finishes")
 receive(301)
 advance(1)
 assert(#requests == before, "a click during a native search never dispatches from a timer")

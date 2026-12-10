@@ -455,7 +455,7 @@ function addon.SearchFromClick()
         queuedSearch = nil
         addon.status = "Click Search to refresh."
         changed()
-        return false
+        return false, true
     end
     return addon.Search()
 end
