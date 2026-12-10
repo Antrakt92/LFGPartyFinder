@@ -1691,11 +1691,19 @@ local function BuildSettings(parent)
     sample:SetPoint("RIGHT", font, "LEFT", -8, 0)
     sample:SetWordWrap(false)
 
-    local function preview(choice)
+    local hoveredOption
+    local function paintSample()
         sample:SetText(L("Font preview") .. " · 123")
-        addon.PaintFont(sample, choice or addon.DefaultFont())
+        addon.PaintFont(sample, addon.EffectiveFont())
+    end
+    local function clearPreview()
+        if not hoveredOption then return end
+        hoveredOption = nil
+        addon.SetFontPreview(nil)
+        paintSample()
     end
     local function refreshAppearance()
+        hoveredOption = nil
         addon.RefreshAppearance()
         for control, key in pairs(labels) do control:SetText(L(key)) end
         for key, edit in pairs(templates) do
@@ -1709,7 +1717,7 @@ local function BuildSettings(parent)
         language:OverrideText(selectedLanguage or L("Game language"))
         local selectedFont = addon.SelectedFont()
         font:OverrideText(selectedFont and selectedFont.name or L("Automatic"))
-        preview(selectedFont)
+        paintSample()
         addon.Refresh()
     end
     parts.refreshAppearance = refreshAppearance
@@ -1739,8 +1747,15 @@ local function BuildSettings(parent)
         local function addOption(label, choice)
             local option = menu:CreateRadio(label, selected, selectFont, choice)
             StyleSearchOption(option, selected)
-            option:SetOnEnter(function() preview(choice) end)
-            option:SetOnLeave(function() preview(addon.SelectedFont()) end)
+            option:SetOnEnter(function()
+                if not font:IsMenuOpen() then return end
+                hoveredOption = option
+                addon.SetFontPreview(choice or false)
+                paintSample()
+            end)
+            option:SetOnLeave(function()
+                if hoveredOption == option then clearPreview() end
+            end)
         end
         addOption(L("Automatic"))
         addOption(addon.BaselineFont().name, addon.BaselineFont())
@@ -1751,14 +1766,15 @@ local function BuildSettings(parent)
             for _, choice in ipairs(choices) do addOption(choice.name, choice) end
         end
     end)
-    font:RegisterCallback("OnMenuClose", function() preview(addon.SelectedFont()) end)
+    font:RegisterCallback("OnMenuClose", clearPreview)
+    pane:HookScript("OnHide", clearPreview)
     local chosen = addon.db.interfaceLanguage
     for _, locale in ipairs(addon.searchLocales) do
         if locale[1] == chosen then language:OverrideText(locale[2]); break end
     end
     local selectedFont = addon.SelectedFont()
     if selectedFont then font:OverrideText(selectedFont.name) end
-    preview(selectedFont)
+    paintSample()
 
     local function checkbox(y, label, detail, click)
         local check = CreateFrame("CheckButton", nil, pane, "UICheckButtonTemplate")

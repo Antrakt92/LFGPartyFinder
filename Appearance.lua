@@ -7,7 +7,7 @@ local regional = { ruRU = "cyrillic", zhCN = "hans", zhTW = "hant", koKR = "hang
 local localeAliases = { enGB = "enUS" }
 local translations = addon.translations
 local fonts = setmetatable({}, { __mode = "k" })
-local catalog
+local catalog, previewFont
 
 local function clientLanguage()
     local code = GetLocale and GetLocale() or "enUS"
@@ -88,6 +88,11 @@ function addon.BaselineFont()
     return baseline
 end
 
+function addon.EffectiveFont()
+    if previewFont == false then return addon.DefaultFont() end
+    return previewFont or addon.SelectedFont() or addon.DefaultFont()
+end
+
 local function fontForText(value, font)
     if not value or font == baseline then return font end
     -- The contents of a Blizzard K-string are only available to the renderer.
@@ -133,7 +138,7 @@ function addon.PaintContentFont(control, value)
     local original = fonts[control]
     if not original then return end
     original.content = read(value, "string")
-    local font = fontForText(original.content, addon.SelectedFont() or addon.DefaultFont())
+    local font = fontForText(original.content, addon.EffectiveFont())
     if original.contentFont ~= font then
         original.contentFont = font
         addon.PaintFont(control, font)
@@ -146,14 +151,13 @@ function addon.TrackFont(control, object, previewOnly)
     if not read(path, "string") or not read(size, "number") then return end
     fonts[control] = { path = path, size = size, flags = flags or "", object = object, previewOnly = previewOnly }
     if not previewOnly then
-        local font = addon.SelectedFont() or addon.DefaultFont()
+        local font = addon.EffectiveFont()
         if font then addon.PaintFont(control, font) end
     end
 end
 
-function addon.RefreshAppearance()
-    catalog = nil
-    local font = addon.SelectedFont() or addon.DefaultFont()
+local function ApplyFonts()
+    local font = addon.EffectiveFont()
     for control, original in pairs(fonts) do
         if not original.previewOnly then
             local effective = fontForText(original.content, font)
@@ -161,4 +165,15 @@ function addon.RefreshAppearance()
             addon.PaintFont(control, effective)
         end
     end
+end
+
+function addon.SetFontPreview(font)
+    if font == previewFont then return end
+    previewFont = font
+    ApplyFonts()
+end
+
+function addon.RefreshAppearance()
+    catalog, previewFont = nil, nil
+    ApplyFonts()
 end

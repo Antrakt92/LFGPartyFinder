@@ -97,7 +97,8 @@ client. The addon is standalone and is built for WoW Forever 1.60.1.
   Antrakt UI Sans when the selected interface language needs a different script.
   Install and enable
   [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
-  to see compatible options. Hover over a font to preview it, then click to keep it.
+  to see compatible options. Hover over a font to preview it across the addon.
+  Move away to restore your saved font, or click to keep the previewed font.
   The included font has its own [license notices](fonts/NOTICE.txt) and
   [upstream build and sources](https://github.com/Antrakt92/AntraktFonts/tree/3bcd777c20a2b0d01ec7631fb58a1cd578a73124/baseline).
 
