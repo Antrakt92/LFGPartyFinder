@@ -5,7 +5,8 @@ local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
 local backgroundSearchBlocked
 local ProcessSearchCompletion, searchEvents, searchReceivedAt, deferredOwnedCompletions
-local searchTimeout, searchDrainGrace = 6, 1
+-- The live service can return successful dungeon searches well after six seconds.
+local searchTimeout, searchDrainGrace = 30, 1
 local listingPending, uncertainCreate, deferredQuickRoleRestore
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
 local listingRoleRevision, listingFailureRevision = 0, 0
@@ -91,16 +92,13 @@ end
 
 local function SearchLanguageFilter()
     local selected = addon.db.searchLanguages
-    -- Blizzard's browse panel passes nil for an unrestricted language search.
-    if not next(selected) then return nil end
-    local all = true
+    local all = not next(selected)
     local filter = {}
     for _, locale in ipairs(addon.searchLocales) do
         local code = locale[1]
-        filter[code] = selected[code] == true
-        all = all and filter[code]
+        filter[code] = all or selected[code] == true
     end
-    if not all then return filter end
+    return filter
 end
 
 local function ReadPositiveInteger(value)
@@ -449,6 +447,17 @@ local function ConsumeUnownedSearchCompletion()
     end
     DispatchQueuedSearch()
     return true
+end
+
+function addon.SearchFromClick()
+    if not InCombatLockdown() and (foreignSearch or drainingSearch or (pending and pending.discard)) then
+        -- A click cannot authorize a protected call later from a timer.
+        queuedSearch = nil
+        addon.status = "Click Search to refresh."
+        changed()
+        return false
+    end
+    return addon.Search()
 end
 
 function addon.Search(canRetry, onInterrupted, deferred)

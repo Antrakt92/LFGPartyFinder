@@ -3,6 +3,7 @@ local root = arg[1] or "."
 local addon = {}
 local requests, timers, visibleIDs, results = {}, {}, {}, {}
 local level, combat, clock = 32, false, 0
+local searchDeadline = 30
 local searchRejected, searchFailedInline, searchReceivedInline = false, false, false
 local blockedSearchEvent, blockedAddon
 local activities = {
@@ -123,7 +124,9 @@ result(7, "Unknown listing state", 10)
 results[7].isDelisted = nil
 assert(addon.Search() and requests[#requests].ids[1] == 10 and #requests[#requests].ids == 1)
 local languages = requests[#requests].languages
-assert(languages == nil, "unfiltered search uses Blizzard's native argument")
+local count = 0
+for _, enabled in pairs(languages) do assert(enabled == true); count = count + 1 end
+assert(count == 11, "search explicitly requests every available language by default")
 receive(1)
 assert(#addon.players == 1 and addon.players[1].name == "Original")
 addon.db.searchLanguages = { deDE = true, ruRU = true, fake = true }
@@ -131,9 +134,6 @@ addon.InitializeSettings()
 assert(addon.Search())
 languages = requests[#requests].languages
 assert(languages.deDE and languages.ruRU and languages.enUS == false and languages.fake == nil)
-receive(1)
-for _, locale in ipairs(addon.searchLocales) do addon.db.searchLanguages[locale[1]] = true end
-assert(addon.Search() and requests[#requests].languages == nil, "selecting every language uses the unfiltered query")
 receive(1)
 addon.db.searchLanguages = {}
 assert(addon.Search())
@@ -205,7 +205,7 @@ advance(0)
 assert(#requests == before)
 advance(1)
 assert(#requests == before, "one ambiguous completion retains the original native deadline")
-advance(5)
+advance(searchDeadline - 1)
 assert(#requests == before, "the native search deadline leaves one final grace interval")
 advance(1)
 assert(#requests == before + 1, "a missing second completion cannot block beyond the native deadline and grace")
@@ -238,7 +238,7 @@ assert(addon.players[1].name == "Updated again", "a repaint for an old search do
 local function assertTimedOutSearchDrains(finishOldSearch)
     addon.db.searchLanguages = { enUS = true }
     assert(addon.Search() and requests[#requests].languages.enUS)
-    advance(6)
+    advance(searchDeadline)
     assert(addon.status:find("No response", 1, true))
     local sent = #requests
     addon.db.searchLanguages = { ruRU = true }
@@ -259,7 +259,7 @@ assertTimedOutSearchDrains(function() receive() end)
 assertTimedOutSearchDrains(searchFailed)
 
 assert(addon.Search())
-advance(6)
+advance(searchDeadline)
 before = #requests
 assert(addon.Search() and #requests == before)
 advance(1)
@@ -267,7 +267,7 @@ assert(#requests == before + 1, "missing completions delay a queued search only 
 receive(1)
 
 assert(addon.Search())
-advance(6)
+advance(searchDeadline)
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 before = #requests
 assert(addon.Search())
@@ -283,7 +283,7 @@ assert(addon.players[1].id == 1)
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 before = #requests
 assert(addon.Search())
-advance(6)
+advance(searchDeadline)
 assert(#requests == before, "a native timeout starts a drain before the queued search")
 searchFailed()
 advance(0)
@@ -295,7 +295,7 @@ assert(addon.Search())
 C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
 before = #requests
 assert(addon.Search())
-advance(6)
+advance(searchDeadline)
 searchFailed()
 advance(0)
 assert(#requests == before, "an overlapped native timeout can drain two unowned completions in one grace interval")
@@ -325,7 +325,7 @@ assert(addon.players[1].id == 1)
 for _ = 1, 4 do C_LFGList.Search(2, 0, 0, nil, false, nil, {10}) end
 before = #requests
 assert(addon.Search())
-advance(6)
+advance(searchDeadline)
 searchFailed()
 receive(3)
 receive(3)
@@ -428,7 +428,7 @@ assert(addon.Search(function() return true end, function() interruptions = inter
 searchFailed()
 assert(interruptions == 1, "an asynchronous failure makes the first search eligible on reopen")
 assert(addon.Search(function() return true end, function() interruptions = interruptions + 1 end))
-advance(6)
+advance(searchDeadline)
 assert(interruptions == 2, "a timed-out first search is eligible on reopen")
 advance(1)
 before = #requests
@@ -827,7 +827,7 @@ receive(1, 4)
 assert(not addon.status and #addon.players == 2, "a newly completed search clears the blocked status")
 
 for index, settle in ipairs({ function() receive(1) end, searchFailed,
-    function() advance(6) end }) do
+    function() advance(searchDeadline) end }) do
     assert(addon.Search())
     combat = true
     assert(not addon.Search() and addon.status == combatBlockedStatus)
@@ -1043,7 +1043,7 @@ assert(#requests == before + 1 and #addon.players == 0 and addon.status == "Sear
     "a failed direct call neither displays its inline rows nor retries")
 
 assert(addon.Search())
-advance(6)
+advance(searchDeadline)
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 before = #requests
 assert(addon.Search())
@@ -1085,7 +1085,7 @@ assert(addon.Search() and #requests == before)
 advance(0)
 assert(#requests == before and #addon.players == 0,
     "queued completions observed before the native post-hook do not prove that the native search finished")
-advance(6)
+advance(searchDeadline)
 assert(#requests == before, "the ambiguous reply still allows the final native timeout grace")
 advance(1)
 assert(#requests == before + 1, "an ambiguous inline refusal can defer dispatch only through the bounded timeout")
@@ -1101,7 +1101,7 @@ assert(#addon.players == 1 and addon.players[1].id == 201,
     "the first delivered reply keeps its captured result IDs when the global list changes before replay")
 
 assert(addon.Search())
-clock = clock + 6
+clock = clock + searchDeadline
 visibleIDs = { 201 }
 fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 advance(0)
@@ -1313,7 +1313,7 @@ C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 searchReceivedInline = false
 before = #requests
 assert(addon.Search() and #requests == before)
-advance(6)
+advance(searchDeadline)
 assert(#addon.players == 0 and addon.SearchReceivedAt() == nil,
     "a matching native completion during settlement cannot publish an addon timestamp")
 assert(#requests == before, "an ambiguous inline completion keeps the one-second timeout grace")
@@ -1336,6 +1336,27 @@ fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(addon.players[1].target and addon.SearchReceivedAt() == uncertainReceipt and not addon.status,
     "recovering the catalog on owned results restores actions and the actual receipt time")
 
+for _, responseDelay in ipairs({ 9.7, 11.1 }) do
+    assert(addon.SearchFromClick())
+    local sent = #requests
+    advance(6)
+    assert(addon.status == "Searching…", "a real search can still be in flight after six seconds")
+    assert(addon.SearchFromClick() and #requests == sent, "another click does not replace a slow search")
+    advance(responseDelay - 6)
+    receive(301)
+    assert(#addon.players == 1 and addon.players[1].id == 301 and addon.SearchReceivedAt() == clock,
+        "accept a successful reply at the observed client latency")
+end
+
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+before = #requests
+assert(not addon.SearchFromClick(), "an overlapping native search requires another click when it finishes")
+receive(301)
+advance(1)
+assert(#requests == before, "a click during a native search never dispatches from a timer")
+assert(addon.SearchFromClick() and #requests == before + 1, "a fresh click sends the search on its own stack")
+receive(301)
+
 -- Blizzard can block a queued call and return nil without emitting a search result.
 blockedSearchEvent, blockedAddon = "ADDON_ACTION_BLOCKED", "AnotherAddon"
 assert(addon.Search() and addon.status == "Searching…", "a refusal attributed to another addon does not cancel our search")
@@ -1353,7 +1374,7 @@ assert(not addon.Search(function() return true end) and #requests == before, "an
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 assert(addon.Search())
 receive(301)
-advance(7)
+advance(searchDeadline + 1)
 assert(#requests == before + 1, "queued clicks stop auto-dispatching after a protected refusal")
 assert(addon.Search() and #requests == before + 2, "an explicit click can still search")
 assert(not addon.Search(function() return true end) and addon.status == "Searching…",

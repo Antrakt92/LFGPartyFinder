@@ -206,7 +206,7 @@ local menuManager = { GetOpenMenu = function() return openMenu end }
 Menu = { GetManager = function() return menuManager end }
 MenuResponse = { Close = "close" }
 C_Timer = { After = function(delay, callback)
-    assert(delay == 0 or delay == 5 or delay == 6)
+    assert(delay == 0 or delay == 5 or delay == 30)
     deferred[#deferred + 1] = callback
 end }
 local activities = {
