@@ -30,12 +30,14 @@ RAID_CLASS_COLORS = {
 function UnitFactionGroup() return "Horde" end
 C_LFGList.Search = function() end
 C_LFGList.GetFilteredSearchResults = function() return 2, { 1, 2 } end
+local restrictedFlag = {}
+function canaccessvalue(value) return value ~= restrictedFlag end
 C_LFGList.GetSearchResultInfo = function(id)
     return { leaderName = id == 1 and "Leader" or "Other group", numMembers = 4, activityIDs = { 1 },
-        hasSelf = false, isDelisted = false }
+        hasSelf = false, isDelisted = false, newPlayerFriendly = id == 1 or restrictedFlag }
 end
 C_LFGList.GetSearchResultLeaderInfo = function()
-    return { classFilename = "MAGE", lfgRoles = { dps = true } }
+    return { classFilename = "MAGE", lfgRoles = { dps = true }, areaName = "Hillsbrad Foothills" }
 end
 local roster = {
     { name = "Leader", classFilename = "MAGE", className = "Mage", assignedRole = "DAMAGER", isLeader = true },
@@ -96,6 +98,8 @@ assert(first.width == 219 and second.TOPLEFT[1] + second.width == 442)
 
 local detailed = find("FontString", "Leader").parent
 local anonymous = find("FontString", "Other group").parent
+assert(detailed.zone:GetText() == "Leader zone: Hillsbrad Foothills")
+assert(detailed.friendlyFlag:IsVisible() and not anonymous.friendlyFlag:IsVisible(), "only readable enabled flags are displayed")
 assert(detailed.action:IsVisible() and detailed.action:GetText() == "+", "groups use the same plus action as player cards")
 local actedOn
 addon.Act = function(entry) actedOn = entry end
@@ -138,6 +142,10 @@ assert(detailed.memberOverflow:GetText() == "+1", "overflow leaves a compact cou
 assert(detailed.playstyle:GetText() == "Learning" and detailed.playstyle:IsVisible() and not anonymous.playstyle:IsVisible())
 assert(detailed.name.TOPLEFT[1] + detailed.name.width < detailed.width + detailed.playstyle.TOPRIGHT[1] - detailed.playstyle.width
     and detailed.playstyle.TOPRIGHT[1] < detailed.commentMark.TOPRIGHT[1], "title, playstyle, and comment each have their own space")
+local flagRight = detailed.width + detailed.friendlyFlag.TOPRIGHT[1]
+assert(detailed.name.TOPLEFT[1] + detailed.name.width < flagRight - detailed.friendlyFlag.width
+    and flagRight < detailed.width + detailed.playstyle.TOPRIGHT[1] - detailed.playstyle.width,
+    "friendly flag fits between the title and playstyle")
 local measureComment, measureExtra = detailed.commentMark.GetUnboundedStringWidth, detailed.extraDungeons.GetUnboundedStringWidth
 function detailed.commentMark:GetUnboundedStringWidth() return 14 end
 function detailed.extraDungeons:GetUnboundedStringWidth() return 28 end
@@ -153,9 +161,10 @@ assert(detailed.extraDungeons:GetText() == "+10" and detailed.dungeon.TOPLEFT[1]
 detailed.commentMark.GetUnboundedStringWidth, detailed.extraDungeons.GetUnboundedStringWidth = measureComment, measureExtra
 GameFontHighlightSmall = nativeFont
 entry.count, entry.members, entry.listedDungeons, entry.rosterSlots = count, members, dungeons, rosterSlots
-entry.playstyle, entry.comment = nil, nil
+entry.playstyle, entry.comment, entry.newPlayerFriendly = nil, nil, false
 addon.Refresh()
 assert(slots[5].roleIcon.desaturated and not detailed.playstyle:IsVisible() and detailed.memberOverflow:GetText() == "")
+assert(not detailed.friendlyFlag:IsVisible(), "reused cards clear the previous listing's flag")
 assert(anonymous.members[1].roleIcon.atlas == addon.roles[1].icon and not anonymous.members[1].classBar:IsVisible())
 assert(anonymous.members[4].unknownRole:IsVisible() and not anonymous.members[4].roleIcon:IsVisible()
     and not anonymous.members[5]:IsVisible(), "an incomplete roster does not claim a vacancy")
@@ -168,8 +177,11 @@ addon.Refresh()
 local tooltip = {}
 GameTooltip = { GetOwner = function() end, SetOwner = function() end, SetText = function() end, Show = function() end,
     AddLine = function(_, line) tooltip[#tooltip + 1] = line end }
+entry.newPlayerFriendly = true
 detailed.scripts.OnEnter(detailed)
 local lines = table.concat(tooltip, "\n")
+assert(lines:find("Leader zone: Hillsbrad Foothills", 1, true))
+assert(lines:find("New Player Friendly", 1, true))
 assert(lines:find("Tank · Tank friend · Warrior", 1, true))
 assert(lines:find("Healer · Healer friend · Druid · Restoration", 1, true))
 assert(lines:find("Damage · Leader · Mage (leader)", 1, true))

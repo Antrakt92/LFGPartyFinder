@@ -741,6 +741,7 @@ local function CollectResults(query, snapshot)
                     entry.rank = rank
                 else
                     local counts = C_LFGList.GetSearchResultMemberCounts and read(C_LFGList.GetSearchResultMemberCounts(id), "table")
+                    entry.newPlayerFriendly = read(result.newPlayerFriendly, "boolean")
                     entry.members, entry.filledRoles, entry.openRoles = GroupRoster(id, count, counts)
                     entry.memberClasses, entry.hasCompleteClasses = GroupClassSummary(entry.members, counts, count)
                     entry.rosterSlots = StandardRoster(entry.members, count, entry.activity, counts)

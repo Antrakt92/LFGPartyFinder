@@ -27,6 +27,9 @@ local detailColor = { 0.68, 0.76, 0.79 }
 local dungeonColor = { 0.90, 0.79, 0.52 }
 local playstyleColor = { 0.66, 0.79, 0.62 }
 local commentColor = { 0.36, 0.96, 0.84 }
+local leaderZoneLabel = "Leader zone: "
+local friendlyFlagAtlas = "UI-LFG-RoleIcon-Leader"
+local friendlyFlagSize = 14
 
 local function surface(frame, r, g, b)
     frame:SetBackdrop({ bgFile = white, edgeFile = white, edgeSize = 1 })
@@ -323,8 +326,11 @@ local function SetCardTooltip(control, card, action)
 
         local zone = entry.area or "Unknown"
         if entry.rank then zone = zone .. " (nearby)" end
-        AddTooltipLine("Zone: " .. zone, detailColor)
+        AddTooltipLine((entry.count > 1 and leaderZoneLabel or "Zone: ") .. zone, detailColor)
         if entry.playstyle then AddTooltipLine(entry.playstyle, playstyleColor) end
+        if entry.newPlayerFriendly then
+            AddTooltipLine(LFG_LIST_NEW_PLAYER_FRIENDLY_HEADER or "New Player Friendly", playstyleColor)
+        end
         for _, member in ipairs(entry.members or {}) do
             local role = addon.roles[member.role]
             local class = member.className or (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[member.class])
@@ -398,6 +404,9 @@ local function BuildCard(parent, width, group)
         card.playstyle:SetJustifyH("RIGHT")
         card.playstyle:SetWordWrap(false)
         card.playstyle:SetTextColor(unpack(playstyleColor))
+        card.friendlyFlag = card:CreateTexture(nil, "ARTWORK")
+        card.friendlyFlag:SetSize(friendlyFlagSize, friendlyFlagSize)
+        card.friendlyFlag:SetAtlas(friendlyFlagAtlas, false)
         card.members = {}
         for index = 1, visibleMemberSlots do
             local slot = CreateFrame("Frame", nil, card)
@@ -463,7 +472,8 @@ local function PaintCard(card, entry, index, fontPadding)
     card.extraDungeons:SetText(extra > 0 and ("+" .. extra) or "")
     local badgeSpace = extra > 0 and (MeasuredTextWidth(card.extraDungeons, 16) + 4) or 0
     card.dungeon:SetWidth(math.max(1, textWidth - badgeSpace))
-    card.zone:SetText(entry.area or "Unknown zone")
+    local zone = entry.area or (card.members and "Unknown" or "Unknown zone")
+    card.zone:SetText(card.members and leaderZoneLabel .. zone or zone)
     card.zone:SetWidth(textWidth)
     local tint = index % 2 == 0 and 0.012 or 0
     card:SetBackdropColor(0.101 + tint, 0.090 + tint, 0.074 + tint, 1)
@@ -476,6 +486,7 @@ local function PaintCard(card, entry, index, fontPadding)
     local titleRight = actionWidth + 4 + commentSpace
     local nameWidth = width - titleRight - nameLeft
     if card.playstyle then
+        local styleSpace = 0
         card.playstyle:SetText(entry.playstyle or "")
         card.playstyle:SetShown(entry.playstyle ~= nil)
         if entry.playstyle then
@@ -483,7 +494,13 @@ local function PaintCard(card, entry, index, fontPadding)
             local styleWidth = math.min(MeasuredTextWidth(card.playstyle, 64), widthLimit)
             card.playstyle:SetWidth(styleWidth)
             card.playstyle:SetPoint("TOPRIGHT", -titleRight, -7)
-            nameWidth = nameWidth - styleWidth - 6
+            styleSpace = styleWidth + 6
+            nameWidth = nameWidth - styleSpace
+        end
+        card.friendlyFlag:SetShown(entry.newPlayerFriendly == true)
+        if entry.newPlayerFriendly then
+            card.friendlyFlag:SetPoint("TOPRIGHT", -titleRight - styleSpace, -6)
+            nameWidth = nameWidth - friendlyFlagSize - 4
         end
     end
     card.name:SetWidth(math.max(1, nameWidth))
@@ -1726,7 +1743,7 @@ local function BuildListingControls(parent)
 
     local myRoles = CreateFrame("Frame", nil, parent)
     myRoles:SetSize(135, 27)
-    local friendly = iconCheck(controls, { icon = "UI-LFG-RoleIcon-Leader" }, "New Player Friendly", function(self)
+    local friendly = iconCheck(controls, { icon = friendlyFlagAtlas }, LFG_LIST_NEW_PLAYER_FRIENDLY_HEADER or "New Player Friendly", function(self)
         addon.db.listingNewPlayerFriendly = self:GetChecked() == true
     end, LFG_LIST_NEW_PLAYER_FRIENDLY_TOOLTIP or "Welcome players who are new to the dungeon.")
     friendly:SetPoint("TOPRIGHT", -12, -77)
