@@ -44,6 +44,13 @@ class PackageTests(unittest.TestCase):
     def test_rejects_unpackaged_toc_entry(self):
         self.assert_rejects_toc("\nExtra.xml\n", "TOC file inventory")
 
+    def test_rejects_damaged_baseline_font(self):
+        def damage_font(source):
+            font = source / "fonts/AntraktUISans.ttf"
+            font.write_bytes(font.read_bytes()[:64])
+
+        self.assert_rejects_package(damage_font, "Antrakt UI Sans checksum")
+
     def test_rejects_conflicting_toc_metadata(self):
         for extra in ("## Version: invalid", "## Version: 9.9.9", "## Interface: 99999"):
             with self.subTest(extra=extra):
