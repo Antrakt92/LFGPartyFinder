@@ -35,7 +35,9 @@ local friendlyFlagSize = 14
 local function PaintCommentHint()
     local hint = parts.commentHint
     if not hint then return end
-    hint:SetText(hint.detail and L(hint.key, hint.detail) or L(hint.key) or "")
+    local value = hint.detail and L(hint.key, hint.detail) or L(hint.key) or ""
+    addon.PaintContentFont(hint, hint.detail)
+    hint:SetText(value)
 end
 
 local function SetCommentHint(key, detail)
@@ -221,7 +223,7 @@ local function StyleMenuFont(option, useBaseline)
 end
 
 local function StyleSearchOption(option, selected, name, range, useBaseline)
-    StyleMenuFont(option, useBaseline or addon.DefaultFont())
+    StyleMenuFont(option, useBaseline or addon.DefaultFont() or addon.NeedsContentFont(name))
     option:AddInitializer(function(frame, description)
         local font = frame.fontString
         if selected(description:GetData()) then
@@ -263,8 +265,8 @@ local function SearchLanguageLabel(selected)
     return L("%d selected", #codes)
 end
 
-local function LocalMenuText(option)
-    if option then StyleMenuFont(option, addon.DefaultFont()) end
+local function LocalMenuText(option, content)
+    if option then StyleMenuFont(option, addon.DefaultFont() or addon.NeedsContentFont(content)) end
     return option
 end
 
@@ -309,7 +311,7 @@ local function OpenCardMenu(card, entry)
     HideTooltip()
     local action = addon.ResolveCardAction(entry)
     MenuUtil.CreateContextMenu(card, function(_, menu)
-        LocalMenuText(menu:CreateTitle(entry.name))
+        LocalMenuText(menu:CreateTitle(entry.name), entry.name)
         LocalMenuText(menu:CreateButton(L("Send Message"), function()
             local current = currentEntry()
             if current then ReportActionFailure(addon.OpenWhisper(current)) end

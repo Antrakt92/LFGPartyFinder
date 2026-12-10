@@ -360,4 +360,17 @@ search()
 combat = false
 assert(find("FontString", "Finish combat before searching.") and find("Button", "Groups (1)"),
     "a current search warning takes priority over the partial-result note")
+local group = addon.groups[1]
+local originalName = group.name
+local decorative = { path = "Decorative.ttf" }
+addon.SetAppearancePreview(nil, decorative)
+group.name = "Ёжик-Лес"
+addon.Refresh()
+local mixedName = find("FontString", group.name)
+assert(mixedName:GetFont() == addon.BaselineFont().path, "group card Cyrillic ignores the decorative preview")
+group.name = originalName
+addon.Refresh()
+assert(find("FontString", originalName) == mixedName and mixedName:GetFont() == decorative.path,
+    "reusing the card with a plain Latin name restores the preview")
+addon.SetAppearancePreview(nil)
 print("Passed group layout, roster and filters, shared class exclusions, and result counts")

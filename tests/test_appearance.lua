@@ -105,12 +105,50 @@ assert(inviteEdit:GetFont() == cjk.path and addon.db.inviteText == nil, "reset r
 
 local mixed = CreateFrame("FontString")
 addon.TrackFont(mixed)
+addon.SetAppearancePreview(nil, fontRecord("decorative", "Decorative", { cyrillic = true, hans = true, hant = true }))
+for _, value in ipairs({ "Сандэй", "Júlia", "Αθηνά", "전사", "龍", "カナ", "Hunter |Kt874|k" }) do
+    addon.PaintContentFont(mixed, value)
+    assert(mixed:GetFont() == addon.BaselineFont().path, value)
+end
+addon.SetAppearancePreview(nil)
 addon.PaintContentFont(mixed, "Mage — 장군 — 龍 — Игрок")
 assert(mixed:GetFont() == addon.BaselineFont().path)
 addon.PaintContentFont(mixed, "Mage")
 assert(mixed:GetFont() == cjk.path, "a pooled label returns to the selected font")
 addon.PaintContentFont(mixed, "Comment: |Kt874|k")
 assert(mixed:GetFont() == addon.BaselineFont().path, "protected comments use the widest font without decoding the token")
+
+addon.SetAppearancePreview(nil, false)
+local numeric = CreateFrame("FontString")
+numeric:SetFont(44679, 11, "")
+addon.TrackFont(numeric)
+addon.PaintContentFont(numeric, "Дима")
+assert(numeric:GetFont() == addon.BaselineFont().path, "numeric FontAsset participates in fallback")
+addon.PaintContentFont(numeric, "Mage")
+assert(numeric:GetFont() == 44679, "pooled label restores original numeric FontAsset")
+rejectedTestFont = addon.BaselineFont().path
+addon.PaintContentFont(numeric, "Дима")
+assert(numeric:GetFont() == 44679, "a temporarily unavailable baseline leaves the native face intact")
+rejectedTestFont = nil
+addon.PaintContentFont(numeric, "Дима")
+assert(numeric:GetFont() == addon.BaselineFont().path, "a later repaint retries a failed font load")
+
+local inherited = CreateFrame("FontString")
+local inheritedFont = {}
+inherited.IsObjectType = function(_, kind) return kind == "FontString" end
+inherited.GetFont = function(self) return self.fontPath, 11, "" end
+inherited.GetFontObject = function() return inheritedFont end
+inherited.SetFontObject = function(self, object)
+    assert(object == inheritedFont)
+    self.fontPath = nil
+end
+addon.TrackFont(inherited)
+addon.PaintContentFont(inherited, "Дима")
+assert(inherited:GetFont() == addon.BaselineFont().path)
+addon.PaintContentFont(inherited, "Mage")
+assert(inherited:GetFont() == nil, "restores inherited FontString without touching EditBox FontObject")
+addon.SetAppearancePreview(nil)
+assert(mixed:GetFont() == addon.BaselineFont().path, "menu repaint preserves the safe font on Unicode")
 
 language:OpenMenu()
 assert(menuFontCreations == 1, "SimpleFont:SetFont succeeds without returning a value")

@@ -62,9 +62,7 @@ local function readFonts()
             and font.path == fontRoot .. font.file
             and supports(font, addon.InterfaceLanguage()) and supports(font, clientLanguage()) then
             seen[font.id] = true
-            result[#result + 1] = { id = font.id, name = font.name, path = font.path,
-                cyrillic = font.cyrillic == true, hans = font.hans == true,
-                hant = font.hant == true, hangul = font.hangul == true }
+            result[#result + 1] = { id = font.id, name = font.name, path = font.path }
         end
     end
     return result
@@ -104,26 +102,19 @@ function addon.EffectiveFont()
     return previewFont or addon.SelectedFont() or addon.DefaultFont()
 end
 
-local function fontForText(value, font)
-    if not value or font == baseline then return font end
-    -- The contents of a Blizzard K-string are only available to the renderer.
-    if value:find("|K[rt]%d+|k") then return baseline end
-    local coverage = font or {}
-    for leading, second, third in value:gmatch("([\208-\211\225-\239])([\128-\191])([\128-\191]?)") do
-        local first, nextByte = leading:byte(), second:byte()
-        if first < 224 then
-            if not coverage.cyrillic then return baseline end
-        elseif third ~= "" then
-            local point = (first % 16) * 4096 + (nextByte % 64) * 64 + third:byte() % 64
-            if (point >= 0x1100 and point <= 0x11FF or point >= 0x3130 and point <= 0x318F
-                or point >= 0xAC00 and point <= 0xD7FF) and not coverage.hangul then
-                return baseline
-            end
-            if (point >= 0x3400 and point <= 0x9FFF or point >= 0xF900 and point <= 0xFAFF)
-                and not (coverage.hans and coverage.hant) then return baseline end
-        end
-    end
-    return font
+function addon.NeedsContentFont(value)
+    if not canaccessvalue(value) then return true end
+    local text = read(value, "string")
+    -- Coverage metadata is for interface locales. Names and comments can mix any scripts.
+    -- A Blizzard K-string can conceal Unicode text until it reaches the renderer.
+    return text ~= nil and (text:find("[\128-\255]") ~= nil or text:find("|K[rt]%d+|k") ~= nil)
+end
+
+local function fontAsset(value)
+    local path = read(value, "string")
+    if path then return path end
+    local id = read(value, "number")
+    if id and id > 0 and id % 1 == 0 then return id end
 end
 
 function addon.PaintFont(control, font)
@@ -132,35 +123,49 @@ function addon.PaintFont(control, font)
     local path, size, flags = control:GetFont()
     local unchangedMetrics = read(size, "number") == original.size and (read(flags, "string") or "") == original.flags
     local function apply(target)
-        if target == original.path and unchangedMetrics and read(path, "string") == target then return true end
+        if target == original.asset and unchangedMetrics and fontAsset(path) == target then return true end
         local ok, applied = pcall(control.SetFont, control, target, original.size, original.flags)
         return ok and applied
     end
     if font then
-        if apply(font.path) then return end
+        if apply(font.path) then return true end
         local fallback = addon.DefaultFont()
-        if fallback and fallback ~= font and apply(fallback.path) then return end
+        if fallback and fallback ~= font and apply(fallback.path) then return false end
     end
-    -- Restoring an edit box's returned FontObject can recurse inside Forever.
-    apply(original.path)
+    local restored
+    if original.asset then
+        restored = apply(original.asset)
+    elseif original.fontObject then
+        restored = pcall(control.SetFontObject, control, original.fontObject)
+    end
+    return font == nil and restored
 end
 
 function addon.PaintContentFont(control, value)
     local original = fonts[control]
     if not original then return end
-    original.content = read(value, "string")
-    local font = fontForText(original.content, addon.EffectiveFont())
+    original.needsContentFont = addon.NeedsContentFont(value)
+    local font = original.needsContentFont and baseline or addon.EffectiveFont()
     if original.contentFont ~= font then
-        original.contentFont = font
-        addon.PaintFont(control, font)
+        original.contentFont = addon.PaintFont(control, font) and font or nil
     end
 end
 
 function addon.TrackFont(control, previewOnly)
     if not control or fonts[control] or not control.GetFont or not control.SetFont then return end
     local path, size, flags = control:GetFont()
-    if not read(path, "string") or not read(size, "number") then return end
-    fonts[control] = { path = path, size = size, flags = flags or "", previewOnly = previewOnly }
+    if not read(size, "number") or size <= 0 then return end
+    local asset = fontAsset(path)
+    local fontObject
+    -- Some FontStrings inherit their face without a concrete asset. Edit boxes
+    -- always restore via SetFont to avoid the Forever SetFontObject recursion.
+    if not asset and control.IsObjectType and control:IsObjectType("FontString") and control.GetFontObject then
+        fontObject = control:GetFontObject()
+        if fontObject == control then fontObject = nil end
+    end
+    if not asset and not fontObject then return end
+    fonts[control] = { asset = asset, fontObject = fontObject, size = size,
+        flags = read(flags, "string") or "", previewOnly = previewOnly }
     if not previewOnly then
         local font = addon.EffectiveFont()
         if font then addon.PaintFont(control, font) end
@@ -171,9 +176,8 @@ local function ApplyFonts()
     local font = addon.EffectiveFont()
     for control, original in pairs(fonts) do
         if not original.previewOnly then
-            local effective = fontForText(original.content, font)
-            original.contentFont = effective
-            addon.PaintFont(control, effective)
+            local effective = original.needsContentFont and baseline or font
+            original.contentFont = addon.PaintFont(control, effective) and effective or nil
         end
     end
 end
