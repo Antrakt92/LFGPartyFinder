@@ -47,7 +47,7 @@ find("Button", "设置").scripts.OnClick()
 local commentHint = find("FontString", "WoW 的备注栏不可用。")
 local language = find("DropdownButton", "游戏语言")
 local font = find("DropdownButton", "自动")
-local sample = find("FontString", "字体预览 · 123")
+local sample = find("FontString", "字体预览 - 123")
 local inviteEdit = find("EditBox", addon.ListingMessage("inviteText"))
 font:OpenMenu()
 assert(#font.options == 3 and font.options[3].title)
@@ -132,6 +132,12 @@ assert(numeric:GetFont() == 44679, "a temporarily unavailable baseline leaves th
 rejectedTestFont = nil
 addon.PaintContentFont(numeric, "Дима")
 assert(numeric:GetFont() == addon.BaselineFont().path, "a later repaint retries a failed font load")
+rejectedTestFont = 44679
+addon.PaintContentFont(numeric, "Mage")
+assert(numeric:GetFont() == addon.BaselineFont().path, "failed native restore retains the readable face")
+rejectedTestFont = nil
+addon.PaintContentFont(numeric, "Mage")
+assert(numeric:GetFont() == 44679, "a later repaint retries a failed automatic restore")
 
 local inherited = CreateFrame("FontString")
 local inheritedFont = {}

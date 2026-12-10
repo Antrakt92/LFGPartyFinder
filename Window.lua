@@ -85,12 +85,12 @@ local function paintButton(control, active)
     control:SetBackdropBorderColor(r + 0.13, g + 0.13, b + 0.13, 1)
 end
 
-local function button(parent, label, width, action, height)
+local function button(parent, label, width, action, height, fontObject)
     local control = CreateFrame("Button", nil, parent, "BackdropTemplate")
     control:SetSize(width, height or 27)
     surface(control, 0.082, 0.074, 0.062)
     paintButton(control, false)
-    control:SetNormalFontObject(GameFontHighlightSmall)
+    control:SetNormalFontObject(fontObject or GameFontHighlightSmall)
     control:SetHighlightTexture(white)
     control:GetHighlightTexture():SetVertexColor(0.89, 0.75, 0.39, 0.16)
     control:SetText(L(label))
@@ -477,6 +477,7 @@ local function BuildCard(parent, width, group)
     card.name:SetPoint("TOPLEFT", 6, -7)
     card.name:SetWordWrap(false)
     card.commentMark = text(card, "…", "GameFontHighlightSmall")
+    addon.PaintContentFont(card.commentMark, "…")
     card.commentMark:SetPoint("TOPRIGHT", -actionWidth - 4, -7)
     card.commentMark:SetTextColor(unpack(commentColor))
     card.nearby = card:CreateTexture(nil, "ARTWORK")
@@ -541,9 +542,8 @@ local function BuildCard(parent, width, group)
         else
             ReportActionFailure(addon.Act(entry, expectedAction))
         end
-    end, height - 2)
+    end, height - 2, GameFontHighlightLarge)
     CaptureCardPress(card.action, card, true)
-    card.action:SetNormalFontObject(GameFontHighlightLarge)
     card.action:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     card.action:SetPoint("RIGHT", -1, 0)
     card.ShowTooltip = SetCardTooltip(card, card, false)
@@ -695,7 +695,7 @@ local function UpdateResultStatusText(hover)
     if hover.receivedAt and hover.inlineAge then status = status .. "  ·  " .. ResultAgeText(hover.receivedAt) end
     if status ~= hover.displayedStatus then
         hover.displayedStatus = status
-        parts.status:SetText(status)
+        SetContentText(parts.status, status)
     end
     local owner = Tooltip():GetOwner()
     if hover.mouseInside and (not owner or owner == hover) then hover:ShowTooltip() end
@@ -937,7 +937,9 @@ function addon.Refresh()
         check.icon:SetDesaturated(not included)
         check.icon:SetAlpha(included and 1 or 0.42)
     end
-    parts.languageFilter:OverrideText(SearchLanguageLabel(addon.db.searchLanguages))
+    local searchLanguageLabel = SearchLanguageLabel(addon.db.searchLanguages)
+    parts.languageFilter:OverrideText(searchLanguageLabel)
+    addon.PaintContentFont(parts.languageFilter.Text, searchLanguageLabel)
     local hasRoomRoles = roles ~= nil and (roles.tank == true or roles.healer == true or roles.dps == true)
     local fitsMe = hasRoomRoles and addon.db.fitsMe == true
     parts.roomFilter:SetEnabled(hasRoomRoles)
@@ -1009,7 +1011,9 @@ function addon.Refresh()
         elseif active == true then
             buttonLabel = canManage and "Unlist" or "Listed"
         end
-        parts.createListing:SetText(L(buttonLabel))
+        local label = L(buttonLabel)
+        parts.createListing:SetText(label)
+        addon.PaintContentFont(parts.createListing:GetFontString(), waiting and label)
         parts.createListing:SetEnabled(canManage and active ~= nil and not waiting)
         parts.updateListingStatus(active)
     end
@@ -1716,7 +1720,7 @@ local function BuildSettings(parent)
 
     local hovered, queued, commitPending
     local function paintSample()
-        sample:SetText(L("Font preview") .. " · 123")
+        sample:SetText(L("Font preview") .. " - 123")
         addon.PaintFont(sample, addon.EffectiveFont())
     end
     local function paintLabels()
@@ -2252,8 +2256,10 @@ local function BuildContents()
     nearby:EnableMouseWheel(true)
     nearby:SetScript("OnMouseWheel", header:GetScript("OnMouseWheel"))
     parts.previousPage = button(pages, "‹", 18, function() turnPage(-1) end, 20)
+    addon.PaintContentFont(parts.previousPage:GetFontString(), "‹")
     parts.previousPage:SetPoint("RIGHT", pages, "LEFT", -2, 0)
     parts.nextPage = button(pages, "›", 18, function() turnPage(1) end, 20)
+    addon.PaintContentFont(parts.nextPage:GetFontString(), "›")
     parts.nextPage:SetPoint("LEFT", pages, "RIGHT", 2, 0)
     hover(parts.previousPage, "Previous classes")
     hover(parts.nextPage, "Next classes")
@@ -2275,7 +2281,7 @@ local function BuildContents()
             parts.classChecks[class] = check
         end
     end
-    local languageFilter = SearchDropdown(toolbar, "Search languages", 139, true)
+    local languageFilter = SearchDropdown(toolbar, "Search languages", 162, true)
     languageFilter:SetPoint("RIGHT", toolbar, "TOPRIGHT", -12, -119)
     local function languageChanged()
         ResetResultsPosition()

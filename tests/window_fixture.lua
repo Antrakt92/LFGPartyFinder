@@ -43,6 +43,12 @@ function methods:GetFontObject() return self end
 function methods:SetFontObject()
     assert(self.kind ~= "EditBox", "Forever may crash when restoring an edit box's FontObject")
 end
+function methods:GetFontString() return self.buttonText end
+function methods:SetNormalFontObject(font)
+    if not font then return end
+    self.buttonText = self.buttonText or self:CreateFontString()
+    self.buttonText:SetFont(font:GetFont())
+end
 function methods:SetFont(path, size, flags)
     if path == _G.rejectedTestFont then return false end
     self.fontPath, self.fontSize, self.fontFlags = path, size, flags

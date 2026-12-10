@@ -1,5 +1,7 @@
 -- Run with Lua 5.1 and pass the addon directory as the first argument.
 local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
+GameFontHighlightSmall = { GetFont = function() return "Small.ttf", 10, "" end }
+GameFontHighlightLarge = { GetFont = function() return "Large.ttf", 16, "" end }
 local addon, frames, deferred, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
 
 local function receiveSearch()
@@ -64,6 +66,18 @@ room.scripts.OnClick()
 assert(addon.db.fitsMe == false and not room.tick:IsVisible() and find("Button", "Groups (2)"))
 local first = find("FontString", "Leader").parent
 local second = find("FontString", "Other group").parent
+local actionFace = first.action:GetFontString()
+assert(select(2, actionFace:GetFont()) == 16)
+addon.SetAppearancePreview(nil, { path = "Preview.ttf" })
+assert(select(2, actionFace:GetFont()) == 16, "appearance preview preserves the action glyph size")
+assert(first.commentMark:GetFont() == addon.BaselineFont().path, "the decorative face cannot hide comment markers")
+for _, frame in ipairs(frames) do
+    if frame.kind == "Button" and (frame.label == "‹" or frame.label == "›") then
+        assert(frame:GetFontString():GetFont() == addon.BaselineFont().path, "pagination keeps a font with chevrons")
+    end
+end
+addon.SetAppearancePreview(nil)
+assert(actionFace:GetFont() == "Large.ttf")
 if first.TOPLEFT[1] ~= 0 then first, second = second, first end
 assert(first.width == second.width and second.TOPLEFT[1] - first.width == 4)
 assert(scroll.TOPLEFT[1] == 12 and scroll.BOTTOMRIGHT[1] == -12, "a short list has equal side margins")

@@ -141,13 +141,18 @@ function addon.PaintFont(control, font)
     return font == nil and restored
 end
 
+local function ApplyTrackedFont(control, original, font)
+    original.contentFont = font
+    original.fontApplied = addon.PaintFont(control, font)
+end
+
 function addon.PaintContentFont(control, value)
     local original = fonts[control]
     if not original then return end
     original.needsContentFont = addon.NeedsContentFont(value)
     local font = original.needsContentFont and baseline or addon.EffectiveFont()
-    if original.contentFont ~= font then
-        original.contentFont = addon.PaintFont(control, font) and font or nil
+    if not original.fontApplied or original.contentFont ~= font then
+        ApplyTrackedFont(control, original, font)
     end
 end
 
@@ -164,11 +169,12 @@ function addon.TrackFont(control, previewOnly)
         if fontObject == control then fontObject = nil end
     end
     if not asset and not fontObject then return end
-    fonts[control] = { asset = asset, fontObject = fontObject, size = size,
+    local original = { asset = asset, fontObject = fontObject, size = size, fontApplied = true,
         flags = read(flags, "string") or "", previewOnly = previewOnly }
+    fonts[control] = original
     if not previewOnly then
         local font = addon.EffectiveFont()
-        if font then addon.PaintFont(control, font) end
+        if font then ApplyTrackedFont(control, original, font) end
     end
 end
 
@@ -177,7 +183,7 @@ local function ApplyFonts()
     for control, original in pairs(fonts) do
         if not original.previewOnly then
             local effective = original.needsContentFont and baseline or font
-            original.contentFont = addon.PaintFont(control, effective) and effective or nil
+            ApplyTrackedFont(control, original, effective)
         end
     end
 end
