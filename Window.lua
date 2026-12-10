@@ -595,7 +595,8 @@ local function UpdateResultStatusText(hover)
         hover.displayedStatus = status
         parts.status:SetText(status)
     end
-    if GameTooltip:GetOwner() == hover then hover:ShowTooltip() end
+    local owner = GameTooltip:GetOwner()
+    if hover.mouseInside and (not owner or owner == hover) then hover:ShowTooltip() end
 end
 
 local function TickResultStatus(hover, elapsed)
@@ -2058,9 +2059,16 @@ local function BuildContents()
         GameTooltip:SetText(message, nil, nil, nil, nil, true)
         GameTooltip:Show()
     end
-    statusHover:SetScript("OnEnter", statusHover.ShowTooltip)
-    statusHover:SetScript("OnLeave", hideStatusTooltip)
-    statusHover:SetScript("OnHide", hideStatusTooltip)
+    statusHover:SetScript("OnEnter", function(self)
+        self.mouseInside = true
+        self:ShowTooltip()
+    end)
+    local function leaveStatusTooltip(self)
+        self.mouseInside = nil
+        hideStatusTooltip(self)
+    end
+    statusHover:SetScript("OnLeave", leaveStatusTooltip)
+    statusHover:SetScript("OnHide", leaveStatusTooltip)
     parts.statusHover = statusHover
     parts.resetFilters = button(header, "Reset filters", 88, function()
         if not parts.resetFilters:IsVisible() then return end

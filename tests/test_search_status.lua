@@ -51,6 +51,25 @@ now = 160
 find("Button", "Players (1)").scripts.OnClick()
 assert(status:GetText() == "1 player found  ·  Updated 1m ago")
 
+statusHover.scripts.OnEnter(statusHover)
+assert(not owner, "a short status needs no tooltip before results change")
+status.truncated = true
+addon.status = "Dungeon information is loading. Click Search to refresh and inspect the longer status text."
+addon.Refresh()
+assert(owner == statusHover and tooltip == addon.status,
+    "an async status update can show a tooltip without requiring the mouse to move")
+statusHover.scripts.OnLeave(statusHover)
+addon.status = "Search is still loading."
+addon.Refresh()
+assert(not owner, "an update does not reopen a tooltip after the mouse leaves")
+statusHover.scripts.OnEnter(statusHover)
+local unrelated = {}
+owner = unrelated
+addon.Refresh()
+statusHover.scripts.OnLeave(statusHover)
+assert(owner == unrelated, "status changes and mouse exit preserve an unrelated tooltip")
+owner, addon.status, status.truncated = nil, nil, nil
+
 assert(search() and not statusHover.scripts.OnUpdate)
 now, resultIDs = 162, {}
 receive()
