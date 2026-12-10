@@ -255,6 +255,9 @@ class PackageTests(unittest.TestCase):
             with ZipFile(archive) as packaged:
                 self.assertIsNone(packaged.testzip())
                 self.assertFalse(any(name.startswith("PartyFinderForever/fonts/") for name in packaged.namelist()))
+                toc = packaged.read("PartyFinderForever/PartyFinderForever.toc").decode("utf-8").splitlines()
+                self.assertIn("## Dependencies: AntraktFonts", toc)
+                self.assertNotIn("## OptionalDeps: AntraktFonts", toc)
 
     def test_failed_write_does_not_block_retry(self):
         script = ROOT / "scripts/package.py"

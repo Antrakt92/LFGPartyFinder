@@ -19,7 +19,7 @@
 ## X-License: Custom (see LICENSE)
 ## SavedVariablesPerCharacter: PartyFinderForeverDB
 
-## OptionalDeps: AntraktFonts
+## Dependencies: AntraktFonts
 
 Data.lua
 Locales.lua
