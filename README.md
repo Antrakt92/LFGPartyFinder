@@ -53,7 +53,7 @@ Install through [CurseForge](https://www.curseforge.com/wow/addons/party-finder-
 For a manual install, download the packaged ZIP under **Assets** in the
 [latest release](https://github.com/Antrakt92/LFGPartyFinder/releases/latest).
 Extract the `PartyFinderForever` folder into `Interface/AddOns` in your WoW Forever
-client. Install [Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
+client. Install [Antrakt Fonts 1.3.0 or later for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
 in the same client and keep both addons enabled. LFG Party Finder requires it
 to load in WoW Forever 1.60.1. The CurseForge app installs both packages.
 

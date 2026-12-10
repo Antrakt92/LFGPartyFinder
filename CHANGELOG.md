@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.0.0 - 10-Dec-2026 — Smaller download and shared fonts
+
+- Use Antrakt UI Sans from Antrakt Fonts for multilingual names, comments and interface text that needs broader character coverage. The LFG download no longer includes a separate copy of the font.
+- Keep the Blizzard font as the automatic choice and preserve saved font selections when updating.
+- Require Antrakt Fonts in WoW as well as on CurseForge. For manual installs, install the Forever build of Antrakt Fonts 1.3.0 or later and enable both addons.
+
 ## 1.6.2 - 10-Dec-2026 — Slow search responses
 
 - Wait up to 30 seconds for Group Finder results so slow replies still populate the Players and Groups tabs.
