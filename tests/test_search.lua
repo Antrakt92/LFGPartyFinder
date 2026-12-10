@@ -11,6 +11,7 @@ local activities = {
 }
 
 function canaccessvalue() return true end
+function GetTime() return clock end
 function UnitLevel() return level end
 function UnitFactionGroup() return "Horde" end
 function InCombatLockdown() return combat end
@@ -695,7 +696,7 @@ fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.Add
 assert(addon.players[1].id == 4 and addon.players[1].target)
 activeActivityIDs = {}
 fire("LFG_LIST_AVAILABILITY_UPDATE")
-assert(#addon.players == 0 and addon.status == "Selection changed. Click Search.",
+assert(#addon.players == 0 and addon.status == "Selection changed. Search again.",
     "a clean removal of the off-level activity invalidates owned results")
 addon.OpenWhisper(staleEntry)
 assert(not whispered)
@@ -725,7 +726,7 @@ C_LFGList.GetActiveEntryInfo = function() end
 local _, completeInactiveCatalog = addon.Activities()
 assert(completeInactiveCatalog, "a stable absent listing is a complete catalog snapshot")
 fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
-assert(#addon.players == 0 and addon.status == "Selection changed. Click Search.",
+assert(#addon.players == 0 and addon.status == "Selection changed. Search again.",
     "a confirmed inactive listing removes its off-level activity from the query")
 
 local fullCatalog = C_LFGList.GetAvailableActivities
@@ -1141,5 +1142,76 @@ assert(addon.db.listingPlaystyle == "Learning" and addon.db.listingVoice == "Dis
     and not roles.tank and not roles.healer and not roles.dps,
     "valid stored preferences, including explicitly unchecking every role, are retained")
 addon.PreferredRole = preferred
+
+selectDungeons(10)
+result(301, "Fresh player", 10)
+assert(addon.Search())
+advance(0.5)
+local receivedAt = clock
+visibleIDs = { 301 }
+local timerCount = #timers
+fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+assert(#timers == timerCount + 1)
+local deferredResponse = table.remove(timers)
+clock = clock + 0.25
+deferredResponse[2]()
+assert(addon.SearchReceivedAt() == receivedAt,
+    "freshness starts when the reply is received, before deferred rendering")
+advance(3)
+fire("LFG_LIST_SEARCH_RESULT_UPDATED", 301)
+advance(0.2)
+visibleIDs = {}
+fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
+assert(addon.SearchReceivedAt() == receivedAt, "passive detail updates and reports do not refresh search age")
+
+assert(addon.Search() and addon.SearchReceivedAt() == nil, "cleared rows must not carry a previous search age")
+advance(0.5)
+receive()
+assert(addon.SearchReceivedAt() == clock and addon.searchResultState == "complete",
+    "a confirmed empty reply is still a successful refresh")
+
+assert(addon.Search(function() return true end))
+receive()
+assert(addon.SearchReceivedAt() == nil and addon.status == "Checking for listings…")
+advance(1)
+assert(addon.SearchReceivedAt() == nil and addon.status == "Searching…")
+advance(0.5)
+receive(301)
+assert(addon.SearchReceivedAt() == clock, "an early empty reply does not age the results of a later retry")
+
+assert(addon.Search())
+canaccessvalue = function(value) return value ~= restrictedResult end
+C_LFGList.GetSearchResultInfo = function() return restrictedResult end
+advance(0.5)
+receive(301)
+receivedAt = clock
+assert(addon.searchResultState == "unavailable" and addon.SearchReceivedAt() == nil)
+advance(2)
+C_LFGList.GetSearchResultInfo = readableResultInfo
+fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Inactive)
+assert(addon.searchResultState == "complete" and addon.SearchReceivedAt() == receivedAt,
+    "a recovered complete snapshot retains the time of its original reply")
+canaccessvalue = accessibleValue
+local visibleActivities = C_LFGList.GetAvailableActivities
+C_LFGList.GetAvailableActivities = function() end
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(addon.SearchReceivedAt() == nil, "uncertain activity selections do not claim current search age")
+C_LFGList.GetAvailableActivities = visibleActivities
+fire("LFG_LIST_AVAILABILITY_UPDATE")
+assert(addon.SearchReceivedAt() == receivedAt)
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+assert(addon.SearchReceivedAt() == nil and #addon.players == 1, "previous results never claim current search age")
+receive(301)
+
+level = 33
+selectDungeons(20)
+assert(addon.SearchReceivedAt() == nil and addon.status == "Selection changed. Search again.")
+visibleIDs = { 4 }
+searchReceivedInline = true
+assert(addon.Search() and addon.SearchReceivedAt() == clock, "an accepted inline reply records its receipt age")
+searchReceivedInline = false
+assert(addon.Search())
+searchFailed()
+assert(addon.SearchReceivedAt() == nil)
 
 print("Passed search ownership, late results, queued changes, refresh isolation, DB normalization and retry bounds")

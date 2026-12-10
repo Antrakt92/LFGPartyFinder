@@ -3,7 +3,7 @@ local read = addon.Read
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
-local ProcessSearchCompletion, searchEvents
+local ProcessSearchCompletion, searchEvents, searchReceivedAt
 local searchTimeout, searchDrainGrace = 6, 1
 local listingPending, uncertainCreate, deferredQuickRoleRestore
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
@@ -18,6 +18,7 @@ addon.defaults = {
     excludedClasses = {},
     searchLanguages = {},
     showAllLevels = false,
+    nearbyOnly = false,
     fitsMe = true,
     listingPlaystyle = "FunRelaxed",
     listingVoice = "None",
@@ -304,12 +305,13 @@ local function ResetSearchResults(status)
     activeQuery, activeResults = {}, {}
     addon.players, addon.groups = {}, {}
     addon.searchResultState = nil
+    searchReceivedAt = nil
     addon.status = status
 end
 
 function addon.SelectionChanged()
     if pending then pending.discard = true end
-    ResetSearchResults("Selection changed. Click Search.")
+    ResetSearchResults("Selection changed. Search again.")
     changed()
 end
 
@@ -328,6 +330,12 @@ end
 local function MarkSelectionUncertain()
     selectionUncertain = true
     ClearResultTargets()
+end
+
+function addon.SearchReceivedAt()
+    if not selectionUncertain and not addon.status and addon.searchResultState == "complete" then
+        return searchReceivedAt
+    end
 end
 
 local function ReconcileQuerySelection(refreshMetadata)
@@ -663,7 +671,7 @@ local function GroupClassSummary(members, counts, memberCount)
     return classes, consistent and countedMembers == memberCount
 end
 
-local function ResultSnapshot()
+local function ResultSnapshot(receivedAt)
     local _, raw = C_LFGList.GetFilteredSearchResults()
     local results = read(raw, "table")
     local ids, seen = {}, {}
@@ -676,7 +684,7 @@ local function ResultSnapshot()
             ids[#ids + 1], seen[id] = id, true
         end
     end
-    return { ids = ids, seen = seen, complete = complete }
+    return { ids = ids, seen = seen, complete = complete, receivedAt = receivedAt }
 end
 
 local function CollectResults(query, snapshot)
@@ -766,6 +774,7 @@ end
 
 local function ShowResults(request, players, groups, unavailable)
     StoreResults(players, groups, unavailable)
+    searchReceivedAt = request.receivedAt
     if not request.keepStatus then addon.status = nil end
     changed()
 end
@@ -798,6 +807,7 @@ local function FinishSearch(request, snapshot)
     -- activities cannot complete this request, even if it arrived after a timeout.
     if otherActivities then return end
     pending = nil
+    request.receivedAt = snapshot.receivedAt
     activeQuery, activeResults = request.activities, snapshot
     if unavailable or #players > 0 or #groups > 0 or request.keepStatus or not request.canRetry or not request.canRetry() then
         ShowResults(request, players, groups, unavailable)
@@ -867,12 +877,12 @@ end
 local function ObserveSearchCompletion(received)
     if callingSearch then
         -- Wait for the direct API call's final outcome before treating inline rows as a success.
-        if received then callingSearch.received = ResultSnapshot() else callingSearch.failed = true end
+        if received then callingSearch.received = ResultSnapshot(GetTime()) else callingSearch.failed = true end
         return
     end
     local request = pending
     -- Discarded requests never become current again. Only an owned, current response needs its IDs.
-    local snapshot = received and request and not request.discard and ResultSnapshot()
+    local snapshot = received and request and not request.discard and ResultSnapshot(GetTime())
     DeferSearchEvent(function() ProcessSearchCompletion(received, request, snapshot) end)
 end
 

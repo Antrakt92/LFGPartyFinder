@@ -350,7 +350,8 @@ C_LFGList.GetSearchResultInfo = function(id)
 end
 search()
 receiveSearch()
-assert(find("FontString", "Partial results  ·  1 player found  ·  0 nearby") and find("Button", "Players (1)"),
+assert(find("FontString", "Partial results  ·  1 player found") and find("Button", "Players (1)")
+    and find("Button", "0 nearby"),
     "an available player remains countable while the results header indicates missing rows")
 find("Button", "Groups (1)").scripts.OnClick()
 assert(find("FontString", "Partial results  ·  1 group"), "the groups header also identifies partial results")

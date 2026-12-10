@@ -1,0 +1,65 @@
+local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
+local addon, frames, deferred, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
+
+local now, resultIDs = 100, { 1 }
+function GetTime() return now end
+function UnitFactionGroup() return "Horde" end
+C_LFGList.Search = function() end
+C_LFGList.GetFilteredSearchResults = function() return #resultIDs, resultIDs end
+C_LFGList.GetSearchResultInfo = function()
+    return { leaderName = "Fresh player", numMembers = 1, activityIDs = { 1 }, hasSelf = false, isDelisted = false }
+end
+C_LFGList.GetSearchResultPlayerInfo = function() return { classFilename = "MAGE" } end
+
+local function find(kind, label)
+    for _, frame in ipairs(frames) do
+        if frame.kind == kind and frame.label == label and frame:IsVisible() then return frame end
+    end
+    error("Missing " .. label)
+end
+
+local function receive()
+    events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    table.remove(deferred)()
+end
+
+local owner, tooltip
+GameTooltip = {
+    GetOwner = function() return owner end,
+    SetOwner = function(_, frame) owner = frame end,
+    SetText = function(_, value) tooltip = value end,
+    Show = function() end,
+}
+function GameTooltip_Hide() owner, tooltip = nil, nil end
+
+assert(search())
+receive()
+local status = find("FontString", "1 player found  ·  Updated 0s ago")
+local statusHover
+for _, frame in ipairs(frames) do
+    if frame.kind == "Frame" and frame.allPoints == status then statusHover = frame; break end
+end
+assert(statusHover and statusHover.scripts.OnUpdate)
+local playerName = find("FontString", "Fresh player")
+playerName:SetText("unchanged since render")
+now = 102
+statusHover.scripts.OnUpdate(statusHover, 2)
+assert(status:GetText() == "1 player found  ·  Updated 2s ago" and playerName:GetText() == "unchanged since render")
+find("Button", "Settings").scripts.OnClick()
+assert(not statusHover:IsVisible())
+now = 160
+find("Button", "Players (1)").scripts.OnClick()
+assert(status:GetText() == "1 player found  ·  Updated 1m ago")
+
+assert(search() and not statusHover.scripts.OnUpdate)
+now, resultIDs = 162, {}
+receive()
+assert(status:GetText():find("^No players found") and statusHover.scripts.OnUpdate)
+statusHover.scripts.OnEnter(statusHover)
+assert(owner == statusHover and tooltip:find("Updated 0s ago", 1, true))
+now = 165
+statusHover.scripts.OnUpdate(statusHover, 3)
+assert(tooltip:find("Updated 3s ago", 1, true))
+addon.SelectionChanged()
+assert(status:GetText() == "Selection changed. Search again." and not statusHover.scripts.OnUpdate and not owner)
+print("Passed search age display, tooltip fallback, and status-only refresh")

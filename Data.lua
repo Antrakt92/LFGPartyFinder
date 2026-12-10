@@ -88,7 +88,8 @@ function addon.Proximity(activityIDs, area, selected)
     return best, matches, complete
 end
 
-function addon.PlayerMatchesFilters(player, filters, excludedClasses)
+function addon.PlayerMatchesFilters(player, filters, excludedClasses, nearbyOnly)
+    if nearbyOnly and not player.rank then return false end
     if excludedClasses and excludedClasses[player.class] then return false end
     if not player.roles or not next(filters) then return true end
     for key in pairs(filters) do
@@ -126,10 +127,10 @@ function addon.FilterGroups(groups, wantedRoles, myRoles, excludedClasses)
     return visible
 end
 
-function addon.GroupPlayers(players, filters, excludedClasses)
+function addon.GroupPlayers(players, filters, excludedClasses, nearbyOnly)
     local nearby, others = {}, {}
     for _, player in ipairs(players) do
-        if addon.PlayerMatchesFilters(player, filters, excludedClasses) then
+        if addon.PlayerMatchesFilters(player, filters, excludedClasses, nearbyOnly) then
             local buckets = player.rank and nearby or others
             local key = addon.knownClasses[player.class] and player.class or "UNKNOWN"
             if not buckets[key] then buckets[key] = {} end

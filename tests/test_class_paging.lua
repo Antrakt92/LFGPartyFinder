@@ -139,4 +139,45 @@ GameFontHighlightSmall = nativeFont
 addon.Refresh()
 assert(grownCard.height == height and grownCard.TOPLEFT[2] == -height - 2,
     "the pooled row and its layout return to the default size")
+
+addon.status = nil
+addon.searchResultState = "complete"
+addon.openedBefore = true
+seedPlayers(9)
+addon.players[1].rank, addon.players[5].rank = 1, 2
+addon.Refresh()
+local nearby = findLabel("Button", "2 nearby")
+assert(not nearby.tick:IsShown() and findLabel("FontString", "9 players found"))
+nearby.scripts.OnMouseWheel(nearby, -1)
+assert(findLabel("FontString", "2 / 3") and findLabel("FontString", "Player 5"),
+    "hovering the nearby control keeps the header class paging")
+function scroll:SetVerticalScroll(offset) self.offset = offset end
+scroll:SetVerticalScroll(35)
+nearby.scripts.OnClick()
+assert(addon.db.nearbyOnly and nearby.tick:IsShown() and scroll.offset == 0)
+assert(not nextPage:IsVisible() and findLabel("Button", "Players (2)")
+    and findLabel("FontString", "Player 1") and findLabel("FontString", "Player 5"),
+    "only nearby players remain and the grid returns to its first page")
+addon.InitializeSettings()
+assert(addon.db.nearbyOnly, "the toggle survives SavedVariables initialization")
+findLabel("Button", "Groups (0)").scripts.OnClick()
+assert(not nearby:IsVisible() and addon.db.nearbyOnly, "the player-only control leaves group filtering independent")
+findLabel("Button", "Players (2)").scripts.OnClick()
+assert(nearby:IsVisible() and nearby.tick:IsShown())
+addon.db.excludedClasses[addon.players[1].class] = true
+addon.Refresh()
+assert(nearby.label == "1 nearby" and findLabel("Button", "Players (1)")
+    and findLabel("FontString", "Player 5"), "class filtering also applies to the nearby result count")
+addon.db.excludedClasses = {}
+
+addon.players[1].rank, addon.players[5].rank = nil, nil
+addon.Refresh()
+assert(nearby.label == "0 nearby" and nearby:IsVisible() and nearby.tick:IsShown()
+    and findLabel("FontString", "No nearby players match your filters."), "zero nearby listings can still be bypassed")
+findLabel("Button", "Reset filters").scripts.OnClick()
+assert(not addon.db.nearbyOnly and not nearby.tick:IsShown() and findLabel("Button", "Players (9)"))
+
+addon.players, addon.searchResultState = nil, nil
+addon.Refresh()
+assert(nearby.label == "Nearby only", "no result snapshot does not report a known count")
 print("Passed fixed card and header sizes on full and partial pages, including pooled cards")

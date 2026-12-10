@@ -580,9 +580,34 @@ local function LayoutResults(left, right, top)
     return availableWidth
 end
 
+local function ResultAgeText(receivedAt)
+    local seconds = math.max(0, math.floor(GetTime() - receivedAt))
+    local age = seconds < 60 and seconds .. "s"
+        or seconds < 3600 and math.floor(seconds / 60) .. "m"
+        or math.floor(seconds / 3600) .. "h"
+    return "Updated " .. age .. " ago"
+end
+
+local function UpdateResultStatusText(hover)
+    local status = hover.baseStatus
+    if hover.receivedAt and hover.inlineAge then status = status .. "  ·  " .. ResultAgeText(hover.receivedAt) end
+    if status ~= hover.displayedStatus then
+        hover.displayedStatus = status
+        parts.status:SetText(status)
+    end
+    if GameTooltip:GetOwner() == hover then hover:ShowTooltip() end
+end
+
+local function TickResultStatus(hover, elapsed)
+    hover.elapsed = hover.elapsed + elapsed
+    if hover.elapsed < 1 then return end
+    hover.elapsed = hover.elapsed % 1
+    UpdateResultStatusText(hover)
+end
+
 local function RenderResults()
     local count, height = 0, 0
-    local nearbyCount, columnsShown = 0, 0
+    local columnsShown = 0
     local fontHeight = GameFontHighlightSmall and select(2, GameFontHighlightSmall:GetFont())
     local fontPadding = math.max(0, (read(fontHeight, "number") or 10) - 10)
     if currentView == "groups" then
@@ -617,7 +642,7 @@ local function RenderResults()
         local columnWidth = (availableWidth - playerGap * (columnsPerPage - 1)) / columnsPerPage
         local columnStep = columnWidth + playerGap
         parts.classHeaders:SetWidth(availableWidth)
-        local nearby, others = addon.GroupPlayers(addon.players or {}, roleFilters, addon.db.excludedClasses)
+        local nearby, others = addon.GroupPlayers(addon.players or {}, roleFilters, addon.db.excludedClasses, addon.db.nearbyOnly)
         local occupied = 0
         for _, class in ipairs(addon.classOrder) do
             if nearby[class] or others[class] then occupied = occupied + 1 end
@@ -652,7 +677,6 @@ local function RenderResults()
                 height = math.max(height, (size - 1) * playerRowHeight + playerHeight)
             end
             if size > 0 then columnsShown = columnsShown + 1 end
-            nearbyCount = nearbyCount + #near
             for index = 1, visible and size or 0 do
                 local entry = near[index] or far[index - #near]
                 local card = column.cards[index]
@@ -685,9 +709,9 @@ local function RenderResults()
             if not addon.players then
                 status = "Choose a dungeon and click Search."
             elseif count > 0 then
-                status = (count == 1 and "1 player" or count .. " players") .. " found  ·  " .. nearbyCount .. " nearby"
+                status = (count == 1 and "1 player" or count .. " players") .. " found"
             elseif canResetFilters then
-                status = "No players match your filters."
+                status = addon.db.nearbyOnly and "No nearby players match your filters." or "No players match your filters."
             else
                 status = "No players found for the selected dungeons. Try Search again or choose another dungeon."
             end
@@ -707,8 +731,14 @@ local function RenderResults()
     else
         parts.status:SetPoint("TOPRIGHT", -65, -141)
     end
-    parts.status:SetText(status)
-    if GameTooltip:GetOwner() == parts.statusHover then parts.statusHover:ShowTooltip() end
+    local statusHover = parts.statusHover
+    local receivedAt = addon.SearchReceivedAt()
+    if statusHover.receivedAt ~= receivedAt then
+        statusHover.receivedAt, statusHover.elapsed = receivedAt, 0
+        statusHover:SetScript("OnUpdate", receivedAt and TickResultStatus or nil)
+    end
+    statusHover.baseStatus, statusHover.inlineAge = status, count > 0
+    UpdateResultStatusText(statusHover)
     parts.resetFilters:SetShown(canResetFilters)
 end
 
@@ -813,13 +843,22 @@ function addon.Refresh()
     parts.visibleGroups = addon.FilterGroups(addon.groups or {}, groupRoleFilters,
         fitsMe and roles or nil, excludedClasses)
     local completeResults = addon.searchResultState == "complete"
+    local nearbyCount
     if addon.players and (completeResults or #addon.players > 0) then
         local playerCount = 0
+        nearbyCount = 0
         for _, player in ipairs(addon.players) do
-            if addon.PlayerMatchesFilters(player, roleFilters, excludedClasses) then playerCount = playerCount + 1 end
+            if addon.PlayerMatchesFilters(player, roleFilters, excludedClasses) then
+                playerCount = playerCount + 1
+                if player.rank then nearbyCount = nearbyCount + 1 end
+            end
         end
+        if addon.db.nearbyOnly then playerCount = nearbyCount end
         if completeResults or playerCount > 0 then playerLabel = playerLabel .. " (" .. playerCount .. ")" end
     end
+    parts.nearbyFilter:SetText(nearbyCount and (nearbyCount .. " nearby") or "Nearby only")
+    parts.nearbyFilter.tick:SetShown(addon.db.nearbyOnly)
+    paintButton(parts.nearbyFilter, addon.db.nearbyOnly)
     if addon.groups and (completeResults or #parts.visibleGroups > 0) then
         groupLabel = groupLabel .. " (" .. #parts.visibleGroups .. ")"
     end
@@ -1870,6 +1909,27 @@ local function BuildContents()
         check:SetPoint("LEFT", 62 + (index - 1) * 30, 0)
         parts.roleChecks[role.key] = check
     end
+    local nearby = button(roleFilter, "Nearby only", 96, function()
+        addon.db.nearbyOnly = not addon.db.nearbyOnly
+        ResetResultsPosition()
+        addon.Refresh()
+    end, 22)
+    nearby:SetPoint("LEFT", 158, 0)
+    local caption = nearby:GetFontString()
+    if caption then
+        caption:ClearAllPoints()
+        caption:SetPoint("LEFT", 20, 0)
+        caption:SetPoint("RIGHT", -5, 0)
+    end
+    nearby.tick = nearby:CreateTexture(nil, "ARTWORK")
+    nearby.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    nearby.tick:SetSize(14, 14)
+    nearby.tick:SetPoint("LEFT", 4, 0)
+    hover(nearby, "Nearby only", "Only show players in or near a selected dungeon.")
+    nearby:HookScript("OnHide", function(self)
+        if GameTooltip:GetOwner() == self then GameTooltip_Hide() end
+    end)
+    parts.nearbyFilter = nearby
     parts.roleFilter = roleFilter
 
     local groupFilter = CreateFrame("Frame", nil, header)
@@ -1918,6 +1978,8 @@ local function BuildContents()
     header:SetScript("OnMouseWheel", function(_, delta)
         if currentView == "players" and delta ~= 0 then turnPage(delta > 0 and -1 or 1) end
     end)
+    nearby:EnableMouseWheel(true)
+    nearby:SetScript("OnMouseWheel", header:GetScript("OnMouseWheel"))
     parts.previousPage = button(pages, "‹", 18, function() turnPage(-1) end, 20)
     parts.previousPage:SetPoint("RIGHT", pages, "LEFT", -2, 0)
     parts.nextPage = button(pages, "›", 18, function() turnPage(1) end, 20)
@@ -1989,7 +2051,9 @@ local function BuildContents()
     end
     statusHover.ShowTooltip = function(self)
         local message = read(parts.status:GetText(), "string")
-        if not message or not parts.status:IsTruncated() then hideStatusTooltip(self); return end
+        local tooltipAge = self.receivedAt and not self.inlineAge and ResultAgeText(self.receivedAt)
+        if not message or (not tooltipAge and not parts.status:IsTruncated()) then hideStatusTooltip(self); return end
+        if tooltipAge then message = message .. "\n" .. tooltipAge end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         GameTooltip:SetText(message, nil, nil, nil, nil, true)
         GameTooltip:Show()
@@ -2002,6 +2066,7 @@ local function BuildContents()
         if not parts.resetFilters:IsVisible() then return end
         if currentView == "players" then
             roleFilters = {}
+            addon.db.nearbyOnly = false
         elseif currentView == "groups" then
             groupRoleFilters = {}
             addon.db.fitsMe = false
