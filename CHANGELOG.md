@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.5.0 - 10-Dec-2026 — Nearby filtering and clearer group actions
+
+### New
+
+- Click the nearby count in Players to show only players in or near the selected dungeons. The setting is saved per character. Counts, class columns, and pages update without running another search.
+- See how long ago the latest complete search reply arrived. The timer survives local filters and tab switches, and stays hidden for partial or stale results.
+- Group cards identify the leader's zone and show a New Player Friendly flag alongside the playstyle when that group welcomes beginners.
+
+### Improved
+
+- Hover over the plus button or right-click a listing to see the action it will take. Player cards offer Invite to Party or Suggest Invite. Group cards offer Send join message or Request Invite, depending on the message template.
+- If a listing changes before you click, Party Finder asks you to search again. If the action changes before you click, it asks you to try again. A rejected stale action leaves the next valid action available.
+- Show an error if WoW cannot open the manual whisper field. If an invite was requested and the follow-up whisper failed, report both outcomes.
+- Prompt for a new search when dungeon or language selections change. Explain when actions are paused while dungeon information loads, then restore them once the selection can be verified.
+- Update the search-status tooltip while the pointer stays over it. Long or filtered status messages can show the last search time in the tooltip.
+
+### Fixed
+
+- Keep the correct receipt time when results follow an empty first reply. Keep delayed Blizzard replies out of a newer Party Finder search, including searches for the same dungeon and after a filter change.
+- Keep the comment editor usable and preserve the draft when WoW refuses scripted focus during opening, closing, or handoff to the Blizzard form.
+
+### Documentation
+
+- Updated the guide and all four screenshots to show the current Players, Groups, and Settings views.
+
 ## 1.4.10 - 09-Dec-2026 — Reliable search and listing drafts
 
 - Keep overlapping Blizzard searches from replacing newer Party Finder results.
