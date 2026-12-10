@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.2 - 10-Dec-2026 — Slow search responses
+
+- Wait up to 30 seconds for Group Finder results so slow replies still populate the Players and Groups tabs.
+- Keep repeated clicks from sending another request while the current search is running. When an earlier Blizzard search is still settling, click **Search** again after it finishes.
+
 ## 1.6.1 - 10-Dec-2026 — Search protection hotfix
 
 - Stop waiting immediately when WoW blocks a Group Finder search. After a block, the addon stops sending background searches for the rest of the session. You can still click **Search** when ready.

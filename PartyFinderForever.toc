@@ -2,7 +2,7 @@
 ## Title: LFG Party Finder
 ## Category: Antrakt92
 ## Author: Antrakt
-## Version: 1.6.1
+## Version: 1.6.2
 ## Notes: Find dungeon groups and players in WoW Forever.
 ## Notes-deDE: Finde Dungeongruppen und Spieler in WoW Forever.
 ## Notes-frFR: Trouvez des groupes et des joueurs pour les donjons de WoW Forever.
