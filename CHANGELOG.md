@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1 - 10-Dec-2026 — Search protection hotfix
+
+- Stop waiting immediately when WoW blocks a Group Finder search. After a block, the addon stops sending background searches for the rest of the session. You can still click **Search** when ready.
+- Keep **Antrakt Fonts** as a required CurseForge dependency.
+
 ## 1.6.0 - 10-Dec-2026 — Localized interface and live font previews
 
 ### New

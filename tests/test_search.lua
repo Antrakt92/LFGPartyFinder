@@ -4,6 +4,7 @@ local addon = {}
 local requests, timers, visibleIDs, results = {}, {}, {}, {}
 local level, combat, clock = 32, false, 0
 local searchRejected, searchFailedInline, searchReceivedInline = false, false, false
+local blockedSearchEvent, blockedAddon
 local activities = {
     [10] = { shortName = "", groupFinderActivityGroupID = 0, orderIndex = 0, fullName = "Eligible dungeon", minLevelSuggestion = 20, maxLevelSuggestion = 60, maxNumPlayers = 5 },
     [20] = { shortName = "", groupFinderActivityGroupID = 0, orderIndex = 0, fullName = "Higher dungeon", minLevelSuggestion = 33, maxLevelSuggestion = 60 },
@@ -63,6 +64,10 @@ C_LFGList = {
     GetSearchResultPlayerInfo = function() return { classFilename = "MAGE" } end,
     Search = function(category, _, _, languages, _, _, ids)
         requests[#requests + 1] = { category = category, ids = ids, languages = languages }
+        if blockedSearchEvent then
+            fire(blockedSearchEvent, blockedAddon or "PartyFinderForever", "UNKNOWN()")
+            return
+        end
         if searchRejected then return false end
         if searchReceivedInline then fire("LFG_LIST_SEARCH_RESULTS_RECEIVED") end
         if searchFailedInline then fire("LFG_LIST_SEARCH_FAILED") end
@@ -1329,5 +1334,36 @@ C_LFGList.GetAvailableActivities = visibleActivities
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(addon.players[1].target and addon.SearchReceivedAt() == uncertainReceipt and not addon.status,
     "recovering the catalog on owned results restores actions and the actual receipt time")
+
+-- Blizzard can block a queued call and return nil without emitting a search result.
+blockedSearchEvent, blockedAddon = "ADDON_ACTION_BLOCKED", "AnotherAddon"
+assert(addon.Search() and addon.status == "Searching…", "a refusal attributed to another addon does not cancel our search")
+blockedSearchEvent, blockedAddon = nil, nil
+receive(301)
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+local interrupted = 0
+assert(addon.Search(function() return true end, function() interrupted = interrupted + 1 end))
+blockedSearchEvent = "ADDON_ACTION_BLOCKED"
+receive(301)
+blockedSearchEvent = nil
+assert(interrupted == 1 and addon.status == "Click Search to refresh.", "a protected call is rejected immediately")
+before = #requests
+assert(not addon.Search(function() return true end) and #requests == before, "another open cannot repeat the protected call")
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+assert(addon.Search())
+receive(301)
+advance(7)
+assert(#requests == before + 1, "queued clicks stop auto-dispatching after a protected refusal")
+assert(addon.Search() and #requests == before + 2, "an explicit click can still search")
+assert(not addon.Search(function() return true end) and addon.status == "Searching…",
+    "an automatic opening attempt does not overwrite the status of an explicit search")
+receive(301)
+assert(#addon.players == 1 and not addon.status)
+
+blockedSearchEvent = "ADDON_ACTION_FORBIDDEN"
+assert(not addon.Search() and addon.status == "Group Finder refused the search.", "a blocked explicit click reports failure without timing out")
+blockedSearchEvent = nil
+assert(not addon.Search(function() return true end) and addon.status == "Group Finder refused the search.",
+    "an automatic attempt does not hide an explicit client refusal")
 
 print("Passed search ownership, late results, queued changes, refresh isolation, DB normalization and retry bounds")

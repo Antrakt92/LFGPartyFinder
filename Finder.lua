@@ -1,8 +1,9 @@
-local _, addon = ...
+local addonName, addon = ...
 local read, L = addon.Read, addon.TranslateCommitted
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
+local backgroundSearchBlocked
 local ProcessSearchCompletion, searchEvents, searchReceivedAt, deferredOwnedCompletions
 local searchTimeout, searchDrainGrace = 6, 1
 local listingPending, uncertainCreate, deferredQuickRoleRestore
@@ -398,7 +399,7 @@ local function DispatchQueuedSearch()
         queuedSearch = nil
         local canDispatch = request.canDispatch or request.canRetry
         if not canDispatch or canDispatch() then
-            local accepted = addon.Search(request.canRetry, request.onInterrupted)
+            local accepted = addon.Search(request.canRetry, request.onInterrupted, true)
             if not accepted and request.onInterrupted then request.onInterrupted() end
         else
             addon.status = "Click Search to refresh."
@@ -447,7 +448,15 @@ local function ConsumeUnownedSearchCompletion()
     return true
 end
 
-function addon.Search(canRetry, onInterrupted)
+function addon.Search(canRetry, onInterrupted, deferred)
+    local background = deferred or canRetry ~= nil
+    if backgroundSearchBlocked and background then
+        if deferred and not pending then
+            addon.status = PreviousResultsStatus()
+            changed()
+        end
+        return false
+    end
     if InCombatLockdown() then
         local olderRequest = pending or openingRetry
         if olderRequest then olderRequest.keepStatus = true end
@@ -487,6 +496,12 @@ function addon.Search(canRetry, onInterrupted)
     pending, callingSearch = request, request
     local ok, result = pcall(C_LFGList.Search, category, 0, 0, SearchLanguageFilter(), false, nil, ids)
     callingSearch = nil
+    if request.blocked then
+        pending = nil
+        addon.status = background and PreviousResultsStatus() or "Group Finder refused the search."
+        changed()
+        return false
+    end
     if request.failed then
         ProcessSearchCompletion(false, request, nil, true)
         return false
@@ -871,7 +886,7 @@ local function FinishSearch(request, snapshot)
                 addon.status = "Search will resume after combat."
                 changed()
             else
-                local accepted = addon.Search(nil, request.onInterrupted)
+                local accepted = addon.Search(nil, request.onInterrupted, true)
                 if not accepted and request.onInterrupted then request.onInterrupted() end
             end
         else
@@ -1459,9 +1474,17 @@ events:RegisterEvent("PARTY_LEADER_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_LOGOUT")
 events:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+events:RegisterEvent("ADDON_ACTION_BLOCKED")
+events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 local repaintPending
 events:SetScript("OnEvent", function(_, event, ...)
-    if event == "INVITE_TO_PARTY_CONFIRMATION" or event == "INVITE_TRAVEL_PASS_CONFIRMATION" then
+    if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
+        -- The client can return nil for both a successful search and a protection refusal.
+        if callingSearch and read((...), "string") == addonName then
+            callingSearch.blocked = true
+            backgroundSearchBlocked = true
+        end
+    elseif event == "INVITE_TO_PARTY_CONFIRMATION" or event == "INVITE_TRAVEL_PASS_CONFIRMATION" then
         if inviteAttempt then inviteAttempt.needsConfirmation = true end
     elseif event == "PLAYER_REGEN_ENABLED" then
         DispatchQueuedSearch()
