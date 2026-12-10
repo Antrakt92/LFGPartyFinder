@@ -48,11 +48,12 @@ end
 local function ShowTooltip()
     local tooltip = Tooltip()
     if tooltip == ownTooltip then
-        local font = addon.SelectedFont() or addon.DefaultFont()
         for line = 1, tooltip:NumLines() do
             local label = _G["LFGPartyFinderTooltipTextLeft" .. line]
-            addon.TrackFont(label, nil, true)
-            addon.PaintFont(label, font)
+            if label then
+                addon.TrackFont(label, nil, true)
+                addon.PaintContentFont(label, label:GetText())
+            end
         end
     end
     tooltip:Show()
@@ -538,20 +539,25 @@ local function MeasuredTextWidth(label, fallback)
     return width and width > 0 and width or fallback
 end
 
+local function SetContentText(control, value)
+    addon.PaintContentFont(control, value)
+    control:SetText(value)
+end
+
 local function PaintCard(card, entry, index, fontPadding)
     card.entry = entry
     local color = NameColor(entry)
     card.name:SetTextColor(color.r, color.g, color.b)
-    card.name:SetText(DisplayName(entry))
+    SetContentText(card.name, DisplayName(entry))
     local width = card:GetWidth()
     local textWidth = math.max(1, width - actionWidth - 11)
     local extra = entry.listedDungeons and #entry.listedDungeons - 1 or 0
-    card.dungeon:SetText(entry.activity and entry.activity.name or L("Unknown dungeon"))
+    SetContentText(card.dungeon, entry.activity and entry.activity.name or L("Unknown dungeon"))
     card.extraDungeons:SetText(extra > 0 and ("+" .. extra) or "")
     local badgeSpace = extra > 0 and (MeasuredTextWidth(card.extraDungeons, 16) + 4) or 0
     card.dungeon:SetWidth(math.max(1, textWidth - badgeSpace))
     local zone = entry.area or L(card.members and "Unknown" or "Unknown zone")
-    card.zone:SetText(card.members and L("Leader zone: %s", zone) or zone)
+    SetContentText(card.zone, card.members and L("Leader zone: %s", zone) or zone)
     card.zone:SetWidth(textWidth)
     local tint = index % 2 == 0 and 0.012 or 0
     card:SetBackdropColor(0.101 + tint, 0.090 + tint, 0.074 + tint, 1)
@@ -956,11 +962,13 @@ function addon.Refresh()
     local label = activities[1] and activities[1].name or L("Choose dungeons")
     if #activities > 1 then label = label .. " +" .. (#activities - 1) end
     parts.activity:OverrideText(label)
+    addon.PaintContentFont(parts.activity.Text, label)
     if currentView == "settings" then RefreshCommentEditor(activities, complete) end
     local showListing = currentView ~= "settings" and (#activities > 0 or active == true or waiting ~= nil)
     parts.listingControls:SetShown(showListing)
     parts.myRoles:SetShown(currentView == "groups" or (showListing and grouped == false))
     parts.myRolesLabel:SetText(L(listedSolo and "Listed" or "My roles"))
+    parts.layoutRoleFilters()
     for _, role in ipairs(addon.roles) do
         local check = parts.roleChoices[role.key]
         check:SetChecked(roles ~= nil and roles[role.key] == true)
@@ -1363,7 +1371,7 @@ local function ShowInlineComposer(comment, post)
     end
 
     local saved = read(addon.db.listingComment, "string")
-    parts.commentReference:SetText(saved and saved:gsub("|", "||") or "")
+    SetContentText(parts.commentReference, saved and saved:gsub("|", "||") or "")
     parts.commentHint:Hide()
     pane:Show()
     parts.commentFallback:Show()
@@ -1949,7 +1957,7 @@ local function BuildListingControls(parent)
     end)
 
     local myRoles = CreateFrame("Frame", nil, parent)
-    myRoles:SetSize(135, 27)
+    myRoles:SetSize(144, 27)
     local friendly = iconCheck(controls, { icon = friendlyFlagAtlas }, "New Player Friendly", function(self)
         addon.db.listingNewPlayerFriendly = self:GetChecked() == true
     end, "Welcome players who are new to the dungeon.")
@@ -1958,11 +1966,13 @@ local function BuildListingControls(parent)
     myRoles:SetPoint("RIGHT", friendly, "LEFT", -4, 0)
     parts.myRolesLabel = text(myRoles, "My roles", "GameFontHighlightSmall")
     parts.myRolesLabel:SetPoint("LEFT")
+    parts.myRolesLabel:SetWidth(54)
+    parts.myRolesLabel:SetWordWrap(false)
     for index, role in ipairs(addon.roles) do
         local check = iconCheck(myRoles, role, role.label, function(self)
             addon.SetListingRole(role.key, self:GetChecked() == true)
         end, "Used by Fits me and when listing solo. While listed solo, the checked icons show your current listing roles.")
-        check:SetPoint("LEFT", 47 + (index - 1) * 30, 0)
+        check:SetPoint("LEFT", 56 + (index - 1) * 30, 0)
         parts.roleChoices[role.key] = check
     end
     parts.myRoles = myRoles
@@ -2103,26 +2113,32 @@ local function BuildContents()
     local groupFilter = CreateFrame("Frame", nil, header)
     groupFilter:SetSize(253, 27)
     groupFilter:SetPoint("LEFT", header, "TOPLEFT", 14, -90)
-    text(groupFilter, "Has roles", "GameFontHighlightSmall"):SetPoint("LEFT")
+    local groupLabel = text(groupFilter, "Has roles", "GameFontHighlightSmall")
+    groupLabel:SetPoint("LEFT")
     local function refreshGroupFilters()
         parts.results:SetVerticalScroll(0)
         addon.Refresh()
     end
     parts.groupRoleChecks = {}
     for index, role in ipairs(addon.roles) do
-        local check = iconCheck(groupFilter, role, "Has " .. role.label, function(self)
+        local check = iconCheck(groupFilter, role, function() return L("Has %s", L(role.label)) end, function(self)
             groupRoleFilters[role.key] = self:GetChecked() == true or nil
             refreshGroupFilters()
         end, "Shows groups with at least one of the checked roles already filled.")
         check:SetPoint("LEFT", 57 + (index - 1) * 30, 0)
         parts.groupRoleChecks[role.key] = check
     end
-    local room = button(groupFilter, "Fits me", 84, function()
+    local room = button(groupFilter, "Fits me", 91, function()
         addon.db.fitsMe = not addon.db.fitsMe
         refreshGroupFilters()
     end, 22)
     room:SetMotionScriptsWhileDisabled(true)
-    room:SetPoint("LEFT", 151, 0)
+    local roomCaption = room:GetFontString()
+    if roomCaption then
+        roomCaption:ClearAllPoints()
+        roomCaption:SetPoint("LEFT", 19, 0)
+        roomCaption:SetPoint("RIGHT", -4, 0)
+    end
     room.tick = room:CreateTexture(nil, "ARTWORK")
     room.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
     room.tick:SetSize(14, 14)
@@ -2130,6 +2146,19 @@ local function BuildContents()
     hover(room, "Fits me", "Shows groups with an opening for any of your selected roles. Select at least one role to use this filter.")
     parts.roomFilter = room
     parts.groupFilter = groupFilter
+    parts.layoutRoleFilters = function()
+        local function layout(label, checks, action, minimum, maximum)
+            local labelWidth = math.min(maximum, math.max(minimum, MeasuredTextWidth(label, minimum)))
+            label:SetWidth(labelWidth)
+            label:SetWordWrap(false)
+            for index, role in ipairs(addon.roles) do
+                checks[role.key]:SetPoint("LEFT", labelWidth + 4 + (index - 1) * 28, 0)
+            end
+            action:SetPoint("LEFT", labelWidth + 90, 0)
+        end
+        layout(filterLabel, parts.roleChecks, nearby, 54, 72)
+        layout(groupLabel, parts.groupRoleChecks, room, 49, 62)
+    end
 
     parts.classHeaders = CreateFrame("Frame", nil, header)
     parts.classHeaders:SetPoint("TOPLEFT", playersInset, -164)

@@ -53,6 +53,15 @@ choose(font, cjk.name)
 assert(sample:GetFont() == cjk.path and addon.db.interfaceFont == cjk.id)
 assert(inviteEdit:GetFont() == cjk.path)
 
+local mixed = CreateFrame("FontString")
+addon.TrackFont(mixed)
+addon.PaintContentFont(mixed, "Mage — 장군 — 龍 — Игрок")
+assert(mixed:GetFont() == addon.BaselineFont().path)
+addon.PaintContentFont(mixed, "Mage")
+assert(mixed:GetFont() == cjk.path, "a pooled label returns to the selected font")
+addon.PaintContentFont(mixed, "Comment: |Kt874|k")
+assert(mixed:GetFont() == addon.BaselineFont().path, "protected comments use the widest font without decoding the token")
+
 language:OpenMenu()
 choose(language, "Русский")
 assert(addon.InterfaceLanguage() == "ruRU")
@@ -73,6 +82,8 @@ assert(inviteEdit:GetFont() ~= cjk.path)
 AntraktFonts.GetCatalog = function() error("unavailable") end
 loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
 assert(addon.SelectedFont() == nil and addon.db.interfaceFont == cjk.id)
+addon.PaintContentFont(mixed, "Mage")
+assert(mixed:GetFont() == "Blizzard.ttf", "automatic font is restored on loss of the provider")
 
 local traditional = fontRecord("traditional", "Traditional sample", { region = "zhTW", hant = true })
 AntraktFonts.GetCatalog = function() return { formatMajor = 1, fonts = { cjk, traditional } } end

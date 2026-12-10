@@ -38,7 +38,7 @@ Settings|Einstellungen|Paramètres|Impostazioni|Ajustes|Configurações|Наст
 Search|Suchen|Rechercher|Cerca|Buscar|Buscar|Поиск|검색|搜索|搜尋
 Choose dungeons|Dungeons wählen|Choisir des donjons|Scegli spedizioni|Elegir mazmorras|Escolher masmorras|Выбрать подземелья|던전 선택|选择地下城|選擇地城
 Find roles|Rollen|Rôles ciblés|Cerca ruoli|Buscar rol|Buscar função|Ищу роли|찾는 역할|查找职责|搜尋職責
-Has roles|Besetzt|Rôles présents|Ruoli presenti|Ya tiene|Já tem|Есть роли|포함 역할|已有职责|已有職責
+Has roles|Besetzt|Déjà là|Già presenti|Ya tiene|Já tem|Есть роли|포함 역할|已有职责|已有職責
 My roles|Meine Rollen|Mes rôles|I miei ruoli|Mis roles|Minhas funções|Мои роли|내 역할|我的职责|我的職責
 List Me|Eintragen|M’inscrire|Iscrivimi|Anotarme|Inscrever-me|В список|등록|登记自己|登記自己
 List Party|Gruppe melden|Inscrire groupe|Iscrivi gruppo|Anotar grupo|Inscrever grupo|Записать группу|파티 등록|登记队伍|登記隊伍
@@ -49,7 +49,7 @@ Unlisting…|Austragen…|Retrait…|Rimozione…|Retirando…|Retirando…|Сн
 Fits me|Passt|Place libre|Posto per me|Hay sitio|Tem vaga|Есть место|내 자리 있음|有我的位置|有我的位置
 Nearby only|Nur in Nähe|À proximité|Solo vicini|Solo cerca|Só próximos|Только рядом|근처만|只看附近|只看附近
 %d nearby|%d in der Nähe|À proximité : %d|Nelle vicinanze: %d|Cerca: %d|Próximos: %d|Рядом: %d|근처 %d명|附近 %d 人|附近 %d 人
-Search languages|Suchsprachen|Langues de recherche|Lingue di ricerca|Idiomas de búsqueda|Idiomas da busca|Языки поиска|검색 언어|搜索语言|搜尋語言
+Search languages|Suchsprachen|Langues LFG|Lingue LFG|Idiomas LFG|Idiomas LFG|Языки поиска|검색 언어|搜索语言|搜尋語言
 All languages|Alle Sprachen|Toutes les langues|Tutte le lingue|Todos los idiomas|Todos os idiomas|Все языки|모든 언어|所有语言|所有語言
 %d selected|%d ausgewählt|Sélection : %d|Selezionate: %d|Selección: %d|Selecionados: %d|Выбрано: %d|%d개 선택|已选 %d 项|已選 %d 項
 Interface language|Oberflächensprache|Langue de l’interface|Lingua dell’interfaccia|Idioma de la interfaz|Idioma da interface|Язык интерфейса|인터페이스 언어|界面语言|介面語言
@@ -122,6 +122,7 @@ Show all levels|Alle Stufen anzeigen|Afficher tous les niveaux|Mostra tutti i li
 No dungeons for this level|Keine Dungeons für diese Stufe|Aucun donjon à ce niveau|Nessuna spedizione per questo livello|Sin mazmorras para este nivel|Nenhuma masmorra neste nível|Нет подземелий для этого уровня|이 레벨에 맞는 던전 없음|当前等级没有地下城|目前等級沒有地城
 Wait for the dungeon list to load.|Warte, bis die Dungeonliste geladen ist.|Attendez le chargement de la liste des donjons.|Attendi il caricamento delle spedizioni.|Espera a que se cargue la lista de mazmorras.|Aguarde a lista de masmorras carregar.|Дождитесь загрузки списка подземелий.|던전 목록이 로드될 때까지 기다리세요.|请等待地下城列表加载。|請等待地城清單載入。
 Show %s|%s anzeigen|Afficher : %s|Mostra: %s|Mostrar: %s|Mostrar: %s|Показывать: %s|%s 표시|显示：%s|顯示：%s
+Has %s|Besetzt: %s|Déjà présent : %s|Già presente: %s|Ya tiene: %s|Já tem: %s|Уже есть: %s|포함: %s|已有：%s|已有：%s
 Previous classes|Vorherige Klassen|Classes précédentes|Classi precedenti|Clases anteriores|Classes anteriores|Предыдущие классы|이전 직업|上一页职业|上一頁職業
 Next classes|Nächste Klassen|Classes suivantes|Classi successive|Clases siguientes|Próximas classes|Следующие классы|다음 직업|下一页职业|下一頁職業
 Click to show or hide this class in Players and Groups.|Zeigt oder verbirgt diese Klasse bei Spielern und Gruppen.|Affiche ou masque cette classe dans Joueurs et Groupes.|Mostra o nasconde la classe in Giocatori e Gruppi.|Muestra u oculta la clase en Jugadores y Grupos.|Exibe ou oculta a classe em Jogadores e Grupos.|Показывает или скрывает этот класс в игроках и группах.|플레이어와 파티에서 이 직업을 표시하거나 숨깁니다.|在玩家和队伍中显示或隐藏此职业。|在玩家和隊伍中顯示或隱藏此職業。

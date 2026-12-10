@@ -54,7 +54,9 @@ local function readFonts()
             and font.path == fontRoot .. font.file
             and supports(font, addon.InterfaceLanguage()) and supports(font, clientLanguage()) then
             seen[font.id] = true
-            result[#result + 1] = { id = font.id, name = font.name, path = font.path }
+            result[#result + 1] = { id = font.id, name = font.name, path = font.path,
+                cyrillic = font.cyrillic == true, hans = font.hans == true,
+                hant = font.hant == true, hangul = font.hangul == true }
         end
     end
     return result
@@ -70,6 +72,7 @@ end
 
 function addon.SelectedFont()
     local id = addon.db and addon.db.interfaceFont
+    if not id then return end
     if id == baseline.id then return baseline end
     for _, font in ipairs(addon.FontChoices()) do
         if font.id == id then return font end
@@ -83,6 +86,28 @@ end
 
 function addon.BaselineFont()
     return baseline
+end
+
+local function fontForText(value, font)
+    if not value or font == baseline then return font end
+    -- The contents of a Blizzard K-string are only available to the renderer.
+    if value:find("|K[rt]%d+|k") then return baseline end
+    local coverage = font or {}
+    for leading, second, third in value:gmatch("([\208-\211\225-\239])([\128-\191])([\128-\191]?)") do
+        local first, nextByte = leading:byte(), second:byte()
+        if first < 224 then
+            if not coverage.cyrillic then return baseline end
+        elseif third ~= "" then
+            local point = (first % 16) * 4096 + (nextByte % 64) * 64 + third:byte() % 64
+            if (point >= 0x1100 and point <= 0x11FF or point >= 0x3130 and point <= 0x318F
+                or point >= 0xAC00 and point <= 0xD7FF) and not coverage.hangul then
+                return baseline
+            end
+            if (point >= 0x3400 and point <= 0x9FFF or point >= 0xF900 and point <= 0xFAFF)
+                and not (coverage.hans and coverage.hant) then return baseline end
+        end
+    end
+    return font
 end
 
 function addon.PaintFont(control, font)
@@ -104,6 +129,17 @@ function addon.PaintFont(control, font)
     end
 end
 
+function addon.PaintContentFont(control, value)
+    local original = fonts[control]
+    if not original then return end
+    original.content = read(value, "string")
+    local font = fontForText(original.content, addon.SelectedFont() or addon.DefaultFont())
+    if original.contentFont ~= font then
+        original.contentFont = font
+        addon.PaintFont(control, font)
+    end
+end
+
 function addon.TrackFont(control, object, previewOnly)
     if not control or fonts[control] or not control.GetFont or not control.SetFont then return end
     local path, size, flags = control:GetFont()
@@ -119,6 +155,10 @@ function addon.RefreshAppearance()
     catalog = nil
     local font = addon.SelectedFont() or addon.DefaultFont()
     for control, original in pairs(fonts) do
-        if not original.previewOnly then addon.PaintFont(control, font) end
+        if not original.previewOnly then
+            local effective = fontForText(original.content, font)
+            original.contentFont = effective
+            addon.PaintFont(control, effective)
+        end
     end
 end
