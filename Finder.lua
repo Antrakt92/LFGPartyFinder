@@ -1,5 +1,5 @@
 local _, addon = ...
-local read, L = addon.Read, addon.Translate
+local read, L = addon.Read, addon.TranslateCommitted
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain

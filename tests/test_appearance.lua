@@ -2,7 +2,11 @@ local root = arg[1] or "."
 local clientLanguage = "zhCN"
 GetLocale = function() return clientLanguage end
 PartyFinderForeverDB = { askText = "", searchLanguages = { ruRU = true }, listingComment = "备注 — сохранён" }
-local addon, frames, _, _, _, loader = assert(loadfile(root .. "/tests/window_fixture.lua"))(root)
+local addon, frames, deferred, _, _, loader = assert(loadfile(root .. "/tests/window_fixture.lua"))(root)
+
+local function tick()
+    while #deferred > 0 do table.remove(deferred, 1)() end
+end
 
 local function find(kind, value)
     for _, frame in ipairs(frames) do
@@ -13,7 +17,7 @@ end
 
 local function choose(dropdown, value)
     for _, option in ipairs(dropdown.options) do
-        if option.label == value then option.click(option.id); dropdown:CloseMenu(); return end
+        if option.label == value then option.click(option.id); dropdown:CloseMenu(); tick(); return end
     end
     error("missing option " .. value)
 end
@@ -44,19 +48,25 @@ loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
 font:OpenMenu()
 assert(#font.options == 3 and font.options[3].label == cjk.name)
 font.options[3].enter()
+assert(inviteEdit:GetFont() == "Blizzard.ttf", "menu callbacks must not repaint live widgets")
+tick()
 assert(sample:GetFont() == cjk.path and addon.db.interfaceFont == nil)
 assert(inviteEdit:GetFont() == cjk.path, "hover previews the font on settings controls")
 font.options[2].enter()
 font.options[3].leave()
+tick()
 assert(inviteEdit:GetFont() == addon.BaselineFont().path, "a stale leave cannot undo the next hover")
 font.options[2].leave()
+tick()
 assert(inviteEdit:GetFont() == "Blizzard.ttf" and addon.db.interfaceFont == nil)
 font.options[3].enter()
 local previousOption = font.options[3]
 font:CloseMenu()
+tick()
 assert(sample:GetFont() ~= cjk.path)
 assert(inviteEdit:GetFont() == "Blizzard.ttf")
 previousOption.enter()
+tick()
 assert(inviteEdit:GetFont() == "Blizzard.ttf", "a closed menu cannot start a preview")
 font:OpenMenu()
 font.options[3].enter()
@@ -65,8 +75,10 @@ assert(sample:GetFont() == cjk.path and addon.db.interfaceFont == cjk.id)
 assert(inviteEdit:GetFont() == cjk.path)
 font:OpenMenu()
 font.options[1].enter()
+tick()
 assert(inviteEdit:GetFont() == "Blizzard.ttf" and addon.db.interfaceFont == cjk.id)
 font:CloseMenu()
+tick()
 assert(inviteEdit:GetFont() == cjk.path, "closing the preview of Automatic restores the saved font")
 
 local mixed = CreateFrame("FontString")
@@ -77,6 +89,25 @@ addon.PaintContentFont(mixed, "Mage")
 assert(mixed:GetFont() == cjk.path, "a pooled label returns to the selected font")
 addon.PaintContentFont(mixed, "Comment: |Kt874|k")
 assert(mixed:GetFont() == addon.BaselineFont().path, "protected comments use the widest font without decoding the token")
+
+language:OpenMenu()
+local russian
+for _, option in ipairs(language.options) do
+    if option.label == "Русский" then russian = option; break end
+end
+assert(russian)
+local savedMessage = addon.ListingMessage("inviteText")
+russian.enter()
+assert(addon.Translate("Settings") == "设置")
+tick()
+find("Button", "Настройки")
+assert(addon.InterfaceLanguage() == "zhCN" and addon.db.interfaceLanguage == nil)
+assert(inviteEdit:GetText() == savedMessage and addon.ListingMessage("inviteText") == savedMessage)
+assert(sample:GetFont() == addon.BaselineFont().path)
+language:CloseMenu()
+tick()
+find("Button", "设置")
+assert(sample:GetFont() == cjk.path)
 
 language:OpenMenu()
 choose(language, "Русский")

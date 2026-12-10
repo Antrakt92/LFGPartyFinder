@@ -91,7 +91,8 @@ client. The addon is standalone and is built for WoW Forever 1.60.1.
 - **Search languages.** All supported languages are enabled by default. The search
   uses the listings available in your WoW session.
 - **Interface language.** Settings follows the game language by default. You can
-  pick another language for the addon without changing search filters. Dungeon
+  preview another language by hovering over it and click to save the choice
+  without changing search filters. Dungeon
   names, player names, and other game data are displayed as supplied by WoW.
 - **Fonts.** Automatic uses Blizzard fonts and falls back to the included
   Antrakt UI Sans when the selected interface language needs a different script.

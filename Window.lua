@@ -51,7 +51,7 @@ local function ShowTooltip()
         for line = 1, tooltip:NumLines() do
             local label = _G["LFGPartyFinderTooltipTextLeft" .. line]
             if label then
-                addon.TrackFont(label, nil, true)
+                addon.TrackFont(label, true)
                 addon.PaintContentFont(label, label:GetText())
             end
         end
@@ -82,7 +82,7 @@ local function button(parent, label, width, action, height)
     control:GetHighlightTexture():SetVertexColor(0.89, 0.75, 0.39, 0.16)
     control:SetText(L(label))
     if label ~= "" then labels[control] = label end
-    addon.TrackFont(control:GetFontString(), GameFontHighlightSmall)
+    addon.TrackFont(control:GetFontString())
     control:SetScript("OnClick", action)
     return control
 end
@@ -109,7 +109,7 @@ end
 
 local function text(parent, label, style, previewOnly)
     local control = parent:CreateFontString(nil, "ARTWORK", style or "GameFontNormal")
-    addon.TrackFont(control, _G[style or "GameFontNormal"], previewOnly)
+    addon.TrackFont(control, previewOnly)
     control:SetJustifyH("LEFT")
     control:SetText(L(label))
     if label ~= "" then labels[control] = label end
@@ -147,7 +147,7 @@ local function SearchDropdown(parent, label, width, alignRight)
     if dropdown.Background then dropdown.Background:Hide() end
     if dropdown.Arrow then dropdown.Arrow:Hide() end
     if dropdown.Text then
-        addon.TrackFont(dropdown.Text, dropdown.Text.GetFontObject and dropdown.Text:GetFontObject())
+        addon.TrackFont(dropdown.Text)
         dropdown.Text:ClearAllPoints()
         dropdown.Text:SetPoint("LEFT", alignRight and 26 or 8, 0)
         dropdown.Text:SetPoint("RIGHT", -22, 0)
@@ -904,7 +904,7 @@ function addon.Refresh()
     parts.toolbar:SetShown(currentView ~= "settings")
     for key, tab in pairs(parts.tabs) do paintButton(tab, key == currentView) end
 
-    local playerLabel, groupLabel = L("Players"), L("Groups")
+    local playerSuffix, groupSuffix = "", ""
     local grouped, active, waiting = addon.ListingState()
     local listedSolo = grouped == false and active == true
     local roles
@@ -940,16 +940,18 @@ function addon.Refresh()
             end
         end
         if addon.db.nearbyOnly then playerCount = nearbyCount end
-        if completeResults or playerCount > 0 then playerLabel = playerLabel .. " (" .. playerCount .. ")" end
+        if completeResults or playerCount > 0 then playerSuffix = " (" .. playerCount .. ")" end
     end
     parts.nearbyFilter:SetText(nearbyCount and L("%d nearby", nearbyCount) or L("Nearby only"))
     parts.nearbyFilter.tick:SetShown(addon.db.nearbyOnly)
     paintButton(parts.nearbyFilter, addon.db.nearbyOnly)
     if addon.groups and (completeResults or #parts.visibleGroups > 0) then
-        groupLabel = groupLabel .. " (" .. #parts.visibleGroups .. ")"
+        groupSuffix = " (" .. #parts.visibleGroups .. ")"
     end
-    parts.tabs.players:SetText(playerLabel)
-    parts.tabs.groups:SetText(groupLabel)
+    parts.tabs.players.countSuffix = playerSuffix
+    parts.tabs.groups.countSuffix = groupSuffix
+    parts.tabs.players:SetText(L("Players") .. playerSuffix)
+    parts.tabs.groups:SetText(L("Groups") .. groupSuffix)
 
     local available, complete = addon.Activities()
     local activities, automatic = addon.SelectedActivities(available, complete)
@@ -1691,21 +1693,22 @@ local function BuildSettings(parent)
     sample:SetPoint("RIGHT", font, "LEFT", -8, 0)
     sample:SetWordWrap(false)
 
-    local hoveredOption
+    local hovered, queued, commitPending
     local function paintSample()
         sample:SetText(L("Font preview") .. " · 123")
         addon.PaintFont(sample, addon.EffectiveFont())
     end
-    local function clearPreview()
-        if not hoveredOption then return end
-        hoveredOption = nil
-        addon.SetFontPreview(nil)
-        paintSample()
+    local function paintLabels()
+        for control, key in pairs(labels) do
+            if control ~= parts.createListing and control ~= parts.nearbyFilter and control ~= parts.myRolesLabel then
+                control:SetText(L(key) .. (control.countSuffix or ""))
+            end
+        end
     end
     local function refreshAppearance()
-        hoveredOption = nil
+        hovered = nil
         addon.RefreshAppearance()
-        for control, key in pairs(labels) do control:SetText(L(key)) end
+        paintLabels()
         for key, edit in pairs(templates) do
             if addon.db[key] == nil then edit:SetText(addon.ListingMessage(key)) end
         end
@@ -1721,17 +1724,52 @@ local function BuildSettings(parent)
         addon.Refresh()
     end
     parts.refreshAppearance = refreshAppearance
+
+    -- Let the native menu finish hover/selection processing before changing live widgets.
+    local function queueAppearance()
+        if queued then return end
+        queued = true
+        C_Timer.After(0, function()
+            queued = nil
+            if commitPending then
+                commitPending = nil
+                refreshAppearance()
+                return
+            end
+            if hovered and (not pane:IsVisible() or not hovered.owner:IsMenuOpen()) then hovered = nil end
+            addon.SetAppearancePreview(hovered and hovered.language, hovered and hovered.font)
+            paintLabels()
+            paintSample()
+        end)
+    end
+    local function clearPreview(owner, option)
+        if not hovered or owner and hovered.owner ~= owner or option and hovered.option ~= option then return end
+        hovered = nil
+        queueAppearance()
+    end
+    local function previewOption(owner, option, locale, face)
+        option:SetOnEnter(function()
+            if not owner:IsMenuOpen() then return end
+            hovered = { owner = owner, option = option, language = locale, font = face }
+            queueAppearance()
+        end)
+        option:SetOnLeave(function() clearPreview(owner, option) end)
+    end
     language:SetupMenu(function(_, menu)
         local function selected(code) return (addon.db.interfaceLanguage or "auto") == code end
         local function selectLanguage(code)
             addon.db.interfaceLanguage = code ~= "auto" and code or nil
-            refreshAppearance()
+            commitPending = true
+            queueAppearance()
         end
-        StyleSearchOption(menu:CreateRadio(L("Game language"), selected, selectLanguage, "auto"), selected, nil, nil, true)
+        local automatic = menu:CreateRadio(L("Game language"), selected, selectLanguage, "auto")
+        StyleSearchOption(automatic, selected, nil, nil, true)
+        previewOption(language, automatic, "auto")
         menu:CreateDivider()
         for _, locale in ipairs(addon.searchLocales) do
             local option = menu:CreateRadio(locale[2], selected, selectLanguage, locale[1])
             StyleSearchOption(option, selected, nil, nil, true)
+            previewOption(language, option, locale[1])
         end
     end)
     font:SetupMenu(function(_, menu)
@@ -1742,20 +1780,13 @@ local function BuildSettings(parent)
         end
         local function selectFont(choice)
             addon.db.interfaceFont = choice and choice.id
-            refreshAppearance()
+            commitPending = true
+            queueAppearance()
         end
         local function addOption(label, choice)
             local option = menu:CreateRadio(label, selected, selectFont, choice)
             StyleSearchOption(option, selected)
-            option:SetOnEnter(function()
-                if not font:IsMenuOpen() then return end
-                hoveredOption = option
-                addon.SetFontPreview(choice or false)
-                paintSample()
-            end)
-            option:SetOnLeave(function()
-                if hoveredOption == option then clearPreview() end
-            end)
+            previewOption(font, option, nil, choice or false)
         end
         addOption(L("Automatic"))
         addOption(addon.BaselineFont().name, addon.BaselineFont())
@@ -1766,8 +1797,9 @@ local function BuildSettings(parent)
             for _, choice in ipairs(choices) do addOption(choice.name, choice) end
         end
     end)
-    font:RegisterCallback("OnMenuClose", clearPreview)
-    pane:HookScript("OnHide", clearPreview)
+    language:RegisterCallback("OnMenuClose", function() clearPreview(language) end)
+    font:RegisterCallback("OnMenuClose", function() clearPreview(font) end)
+    pane:HookScript("OnHide", function() clearPreview() end)
     local chosen = addon.db.interfaceLanguage
     for _, locale in ipairs(addon.searchLocales) do
         if locale[1] == chosen then language:OverrideText(locale[2]); break end
@@ -1806,7 +1838,7 @@ local function BuildSettings(parent)
         edit:SetAutoFocus(false)
         edit:SetMaxLetters(255)
         templates[key] = edit
-        addon.TrackFont(edit, edit.GetFontObject and edit:GetFontObject())
+        addon.TrackFont(edit)
         edit:SetText(addon.ListingMessage(key))
         edit:SetScript("OnTextChanged", function(self, fromUser)
             if fromUser then addon.db[key] = self:GetText() end

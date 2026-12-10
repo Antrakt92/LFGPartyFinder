@@ -39,6 +39,10 @@ function methods:GetHighlightTexture() return self:CreateTexture() end
 function methods:SetText(label) self.label = label end
 function methods:GetText() return self.label or "" end
 function methods:GetFont() return self.fontPath or "Blizzard.ttf", self.fontSize or 11, self.fontFlags or "" end
+function methods:GetFontObject() return self end
+function methods:SetFontObject()
+    assert(self.kind ~= "EditBox", "Forever may crash when restoring an edit box's FontObject")
+end
 function methods:SetFont(path, size, flags)
     if path == _G.rejectedTestFont then return false end
     self.fontPath, self.fontSize, self.fontFlags = path, size, flags

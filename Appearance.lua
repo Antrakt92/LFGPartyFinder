@@ -7,7 +7,7 @@ local regional = { ruRU = "cyrillic", zhCN = "hans", zhTW = "hant", koKR = "hang
 local localeAliases = { enGB = "enUS" }
 local translations = addon.translations
 local fonts = setmetatable({}, { __mode = "k" })
-local catalog, previewFont
+local catalog, previewFont, previewLanguage
 
 local function clientLanguage()
     local code = GetLocale and GetLocale() or "enUS"
@@ -20,11 +20,19 @@ function addon.InterfaceLanguage()
     return translations[saved] and saved or clientLanguage()
 end
 
-function addon.Translate(key, ...)
+local function translate(locale, key, ...)
     if not key then return end
-    local value = translations[addon.InterfaceLanguage()][key] or key
+    local value = translations[locale][key] or key
     if select("#", ...) == 0 then return value end
     return value:format(...)
+end
+
+function addon.Translate(key, ...)
+    return translate(previewLanguage or addon.InterfaceLanguage(), key, ...)
+end
+
+function addon.TranslateCommitted(key, ...)
+    return translate(addon.InterfaceLanguage(), key, ...)
 end
 
 local function supports(font, code)
@@ -80,7 +88,7 @@ function addon.SelectedFont()
 end
 
 function addon.DefaultFont()
-    local locale = addon.InterfaceLanguage()
+    local locale = previewLanguage or addon.InterfaceLanguage()
     if regional[locale] and locale ~= clientLanguage() then return baseline end
 end
 
@@ -90,6 +98,9 @@ end
 
 function addon.EffectiveFont()
     if previewFont == false then return addon.DefaultFont() end
+    if previewLanguage and regional[previewLanguage] ~= regional[addon.InterfaceLanguage()] then
+        return baseline
+    end
     return previewFont or addon.SelectedFont() or addon.DefaultFont()
 end
 
@@ -118,20 +129,20 @@ end
 function addon.PaintFont(control, font)
     local original = fonts[control]
     if not original then return end
+    local path, size, flags = control:GetFont()
+    local unchangedMetrics = read(size, "number") == original.size and (read(flags, "string") or "") == original.flags
+    local function apply(target)
+        if target == original.path and unchangedMetrics and read(path, "string") == target then return true end
+        local ok, applied = pcall(control.SetFont, control, target, original.size, original.flags)
+        return ok and applied
+    end
     if font then
-        local ok, applied = pcall(control.SetFont, control, font.path, original.size, original.flags)
-        if ok and applied then return end
+        if apply(font.path) then return end
         local fallback = addon.DefaultFont()
-        if fallback and fallback ~= font then
-            ok, applied = pcall(control.SetFont, control, fallback.path, original.size, original.flags)
-            if ok and applied then return end
-        end
+        if fallback and fallback ~= font and apply(fallback.path) then return end
     end
-    if original.object then
-        control:SetFontObject(original.object)
-    else
-        control:SetFont(original.path, original.size, original.flags)
-    end
+    -- Restoring an edit box's returned FontObject can recurse inside Forever.
+    apply(original.path)
 end
 
 function addon.PaintContentFont(control, value)
@@ -145,11 +156,11 @@ function addon.PaintContentFont(control, value)
     end
 end
 
-function addon.TrackFont(control, object, previewOnly)
+function addon.TrackFont(control, previewOnly)
     if not control or fonts[control] or not control.GetFont or not control.SetFont then return end
     local path, size, flags = control:GetFont()
     if not read(path, "string") or not read(size, "number") then return end
-    fonts[control] = { path = path, size = size, flags = flags or "", object = object, previewOnly = previewOnly }
+    fonts[control] = { path = path, size = size, flags = flags or "", previewOnly = previewOnly }
     if not previewOnly then
         local font = addon.EffectiveFont()
         if font then addon.PaintFont(control, font) end
@@ -167,13 +178,14 @@ local function ApplyFonts()
     end
 end
 
-function addon.SetFontPreview(font)
-    if font == previewFont then return end
-    previewFont = font
+function addon.SetAppearancePreview(language, font)
+    if language == "auto" then language = clientLanguage() end
+    if font == previewFont and language == previewLanguage then return end
+    previewFont, previewLanguage = font, language
     ApplyFonts()
 end
 
 function addon.RefreshAppearance()
-    catalog, previewFont = nil, nil
+    catalog, previewFont, previewLanguage = nil, nil, nil
     ApplyFonts()
 end
