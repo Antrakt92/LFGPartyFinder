@@ -53,9 +53,11 @@ Install through [CurseForge](https://www.curseforge.com/wow/addons/party-finder-
 For a manual install, download the packaged ZIP under **Assets** in the
 [latest release](https://github.com/Antrakt92/LFGPartyFinder/releases/latest).
 Extract the `PartyFinderForever` folder into `Interface/AddOns` in your WoW Forever
-client. Install [Antrakt Fonts 1.3.0 or later for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts)
-in the same client and keep both addons enabled. LFG Party Finder requires it
-to load in WoW Forever 1.60.1. The CurseForge app installs both packages.
+client. The CurseForge app also installs
+[Antrakt Fonts for Forever](https://www.curseforge.com/wow/addons/antrakt-fonts).
+For a manual install, add Antrakt Fonts 1.3.0 or later for the shared font
+collection and broader multilingual coverage. LFG runs with Blizzard fonts
+when Antrakt Fonts is absent or disabled.
 
 ## Getting started
 
@@ -98,7 +100,8 @@ to load in WoW Forever 1.60.1. The CurseForge app installs both packages.
   names, player names, and other game data are displayed as supplied by WoW.
 - **Fonts.** Automatic uses Blizzard fonts. The addon uses the shared Antrakt UI
   Sans for multilingual names and comments and when the selected interface
-  language needs a different script. Hover over a compatible font to preview it across the addon.
+  language needs a different script and Antrakt Fonts supplies the shared face.
+  Hover over a compatible font to preview it across the addon.
   Move away to restore your saved font, or click to keep the previewed font.
   Antrakt Fonts includes the [font's license notices and source recipe](https://github.com/Antrakt92/AntraktFonts/tree/3bcd777c20a2b0d01ec7631fb58a1cd578a73124/baseline).
 

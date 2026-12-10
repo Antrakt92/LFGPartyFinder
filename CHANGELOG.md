@@ -1,10 +1,10 @@
 # Changelog
 
-## 2.0.0 - 10-Dec-2026 — Smaller download and shared fonts
+## 1.6.3 - 10-Dec-2026 — Smaller download and shared fonts
 
 - Use Antrakt UI Sans from Antrakt Fonts for multilingual names, comments and interface text that needs broader character coverage. The LFG download no longer includes a separate copy of the font.
 - Keep the Blizzard font as the automatic choice and preserve saved font selections when updating.
-- Require Antrakt Fonts in WoW as well as on CurseForge. For manual installs, install the Forever build of Antrakt Fonts 1.3.0 or later and enable both addons.
+- CurseForge installs Antrakt Fonts automatically. If it is absent or disabled in WoW, LFG still opens with Blizzard fonts. Manual installs can add the Forever build of Antrakt Fonts 1.3.0 or later for the shared fonts.
 
 ## 1.6.2 - 10-Dec-2026 — Slow search responses
 
