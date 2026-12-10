@@ -208,36 +208,35 @@ local function SameCardEntry(previous, current)
         and (previous.activity and previous.activity.id) == (current.activity and current.activity.id)
 end
 
-local function ActOnCard(entry)
-    local ok, reason = addon.Act(entry)
+local function ReportActionFailure(ok, reason)
     if ok == false and reason then UIErrorsFrame:AddMessage(reason, 1, 0.32, 0.24) end
 end
 
-local function DescribeCardAction(entry)
-    if entry.count ~= 1 then return "Ask to Join" end
-    if addon.ShouldSuggestInvite() then return SUGGEST_INVITE or "Suggest Invite", true end
-    return "Invite to Party", false
-end
+local cardActionLabels = {
+    invite = PARTY_INVITE or "Invite to Party",
+    suggest = SUGGEST_INVITE or "Suggest Invite",
+    request = REQUEST_INVITE or "Request Invite",
+    joinMessage = "Send join message",
+}
 
 local function OpenCardMenu(card, entry)
     if not CardCanAct(entry) then return end
     local function currentEntry()
         local current = card.entry
         if card:IsVisible() and CardCanAct(current) and SameCardEntry(entry, current) then return current end
+        ReportActionFailure(false, addon.staleListingMessage)
     end
     GameTooltip_Hide()
-    local actionLabel, wasSuggestion = DescribeCardAction(entry)
+    local action = addon.ResolveCardAction(entry)
     MenuUtil.CreateContextMenu(card, function(_, menu)
         menu:CreateTitle(entry.name)
         menu:CreateButton(SEND_MESSAGE or "Send Message", function()
             local current = currentEntry()
-            if current then addon.OpenWhisper(current) end
+            if current then ReportActionFailure(addon.OpenWhisper(current)) end
         end)
-        menu:CreateButton(actionLabel, function()
+        menu:CreateButton(cardActionLabels[action], function()
             local current = currentEntry()
-            if not current then return end
-            local _, isSuggestion = DescribeCardAction(current)
-            if isSuggestion == wasSuggestion then ActOnCard(current) end
+            if current then ReportActionFailure(addon.Act(current, action)) end
         end)
     end)
 end
@@ -246,25 +245,23 @@ local function CaptureCardPress(control, card, isActionButton)
     control:SetScript("OnMouseDown", function(self, mouseButton)
         self.pressedCardEntry = card.entry
         self.pressedCardButton = mouseButton
-        self.pressedCardSuggestion = nil
+        self.pressedCardAction = nil
         if isActionButton and mouseButton == "LeftButton" and CardCanAct(card.entry) then
-            local _, suggestion = DescribeCardAction(card.entry)
-            self.pressedCardSuggestion = suggestion
+            self.pressedCardAction = addon.ResolveCardAction(card.entry)
         end
     end)
 end
 
 local function FinishCardPress(control, card, mouseButton)
     local entry, buttonPressed = control.pressedCardEntry, control.pressedCardButton
-    local wasSuggestion = control.pressedCardSuggestion
-    control.pressedCardEntry, control.pressedCardButton, control.pressedCardSuggestion = nil, nil, nil
-    if buttonPressed ~= mouseButton or not control:IsVisible() or not CardCanAct(card.entry)
-        or not SameCardEntry(entry, card.entry) then return end
-    if wasSuggestion ~= nil then
-        local _, isSuggestion = DescribeCardAction(card.entry)
-        if isSuggestion ~= wasSuggestion then return end
+    local expectedAction = control.pressedCardAction
+    control.pressedCardEntry, control.pressedCardButton, control.pressedCardAction = nil, nil, nil
+    if buttonPressed ~= mouseButton or not control:IsVisible() then return end
+    if not CardCanAct(card.entry) or not SameCardEntry(entry, card.entry) then
+        if expectedAction then ReportActionFailure(false, addon.staleListingMessage) end
+        return
     end
-    return card.entry
+    return card.entry, expectedAction
 end
 
 local function iconCheck(parent, role, label, click, detail)
@@ -348,7 +345,7 @@ local function SetCardTooltip(control, card, action)
             if not comment:match("^|K[rt][0-9]+|k$") then comment = comment:gsub("|", "||") end
             AddTooltipLine("Comment: " .. comment, commentColor)
         end
-        if action then AddTooltipLine(DescribeCardAction(entry), detailColor) end
+        if action then AddTooltipLine(cardActionLabels[addon.ResolveCardAction(entry)], detailColor) end
         GameTooltip:Show()
     end
     local function hide(self)
@@ -357,7 +354,7 @@ local function SetCardTooltip(control, card, action)
     control:SetScript("OnEnter", show)
     control:SetScript("OnLeave", hide)
     control:HookScript("OnHide", function(self)
-        self.pressedCardEntry, self.pressedCardButton, self.pressedCardSuggestion = nil, nil, nil
+        self.pressedCardEntry, self.pressedCardButton, self.pressedCardAction = nil, nil, nil
         hide(self)
     end)
     return show
@@ -432,9 +429,13 @@ local function BuildCard(parent, width, group)
         end
     end
     card.action = button(card, "+", actionWidth, function(self, mouseButton)
-        local entry = FinishCardPress(self, card, mouseButton)
+        local entry, expectedAction = FinishCardPress(self, card, mouseButton)
         if not entry then return end
-        if mouseButton == "RightButton" then OpenCardMenu(card, entry) else ActOnCard(entry) end
+        if mouseButton == "RightButton" then
+            OpenCardMenu(card, entry)
+        else
+            ReportActionFailure(addon.Act(entry, expectedAction))
+        end
     end, height - 2)
     CaptureCardPress(card.action, card, true)
     card.action:SetNormalFontObject(GameFontHighlightLarge)

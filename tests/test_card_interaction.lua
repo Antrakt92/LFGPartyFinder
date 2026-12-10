@@ -13,7 +13,13 @@ local function show(entry)
 end
 
 local actedOn, whisperedTo, tooltipOwner, tooltipTitle, tooltipLastLine
-addon.Act = function(entry) actedOn = entry end
+local actionError, requestedAction
+UIErrorsFrame = { AddMessage = function(_, message) actionError = message end }
+addon.Act = function(entry, expected)
+    requestedAction = expected
+    if addon.ResolveCardAction(entry) ~= expected then return false, "The listing action changed. Try again." end
+    actedOn = entry
+end
 addon.OpenWhisper = function(entry) whisperedTo = entry end
 GameTooltip = {
     GetOwner = function() return tooltipOwner end,
@@ -58,6 +64,7 @@ show(bob)
 assert(card.entry == bob and tooltipTitle == "Bob", "reused hovered card refreshes its tooltip")
 action.scripts.OnClick(action, "LeftButton")
 assert(not actedOn, "reused card cannot change the target of a click already in progress")
+assert(actionError == addon.staleListingMessage, "the deliberate stale click explains why nothing was sent")
 
 action.scripts.OnMouseDown(action, "LeftButton")
 local refreshedBob = listing(2, "Bob")
@@ -90,8 +97,10 @@ assert(contextTitle == "Alice")
 contextActions["Send Message"]()
 assert(whisperedTo == alice)
 show(bob)
+actionError = nil
 contextActions["Invite to Party"]()
 assert(actedOn == refreshedBob, "stale context action is ignored after the row's target changes")
+assert(actionError == addon.staleListingMessage)
 
 action.scripts.OnEnter(action)
 action.scripts.OnMouseDown(action, "LeftButton")
@@ -118,7 +127,8 @@ assert(contextActions["Suggest Invite"])
 actedOn, whisperedTo = nil, nil
 promoted = true
 contextActions["Suggest Invite"]()
-assert(not actedOn, "promotion cannot turn an already displayed suggestion into a direct invite")
+assert(not actedOn and requestedAction == "suggest" and actionError:find("action changed", 1, true),
+    "promotion cannot turn an already displayed suggestion into a direct invite")
 contextActions["Send Message"]()
 assert(whisperedTo == alice, "promotion leaves the unrelated whisper option available")
 
@@ -127,7 +137,7 @@ assert(tooltipLastLine == "Invite to Party")
 action.scripts.OnMouseDown(action, "LeftButton")
 promoted = false
 action.scripts.OnClick(action, "LeftButton")
-assert(not actedOn, "a direct invite pressed before demotion cannot turn into a suggestion")
+assert(not actedOn and requestedAction == "invite", "a direct invite pressed before demotion cannot turn into a suggestion")
 
 card.scripts.OnMouseDown(card, "RightButton")
 card.scripts.OnMouseUp(card, "RightButton", true)
@@ -153,4 +163,35 @@ contextTitle = nil
 card.scripts.OnMouseDown(card, "RightButton")
 card.scripts.OnMouseUp(card, "RightButton", true)
 assert(not action:IsVisible() and not contextTitle, "own listings do not offer an action")
+
+local group = { id = 3, count = 4, name = "Leader", target = "Leader", openRoles = { dps = true } }
+addon.db.fitsMe = false
+addon.groups = { group }
+addon.db.askText = "Ready to join"
+addon.Refresh()
+local groupTab
+for _, frame in ipairs(frames) do
+    if frame.kind == "Button" and frame.label == "Groups (1)" then groupTab = frame; break end
+end
+assert(groupTab).scripts.OnClick()
+local groupCard
+for _, frame in ipairs(frames) do
+    if frame.entry == group then groupCard = frame; break end
+end
+local groupAction = assert(groupCard).action
+groupAction.scripts.OnEnter(groupAction)
+assert(tooltipLastLine == "Send join message", "a group with a rendered message names its exact action")
+groupCard.scripts.OnMouseDown(groupCard, "RightButton")
+groupCard.scripts.OnMouseUp(groupCard, "RightButton", true)
+assert(contextActions["Send join message"] and not contextActions["Request Invite"])
+actedOn = nil
+addon.db.askText = "%talents%"
+contextActions["Send join message"]()
+assert(not actedOn and requestedAction == "joinMessage" and actionError:find("action changed", 1, true))
+groupAction.scripts.OnEnter(groupAction)
+assert(tooltipLastLine == "Request Invite", "an empty rendered message names the native request")
+groupAction.scripts.OnMouseDown(groupAction, "LeftButton")
+addon.db.askText = "Ready to join"
+groupAction.scripts.OnClick(groupAction, "LeftButton")
+assert(not actedOn and requestedAction == "request" and actionError:find("action changed", 1, true))
 print("Passed card hover identity, press/repaint, context actions, and hidden rows")

@@ -146,9 +146,11 @@ local ok, requestError = addon.Act(group)
 assert(ok == false and requestError and #calls == 0, "a native request error is reported without sending a whisper")
 now, requestThrows = 23, false
 results[2].partyGUID = "replacement-group"
-addon.Act(group)
-addon.OpenWhisper(group)
-assert(#calls == 0, "an older card with no party GUID cannot act on a newly identified group")
+local staleAction, staleActionError = addon.Act(group)
+local staleWhisper, staleWhisperError = addon.OpenWhisper(group)
+assert(staleAction == false and staleWhisper == false and staleActionError == addon.staleListingMessage
+    and staleWhisperError == staleActionError and #calls == 0,
+    "an older card cannot contact a newly identified group and explains how to recover")
 completeSearch()
 addon.OpenWhisper(addon.groups[1])
 assertAction("open", "Group leader")
@@ -189,6 +191,41 @@ C_LFGListRoles.GetRoles = function() error("roles are temporarily unreadable") e
 addon.Act(solo)
 assertAction("invite", "Solo")
 assertAction("send", "Solo", "4 spots left.")
+
+now, lockdown = 33, true
+local requested, whisperError = addon.Act(solo, "invite")
+assert(requested == false and whisperError == "Invite requested. WoW could not send the follow-up whisper.")
+assertAction("invite", "Solo")
+assert(#calls == 0, "whisper failure does not issue another invite or report that the invite failed")
+
+group = assert(addon.groups[1])
+now, lockdown = 35, false
+addon.db.askText = "%talents%"
+assert(addon.ResolveCardAction(group) == "request", "a message that renders empty uses the native request label")
+local changed, actionError = addon.Act(group, "joinMessage")
+assert(changed == false and actionError:find("action changed", 1, true) and #calls == 0)
+addon.Act(group, "request")
+assertAction("request", "Group leader")
+
+now = 37
+addon.db.askText = "Ready to join"
+assert(addon.ResolveCardAction(group) == "joinMessage")
+assert(addon.Act(group, "request") == false and #calls == 0, "a stale request cannot become a join whisper")
+addon.Act(group, "joinMessage")
+assertAction("send", "Group leader", "Ready to join")
+
+now, grouped, leader, canInvite = 39, true, false, false
+assert(addon.Act(solo, "invite") == false and #calls == 0, "a stale invite cannot turn into a suggestion")
+addon.Act(solo, "suggest")
+assertAction("invite", "Solo")
+assert(#calls == 0, "a rejected stale click leaves the real action immediately available")
+now = 40
+results[2].isDelisted = true
+local coolingDown, cooldownError = addon.Act(group, "joinMessage")
+assert(coolingDown == false and cooldownError == addon.staleListingMessage and #calls == 0,
+    "an earlier valid action does not suppress stale listing feedback")
+results[2].isDelisted = false
+assert(addon.Act(group, "joinMessage") == nil and #calls == 0, "a current action still observes the cooldown")
 
 local prefix = string.rep("a", 254)
 assert(addon.RenderTemplate(prefix .. "€", {}) == prefix, "cuts at the 255-byte limit without breaking UTF-8")

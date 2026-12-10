@@ -174,7 +174,7 @@ assert(lines:find("Tank · Tank friend · Warrior", 1, true))
 assert(lines:find("Healer · Healer friend · Druid · Restoration", 1, true))
 assert(lines:find("Damage · Leader · Mage (leader)", 1, true))
 detailed.action.scripts.OnEnter(detailed.action)
-assert(tooltip[#tooltip] == "Ask to Join")
+assert(tooltip[#tooltip] == "Send join message")
 
 roster[2].assignedRole = "NONE"
 search()

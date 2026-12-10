@@ -169,7 +169,9 @@ function methods:PickOption(index)
 end
 
 function canaccessvalue() return true end
+function GetTime() return 0 end
 function UnitLevel() return 32 end
+function UnitClass() return "Mage", "MAGE" end
 function strcmputf8i(a, b)
     a, b = a:lower(), b:lower()
     return a == b and 0 or (a < b and -1 or 1)

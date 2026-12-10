@@ -1286,28 +1286,46 @@ local function ActionTarget(entry)
     end
 end
 
+addon.staleListingMessage = "This listing changed. Search again to refresh it."
+
 function addon.OpenWhisper(entry)
     local target = ActionTarget(entry)
-    if target then ChatFrameUtil.SendTell(target) end
+    if not target then return false, addon.staleListingMessage end
+    ChatFrameUtil.SendTell(target)
 end
 
-function addon.ShouldSuggestInvite()
+local function ShouldSuggestInvite()
     return read(IsInGroup(LE_PARTY_CATEGORY_HOME), "boolean") == true
         and read(UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME), "boolean") == false
         and read(UnitIsGroupAssistant("player"), "boolean") == false
 end
 
-function addon.Act(entry)
+function addon.ResolveCardAction(entry)
+    if entry.count == 1 then
+        return ShouldSuggestInvite() and "suggest" or "invite"
+    end
+    local _, talent = addon.PreferredRole()
+    local level = read(UnitLevel("player"), "number")
+    local message = addon.RenderTemplate(addon.db.askText, { level = level and tostring(level) or "", talents = talent or "",
+        class = read(UnitClass("player"), "string") or "" })
+    return message == "" and "request" or "joinMessage", message
+end
+
+function addon.Act(entry, expectedAction)
     if InCombatLockdown() then return false, "Finish combat before inviting or asking to join." end
     local now = GetTime()
-    if now < nextAction then return end
     local target = ActionTarget(entry)
-    if not target then return end
+    if not target then return false, addon.staleListingMessage end
+    local action, message = addon.ResolveCardAction(entry)
+    if expectedAction and action ~= expectedAction then
+        return false, "The listing action changed. Try again."
+    end
+    if now < nextAction then return end
 
     if entry.count == 1 then
         local count = read(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), "number")
         local capacity = entry.activity and entry.activity.capacity
-        local suggest = addon.ShouldSuggestInvite()
+        local suggest = action == "suggest"
         if not suggest and read(C_PartyInfo.CanInvite(), "boolean") ~= true then
             return false, "You cannot invite players right now."
         end
@@ -1328,16 +1346,12 @@ function addon.Act(entry)
             local party, needed = defaultRoster(capacity, count)
             local text = addon.RenderTemplate(addon.db.inviteText, { dungeon = entry.activity.name, party = party, needed = needed })
             if not whisper(target, text) then
-                return false, "WoW could not send the invite whisper."
+                return false, "Invite requested. WoW could not send the follow-up whisper."
             end
         end
     else
-        local _, talent = addon.PreferredRole()
-        local level = read(UnitLevel("player"), "number")
-        local text = addon.RenderTemplate(addon.db.askText, { level = level and tostring(level) or "", talents = talent or "",
-            class = read(UnitClass("player"), "string") or "" })
         nextAction = now + 2
-        if text == "" then
+        if action == "request" then
             local grouped, active = addon.ListingState()
             local roles
             if grouped == false and active == true then
@@ -1352,7 +1366,7 @@ function addon.Act(entry)
             end
             return
         end
-        if not whisper(target, text) then
+        if not whisper(target, message) then
             return false, "WoW could not send the join whisper."
         end
     end
