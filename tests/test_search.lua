@@ -123,9 +123,7 @@ result(7, "Unknown listing state", 10)
 results[7].isDelisted = nil
 assert(addon.Search() and requests[#requests].ids[1] == 10 and #requests[#requests].ids == 1)
 local languages = requests[#requests].languages
-local count = 0
-for _, enabled in pairs(languages) do assert(enabled == true); count = count + 1 end
-assert(count == 11, "search explicitly requests every available language by default")
+assert(languages == nil, "unfiltered search uses Blizzard's native argument")
 receive(1)
 assert(#addon.players == 1 and addon.players[1].name == "Original")
 addon.db.searchLanguages = { deDE = true, ruRU = true, fake = true }
@@ -133,6 +131,9 @@ addon.InitializeSettings()
 assert(addon.Search())
 languages = requests[#requests].languages
 assert(languages.deDE and languages.ruRU and languages.enUS == false and languages.fake == nil)
+receive(1)
+for _, locale in ipairs(addon.searchLocales) do addon.db.searchLanguages[locale[1]] = true end
+assert(addon.Search() and requests[#requests].languages == nil, "selecting every language uses the unfiltered query")
 receive(1)
 addon.db.searchLanguages = {}
 assert(addon.Search())

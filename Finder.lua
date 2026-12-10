@@ -91,13 +91,16 @@ end
 
 local function SearchLanguageFilter()
     local selected = addon.db.searchLanguages
-    local all = not next(selected)
+    -- Blizzard's browse panel passes nil for an unrestricted language search.
+    if not next(selected) then return nil end
+    local all = true
     local filter = {}
     for _, locale in ipairs(addon.searchLocales) do
         local code = locale[1]
-        filter[code] = all or selected[code] == true
+        filter[code] = selected[code] == true
+        all = all and filter[code]
     end
-    return filter
+    if not all then return filter end
 end
 
 local function ReadPositiveInteger(value)
