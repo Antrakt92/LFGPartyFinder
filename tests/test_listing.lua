@@ -382,8 +382,13 @@ assert(nativeRoles.healer and not nativeRoles.tank and submit.enabled, "synchron
 C_LFGList.CreateListing = function() return true end
 submit.scripts.OnClick(submit)
 assert(not submit.enabled)
+addon.db.interfaceLanguage = "ruRU"
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ENTRY_CREATION_FAILED")
 assert(submit.enabled and redStatus() and listingError, "server failure immediately enables a retry")
+assert(listingError == "WoW отклонил объявление. Проверьте подземелья и роли.",
+    "asynchronous listing failures use the committed interface language")
+addon.db.interfaceLanguage = nil
+addon.Refresh()
 assert(nativeRoles.tank, "an untagged asynchronous failure does not rewrite roles")
 
 nativeRoles = { tank = false, healer = true, dps = false }

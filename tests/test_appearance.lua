@@ -1,7 +1,18 @@
 local root = arg[1] or "."
 local clientLanguage = "zhCN"
 GetLocale = function() return clientLanguage end
-PartyFinderForeverDB = { askText = "", searchLanguages = { ruRU = true }, listingComment = "备注 — сохранён" }
+local menuFontCreations = 0
+GameFontHighlight = { GetFont = function() return "Blizzard.ttf", 11, "" end }
+function CreateFont()
+    menuFontCreations = menuFontCreations + 1
+    local path, size, flags
+    return {
+        SetFont = function(_, file, height, style) path, size, flags = file, height, style end,
+        GetFont = function() return path, size, flags end,
+    }
+end
+local englishInvite = "Hey! Invited you for %dungeon%. %party% %needed%"
+PartyFinderForeverDB = { inviteText = englishInvite, askText = "", searchLanguages = { ruRU = true }, listingComment = "备注 — сохранён" }
 local addon, frames, deferred, _, _, loader = assert(loadfile(root .. "/tests/window_fixture.lua"))(root)
 
 local function tick()
@@ -25,9 +36,15 @@ end
 assert(addon.InterfaceLanguage() == "zhCN")
 assert(addon.Translate("Choose a dungeon first.") == "请先选择地下城。")
 assert(addon.ListingMessage("inviteText"):find("你好", 1, true))
+assert(addon.db.inviteText == nil, "the old materialized default migrates to the localized default")
+addon.db.inviteText = englishInvite
+addon.InitializeSettings()
+assert(addon.ListingMessage("inviteText") == englishInvite, "saved text is preserved after migration")
+addon.db.inviteText = nil
 assert(addon.ListingMessage("askText") == "")
 find("Button", "玩家")
 find("Button", "设置").scripts.OnClick()
+local commentHint = find("FontString", "WoW 的备注栏不可用。")
 local language = find("DropdownButton", "游戏语言")
 local font = find("DropdownButton", "自动")
 local sample = find("FontString", "字体预览 · 123")
@@ -80,6 +97,11 @@ assert(inviteEdit:GetFont() == "Blizzard.ttf" and addon.db.interfaceFont == cjk.
 font:CloseMenu()
 tick()
 assert(inviteEdit:GetFont() == cjk.path, "closing the preview of Automatic restores the saved font")
+inviteEdit:SetText("Ready? 전사 — 龍 — Игрок")
+inviteEdit.scripts.OnTextChanged(inviteEdit, true)
+assert(inviteEdit:GetFont() == addon.BaselineFont().path, "custom templates use the mixed-script fallback")
+find("Button", "重置").scripts.OnClick()
+assert(inviteEdit:GetFont() == cjk.path and addon.db.inviteText == nil, "reset restores the compatible font")
 
 local mixed = CreateFrame("FontString")
 addon.TrackFont(mixed)
@@ -91,6 +113,7 @@ addon.PaintContentFont(mixed, "Comment: |Kt874|k")
 assert(mixed:GetFont() == addon.BaselineFont().path, "protected comments use the widest font without decoding the token")
 
 language:OpenMenu()
+assert(menuFontCreations == 1, "SimpleFont:SetFont succeeds without returning a value")
 local russian
 for _, option in ipairs(language.options) do
     if option.label == "Русский" then russian = option; break end
@@ -101,12 +124,14 @@ russian.enter()
 assert(addon.Translate("Settings") == "设置")
 tick()
 find("Button", "Настройки")
+assert(commentHint:GetText() == "Поле комментария WoW недоступно.")
 assert(addon.InterfaceLanguage() == "zhCN" and addon.db.interfaceLanguage == nil)
 assert(inviteEdit:GetText() == savedMessage and addon.ListingMessage("inviteText") == savedMessage)
 assert(sample:GetFont() == addon.BaselineFont().path)
 language:CloseMenu()
 tick()
 find("Button", "设置")
+assert(commentHint:GetText() == "WoW 的备注栏不可用。")
 assert(sample:GetFont() == cjk.path)
 
 language:OpenMenu()

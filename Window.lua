@@ -32,6 +32,17 @@ local commentColor = { 0.36, 0.96, 0.84 }
 local friendlyFlagAtlas = "UI-LFG-RoleIcon-Leader"
 local friendlyFlagSize = 14
 
+local function PaintCommentHint()
+    local hint = parts.commentHint
+    if not hint then return end
+    hint:SetText(hint.detail and L(hint.key, hint.detail) or L(hint.key) or "")
+end
+
+local function SetCommentHint(key, detail)
+    parts.commentHint.key, parts.commentHint.detail = key, detail
+    PaintCommentHint()
+end
+
 local function Tooltip()
     if not GameTooltip.GetName then return GameTooltip end
     if not ownTooltip then
@@ -185,12 +196,16 @@ end
 local menuFont
 local function StyleMenuFont(option, useBaseline)
     if not useBaseline or not CreateFont then return end
-    if not menuFont then
+    if menuFont == nil then
         local _, size, flags = GameFontHighlight:GetFont()
         local candidate = CreateFont("LFGPartyFinderMenuFont")
-        if not candidate:SetFont(addon.BaselineFont().path, size, flags or "") then return end
-        menuFont = candidate
+        local path = addon.BaselineFont().path
+        local ok = pcall(candidate.SetFont, candidate, path, size, flags or "")
+        local actual = ok and read(candidate:GetFont(), "string")
+        -- SimpleFont:SetFont has no return value on Forever.
+        menuFont = actual and actual:gsub("/", "\\"):lower() == path:lower() and candidate or false
     end
+    if not menuFont then return end
     local originals = {}
     option:AddInitializer(function(frame)
         local label = frame.fontString
@@ -1313,7 +1328,7 @@ function addon.EndNativeDraft()
         local _, active = addon.ListingState()
         if active == true then
             parts.commentBlocked = true
-            parts.commentHint:SetText(L("Unlist before writing a new comment."))
+            SetCommentHint("Unlist before writing a new comment.")
         end
     end
     if draft then
@@ -1477,25 +1492,25 @@ OpenListingDetails = function(focus)
     parts.commentRetry:Hide()
     parts.commentBlocked = nil
     if deferredComposer or deferredNativeDraft then
-        parts.commentHint:SetText(L("Waiting for WoW to restore its previous listing form."))
+        SetCommentHint("Waiting for WoW to restore its previous listing form.")
         parts.commentBlocked = true
         return
     end
     local activities, _, catalogComplete = addon.SelectedActivities()
-    local allowed, reason = addon.CanCreateListing(activities, catalogComplete)
+    local allowed, reason, detail = addon.CanCreateListing(activities, catalogComplete)
     if not allowed then
-        parts.commentHint:SetText(L(reason))
+        SetCommentHint(reason, detail)
         parts.commentBlocked = true
         return
     end
     local listing = LFGListingFrame
     if not listing then
-        parts.commentHint:SetText(L("WoW's comment field is unavailable."))
+        SetCommentHint("WoW's comment field is unavailable.")
         return
     end
     if C_LFGList.IsPlayerAuthenticatedForLFG
         and read(C_LFGList.IsPlayerAuthenticatedForLFG(addon.dungeonCategory), "boolean") == false then
-        parts.commentHint:SetText(L("WoW requires account authentication for listing comments."))
+        SetCommentHint("WoW requires account authentication for listing comments.")
         return
     end
     local view = listing.ActivityView
@@ -1503,7 +1518,7 @@ OpenListingDetails = function(focus)
     local grouped = addon.ListingState()
     local roles = addon.ListingRoles()
     if grouped == false and not (roles.tank or roles.healer or roles.dps) then
-        parts.commentHint:SetText(L("Choose at least one listing role."))
+        SetCommentHint("Choose at least one listing role.")
         return
     end
     local category = listing:GetCategorySelection()
@@ -1515,7 +1530,7 @@ OpenListingDetails = function(focus)
     local occupied = listing.dirty or listing:IsAnyActivitySelected() or nativeComment ~= ""
     if occupied then
         if not NativeDraftMatches(listing, data) or not NativeDraftRolesMatch(draft.roles) then
-            parts.commentHint:SetText(L("A different Blizzard listing draft is already open."))
+            SetCommentHint("A different Blizzard listing draft is already open.")
             parts.commentFallback:Show()
             return
         end
@@ -1527,7 +1542,7 @@ OpenListingDetails = function(focus)
         }
     end
     if not OpenNativeListing(true) or not listing:IsVisible() then
-        parts.commentHint:SetText(L("WoW's comment field is unavailable."))
+        SetCommentHint("WoW's comment field is unavailable.")
         return
     end
 
@@ -1551,7 +1566,7 @@ OpenListingDetails = function(focus)
         end)
         if not ok or not prepared then
             pcall(ReleaseNativeDraft, draft)
-            parts.commentHint:SetText(L("WoW could not prepare the listing form."))
+            SetCommentHint("WoW could not prepare the listing form.")
             parts.commentFallback:Show()
             return
         end
@@ -1560,7 +1575,7 @@ OpenListingDetails = function(focus)
     if view:IsShown() then
         if not pcall(LFGListingActivityView_UpdateActivities, view) then
             ReleaseNativeDraft(draft)
-            parts.commentHint:SetText(L("WoW could not refresh the listing form."))
+            SetCommentHint("WoW could not refresh the listing form.")
             parts.commentBlocked = true
             parts.commentRetry:SetShown(not deferredNativeDraft)
             return
@@ -1582,7 +1597,7 @@ OpenListingDetails = function(focus)
                     if NativeDraftMatches(nativeDraft.listing, nativeDraft.data) and NativeDraftRolesMatch(nativeDraft.roles)
                         and pcall(PositionCommentControls, composer) then return end
                     addon.EndNativeDraft()
-                    parts.commentHint:SetText(L("WoW refreshed the listing form."))
+                    SetCommentHint("WoW refreshed the listing form.")
                     parts.commentBlocked = true
                     RefreshCommentEditor()
                 end
@@ -1596,7 +1611,7 @@ OpenListingDetails = function(focus)
                     local wasInline = inlineComposer ~= nil
                     addon.EndNativeDraft()
                     if wasInline and window:IsVisible() and currentView == "settings" then
-                        parts.commentHint:SetText(L("WoW refreshed the listing form."))
+                        SetCommentHint("WoW refreshed the listing form.")
                         parts.commentBlocked = true
                         RefreshCommentEditor()
                     end
@@ -1611,16 +1626,16 @@ OpenListingDetails = function(focus)
                 if focus then pcall(edit.SetFocus, edit) end
             else
                 ReleaseNativeDraft(draft)
-                parts.commentHint:SetText(L("Open the Blizzard form to add a comment."))
+                SetCommentHint("Open the Blizzard form to add a comment.")
                 parts.commentFallback:Show()
             end
         else
             ReleaseNativeDraft(draft)
-            parts.commentHint:SetText(L("WoW has disabled the comment field for this listing."))
+            SetCommentHint("WoW has disabled the comment field for this listing.")
         end
     else
         ReleaseNativeDraft(draft)
-        parts.commentHint:SetText(L("WoW's comment field is unavailable."))
+        SetCommentHint("WoW's comment field is unavailable.")
     end
 end
 
@@ -1635,7 +1650,7 @@ RefreshCommentEditor = function(activities, catalogComplete)
         local ownPending = waiting and waiting.onRefused and waiting.onRefused == nativeDraft.onRefused and waiting
         -- Keep an otherwise valid draft visible during partial reads, with Post disabled.
         local selected = catalogComplete and activities or nativeDraft.activities
-        local allowed, reason = addon.CanCreateListing(selected, true, ownPending)
+        local allowed, reason, detail = addon.CanCreateListing(selected, true, ownPending)
         local loading = not catalogComplete
         if loading and not inlineComposer.dungeonsLoading then
             inlineComposer.dungeonsLoading = true
@@ -1658,17 +1673,17 @@ RefreshCommentEditor = function(activities, catalogComplete)
             return
         end
         addon.EndNativeDraft()
-        parts.commentHint:SetText(L(reason or "Listing selections changed."))
+        SetCommentHint(reason or "Listing selections changed.", detail)
         parts.commentBlocked = true
     end
     if parts.commentBlocked then
         if deferredComposer or deferredNativeDraft then
-            parts.commentHint:SetText(L("Waiting for WoW to restore its previous listing form."))
+            SetCommentHint("Waiting for WoW to restore its previous listing form.")
             parts.commentRetry:Hide()
             return
         end
-        local allowed, reason = addon.CanCreateListing(activities, catalogComplete)
-        parts.commentHint:SetText(L(allowed and "Open the comment field to continue." or reason))
+        local allowed, reason, detail = addon.CanCreateListing(activities, catalogComplete)
+        SetCommentHint(allowed and "Open the comment field to continue." or reason, detail)
         parts.commentRetry:SetShown(allowed == true)
     end
 end
@@ -1689,6 +1704,10 @@ local function BuildSettings(parent)
     text(pane, "Font"):SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 4)
     local sample = text(pane, "", "GameFontHighlightSmall", true)
     local templates = {}
+    local function setTemplateText(edit, key)
+        addon.PaintContentFont(edit, addon.db[key])
+        edit:SetText(addon.ListingMessage(key))
+    end
     sample:SetPoint("TOPLEFT", language, "BOTTOMLEFT", 0, -6)
     sample:SetPoint("RIGHT", font, "LEFT", -8, 0)
     sample:SetWordWrap(false)
@@ -1699,6 +1718,7 @@ local function BuildSettings(parent)
         addon.PaintFont(sample, addon.EffectiveFont())
     end
     local function paintLabels()
+        PaintCommentHint()
         for control, key in pairs(labels) do
             if control ~= parts.createListing and control ~= parts.nearbyFilter and control ~= parts.myRolesLabel then
                 control:SetText(L(key) .. (control.countSuffix or ""))
@@ -1710,7 +1730,7 @@ local function BuildSettings(parent)
         addon.RefreshAppearance()
         paintLabels()
         for key, edit in pairs(templates) do
-            if addon.db[key] == nil then edit:SetText(addon.ListingMessage(key)) end
+            if addon.db[key] == nil then setTemplateText(edit, key) end
         end
         local selectedLanguage
         local chosen = addon.db.interfaceLanguage
@@ -1839,15 +1859,19 @@ local function BuildSettings(parent)
         edit:SetMaxLetters(255)
         templates[key] = edit
         addon.TrackFont(edit)
-        edit:SetText(addon.ListingMessage(key))
+        setTemplateText(edit, key)
         edit:SetScript("OnTextChanged", function(self, fromUser)
-            if fromUser then addon.db[key] = self:GetText() end
+            if fromUser then
+                local value = self:GetText()
+                addon.db[key] = value
+                addon.PaintContentFont(self, value)
+            end
         end)
         edit:SetScript("OnEnterPressed", edit.ClearFocus)
         edit:SetScript("OnEscapePressed", edit.ClearFocus)
         local reset = button(pane, "Reset", 72, function()
             addon.db[key] = nil
-            edit:SetText(addon.ListingMessage(key))
+            setTemplateText(edit, key)
         end)
         reset:SetPoint("LEFT", edit, "RIGHT", 9, 0)
         local hint = text(pane, tokens, "GameFontDisableSmall")

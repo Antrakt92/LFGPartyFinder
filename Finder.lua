@@ -43,6 +43,13 @@ addon.searchLocales = {
 function addon.InitializeSettings()
     if type(PartyFinderForeverDB) ~= "table" then PartyFinderForeverDB = {} end
     addon.db = PartyFinderForeverDB
+    if addon.db.localizedMessageDefaults ~= true then
+        -- Earlier versions wrote the two English defaults into every profile.
+        for key, legacyDefault in pairs(messageDefaults) do
+            if addon.db[key] == legacyDefault then addon.db[key] = nil end
+        end
+        addon.db.localizedMessageDefaults = true
+    end
     for key, value in pairs(addon.defaults) do
         if type(addon.db[key]) ~= type(value) then
             addon.db[key] = type(value) == "table" and {} or value
@@ -1070,7 +1077,7 @@ function addon.CanCreateListing(activities, catalogComplete, ownPending)
         for _, activity in ipairs(activities) do
             local capacity = activity.capacity
             if count and capacity and capacity > 0 and count >= capacity then
-                return nil, L("Your party is full for %s.", activity.name)
+                return nil, "Your party is full for %s.", activity.name
             end
         end
     end
@@ -1211,8 +1218,8 @@ end
 
 function addon.CreateListing()
     local activities, _, catalogComplete = addon.SelectedActivities()
-    local allowed, reason = addon.CanCreateListing(activities, catalogComplete)
-    if not allowed then return false, reason end
+    local allowed, reason, detail = addon.CanCreateListing(activities, catalogComplete)
+    if not allowed then return false, detail and L(reason, detail) or reason end
     local create = C_LFGList.CreateListing
     local clear = C_LFGList.ClearCreationTextFields
     if type(create) ~= "function" or type(clear) ~= "function" then
@@ -1484,7 +1491,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             if not request.dispatching then
                 if request.onRefused then request.onRefused() end
                 changed()
-                UIErrorsFrame:AddMessage(listingRefusedMessage, 1, 0.32, 0.24)
+                UIErrorsFrame:AddMessage(L(listingRefusedMessage), 1, 0.32, 0.24)
             end
         end
     elseif event == "LFG_LIST_SEARCH_RESULTS_RECEIVED" or event == "LFG_LIST_SEARCH_FAILED" then
