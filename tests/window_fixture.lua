@@ -263,7 +263,7 @@ for _, key in ipairs({ "ListingTab", "BrowsingTab", "WhoListingTab" }) do
 end
 
 local addon, finderEvents = {}, nil
-for _, file in ipairs({ "Data", "Locales", "Appearance", "Finder", "Window" }) do
+for _, file in ipairs({ "Data", "Locales", "Appearance", "Finder", "ListingForm", "Window" }) do
     assert(loadfile(addonRoot .. "/" .. file .. ".lua"))("PartyFinderForever", addon)
     if file == "Finder" then finderEvents = frames[#frames] end
 end

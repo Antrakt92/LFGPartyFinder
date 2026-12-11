@@ -20,7 +20,7 @@ jobs:
           sudo apt-get install -y --no-install-recommends lua5.1
       - name: Check syntax and run tests
         run: |
-          luac5.1 -p Data.lua Locales.lua Appearance.lua Finder.lua Window.lua tests/*.lua
+          luac5.1 -p Data.lua Locales.lua Appearance.lua Finder.lua ListingForm.lua Window.lua tests/*.lua
           for test in tests/test_*.lua; do lua5.1 "$test" .; done
       - name: Verify package
         run: |

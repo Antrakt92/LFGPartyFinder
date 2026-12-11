@@ -25,4 +25,5 @@ Data.lua
 Locales.lua
 Appearance.lua
 Finder.lua
+ListingForm.lua
 Window.lua

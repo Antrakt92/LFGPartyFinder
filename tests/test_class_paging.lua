@@ -53,7 +53,16 @@ local function assertPage(first, count, width, height, spacing)
     end
 end
 
+local filterCalls = 0
+local matchesPlayer = addon.PlayerMatchesFilters
+addon.PlayerMatchesFilters = function(...)
+    filterCalls = filterCalls + 1
+    return matchesPlayer(...)
+end
 seedPlayers(9)
+assert(filterCalls == 9, "player cards and tab counts share one filter pass")
+panel.scripts.OnSizeChanged(panel)
+assert(filterCalls == 9, "resizing only lays out the already filtered players")
 local firstCard = findLabel("FontString", "Player 1").parent
 local secondCard = findLabel("FontString", "Player 2").parent
 local width, height = firstCard.width, firstCard.height
@@ -70,6 +79,8 @@ nextPage.scripts.OnClick(nextPage)
 assertPage(9, 1, width, height, spacing)
 previousPage.scripts.OnClick(previousPage)
 assertPage(5, 4, width, height, spacing)
+assert(filterCalls == 9, "changing pages only lays out the already filtered players")
+addon.PlayerMatchesFilters = matchesPlayer
 seedPlayers(6)
 assertPage(5, 2, width, height, spacing)
 seedPlayers(7)

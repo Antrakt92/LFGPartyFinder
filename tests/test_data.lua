@@ -95,11 +95,21 @@ local players = {
     { id = 5, name = "Mia", class = "UNRECOGNIZED" },
     { id = 6, name = "Kai", class = "DRUID", roles = { dps = true } },
 }
-local nearby, others = addon.GroupPlayers(players, { healer = true })
+local nearby, others, total, nearbyCount = addon.GroupPlayers(players, { healer = true })
 assert(#nearby.SHAMAN == 2 and nearby.SHAMAN[1].id == 2 and nearby.SHAMAN[2].id == 1)
 assert(#others.SHAMAN == 1 and others.SHAMAN[1].id == 4)
 assert(#others.UNKNOWN == 1 and others.UNKNOWN[1].id == 5)
 assert(others.DRUID and #others.DRUID == 1 and others.DRUID[1].id == 6, "unknown healing role stays visible")
+assert(total == 5 and nearbyCount == 2, "both counts respect role filters")
+nearby, others, total, nearbyCount = addon.GroupPlayers(players, { healer = true }, { DRUID = true }, true)
+assert(#nearby.SHAMAN == 2 and not next(others), "Nearby-only shows only the nearby class buckets")
+assert(total == 4 and nearbyCount == 2, "Nearby-only does not alter counts before the proximity filter")
+total, nearbyCount = addon.CountPlayers(players, { healer = true }, { DRUID = true })
+assert(total == 4 and nearbyCount == 2, "count-only agrees with grouping")
+total, nearbyCount = addon.CountPlayers(players, { healer = true }, { SHAMAN = true })
+assert(total == 2 and nearbyCount == 0, "count-only can return matches with no nearby players")
+nearby, others, total, nearbyCount = addon.GroupPlayers({}, {}, nil, true)
+assert(not next(nearby) and not next(others) and total == 0 and nearbyCount == 0, "an empty search returns empty groups and zero counts")
 assert(addon.Read(restricted, "table") == nil and addon.Read(0 / 0, "number") == nil)
 assert(addon.Read(math.huge, "number") == nil and addon.Read(false, "boolean") == false)
 print("Passed faction-specific proximity, multiple activities, class ordering and restricted values")

@@ -12,7 +12,7 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = "PartyFinderForever"
 TOC = f"{ADDON}.toc"
-RUNTIME = ("Data.lua", "Locales.lua", "Appearance.lua", "Finder.lua", "Window.lua")
+RUNTIME = ("Data.lua", "Locales.lua", "Appearance.lua", "Finder.lua", "ListingForm.lua", "Window.lua")
 FILES = (TOC, *RUNTIME, "CHANGELOG.md", "LICENSE")
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 HEADING = r" {0,3}##[ \t]+"

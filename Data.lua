@@ -145,27 +145,43 @@ function addon.FilterGroups(groups, wantedRoles, myRoles, excludedClasses)
     return visible
 end
 
+local function CollectPlayers(players, filters, excludedClasses, nearby, others)
+    local total, nearbyCount = 0, 0
+    for _, player in ipairs(players) do
+        if addon.PlayerMatchesFilters(player, filters, excludedClasses) then
+            total = total + 1
+            if player.rank then nearbyCount = nearbyCount + 1 end
+
+            local buckets = player.rank and nearby or others
+            if buckets then
+                local key = addon.knownClasses[player.class] and player.class or "UNKNOWN"
+                if not buckets[key] then buckets[key] = {} end
+                table.insert(buckets[key], player)
+            end
+        end
+    end
+    return total, nearbyCount
+end
+
+local function SortPlayerBuckets(buckets)
+    for _, bucket in pairs(buckets) do
+        table.sort(bucket, function(a, b)
+            local left, right = a.rank or 4, b.rank or 4
+            if left ~= right then return left < right end
+            if a.name ~= b.name then return a.name < b.name end
+            return a.id < b.id
+        end)
+    end
+end
+
+function addon.CountPlayers(players, filters, excludedClasses)
+    return CollectPlayers(players, filters, excludedClasses)
+end
+
 function addon.GroupPlayers(players, filters, excludedClasses, nearbyOnly)
     local nearby, others = {}, {}
-    for _, player in ipairs(players) do
-        if addon.PlayerMatchesFilters(player, filters, excludedClasses, nearbyOnly) then
-            local buckets = player.rank and nearby or others
-            local key = addon.knownClasses[player.class] and player.class or "UNKNOWN"
-            if not buckets[key] then buckets[key] = {} end
-            table.insert(buckets[key], player)
-        end
-    end
-    local function sortBuckets(buckets)
-        for _, bucket in pairs(buckets) do
-            table.sort(bucket, function(a, b)
-                local left, right = a.rank or 4, b.rank or 4
-                if left ~= right then return left < right end
-                if a.name ~= b.name then return a.name < b.name end
-                return a.id < b.id
-            end)
-        end
-    end
-    sortBuckets(nearby)
-    sortBuckets(others)
-    return nearby, others
+    local total, nearbyCount = CollectPlayers(players, filters, excludedClasses, nearby, not nearbyOnly and others or nil)
+    SortPlayerBuckets(nearby)
+    SortPlayerBuckets(others)
+    return nearby, others, total, nearbyCount
 end
