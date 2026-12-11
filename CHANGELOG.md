@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.4 - 11-Dec-2026 — Search and listing maintenance
+
+- Keep manual searches out of the automatic retry queue. If an earlier Blizzard search is still settling, click **Search** again once it has finished.
+- Calculate player counts and class columns in one pass. Paging through classes and resizing the window reuse the filtered results.
+- Simplify the Settings controls and separate the native listing comment editor from the main window code. Added regression coverage for search timing, player paging, and package load order.
+
 ## 1.6.3 - 10-Dec-2026 — Smaller download and shared fonts
 
 - Use Antrakt UI Sans from Antrakt Fonts for multilingual names, comments and interface text that needs broader character coverage. The LFG download no longer includes a separate copy of the font.
