@@ -4,6 +4,7 @@ local addon = {}
 local requests, timers, visibleIDs, results = {}, {}, {}, {}
 local level, combat, clock = 32, false, 0
 local searchDeadline = 30
+local function canContinueAutomaticSearch() return true end
 local searchRejected, searchFailedInline, searchReceivedInline = false, false, false
 local blockedSearchEvent, blockedAddon
 local activities = {
@@ -122,7 +123,7 @@ result(6, "Unknown activity", 10)
 results[6].activityIDs = nil
 result(7, "Unknown listing state", 10)
 results[7].isDelisted = nil
-assert(addon.Search() and requests[#requests].ids[1] == 10 and #requests[#requests].ids == 1)
+assert(addon.SearchFromClick() and requests[#requests].ids[1] == 10 and #requests[#requests].ids == 1)
 local languages = requests[#requests].languages
 local count = 0
 for _, enabled in pairs(languages) do assert(enabled == true); count = count + 1 end
@@ -131,12 +132,12 @@ receive(1)
 assert(#addon.players == 1 and addon.players[1].name == "Original")
 addon.db.searchLanguages = { deDE = true, ruRU = true, fake = true }
 addon.InitializeSettings()
-assert(addon.Search())
+assert(addon.SearchFromClick())
 languages = requests[#requests].languages
 assert(languages.deDE and languages.ruRU and languages.enUS == false and languages.fake == nil)
 receive(1)
 addon.db.searchLanguages = {}
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(1, 5, 6, 7)
 assert(#addon.players == 4 and addon.players[1].target == "Original")
 for index = 2, 4 do assert(addon.players[index].name and addon.players[index].target == nil) end
@@ -146,7 +147,7 @@ fire("PLAYER_LEVEL_UP")
 assert(#addon.SelectedActivities() == 2 and #addon.players == 0 and addon.status:find("Selection changed", 1, true))
 level = 32
 selectDungeons(10)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(1)
 
 visibleIDs = {3}
@@ -161,7 +162,7 @@ assert(#addon.players == 1 and addon.players[1].name == "Updated", "owned rows r
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 assert(#addon.players == 1 and not addon.players[1].target, "previous results can be read while the foreign search owns the cache")
 local before = #requests
-assert(addon.Search() and #requests == before, "a new click waits for the native search to settle")
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before, "an automatic opening request waits for the native search to settle")
 receive(2)
 advance(0)
 assert(#requests == before + 1 and requests[#requests].ids[1] == 10)
@@ -170,20 +171,20 @@ assert(#addon.players == 0 and addon.status == "Searching…", "a late response 
 receive(1)
 assert(#addon.players == 1 and addon.players[1].id == 1)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 level = 33
 selectDungeons(20)
 before = #requests
-assert(addon.Search() and #requests == before)
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 searchFailed()
 advance(0)
-assert(#requests == before + 1 and requests[#requests].ids[1] == 20, "a click after changing selections survives a discarded search failure")
+assert(#requests == before + 1 and requests[#requests].ids[1] == 20, "an automatic opening request for the changed selection survives a discarded search failure")
 receive(4)
 assert(#addon.players == 1 and addon.players[1].id == 4)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 selectDungeons(10)
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
 before = #requests
 receive(4)
@@ -191,15 +192,15 @@ advance(0)
 assert(#requests == before, "the older local reply cannot unblock dispatch while a native reply may still follow")
 receive(3)
 advance(0)
-assert(#requests == before + 1 and requests[#requests].ids[1] == 10, "a native search preserves an explicit queued click")
+assert(#requests == before + 1 and requests[#requests].ids[1] == 10, "a native search preserves a queued automatic opening request")
 assert(#addon.players == 0, "the native reply matching the queued dungeon must not become addon results")
 receive(1)
 assert(addon.players[1].id == 1)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 receive(3)
 advance(0)
 assert(#requests == before)
@@ -211,10 +212,10 @@ advance(1)
 assert(#requests == before + 1, "a missing second completion cannot block beyond the native deadline and grace")
 receive(1)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 searchFailed()
 advance(2)
 receive(3)
@@ -224,11 +225,11 @@ receive(1)
 assert(#addon.players == 1 and addon.players[1].id == 1, "only the fresh addon's reply populates the results")
 
 selectDungeons(20)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(4)
 fire("LFG_LIST_SEARCH_RESULT_UPDATED", 4)
 selectDungeons(10)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(1)
 result(1, "Updated again", 10)
 fire("LFG_LIST_SEARCH_RESULT_UPDATED", 1)
@@ -237,13 +238,13 @@ assert(addon.players[1].name == "Updated again", "a repaint for an old search do
 
 local function assertTimedOutSearchDrains(finishOldSearch)
     addon.db.searchLanguages = { enUS = true }
-    assert(addon.Search() and requests[#requests].languages.enUS)
+    assert(addon.SearchFromClick() and requests[#requests].languages.enUS)
     advance(searchDeadline)
     assert(addon.status:find("No response", 1, true))
     local sent = #requests
     addon.db.searchLanguages = { ruRU = true }
     addon.SelectionChanged()
-    assert(addon.Search() and #requests == sent)
+    assert(addon.Search(canContinueAutomaticSearch) and #requests == sent)
     finishOldSearch()
     advance(0)
     assert(#addon.players == 0 and addon.status == "Searching…")
@@ -258,19 +259,19 @@ assertTimedOutSearchDrains(function() receive(3) end)
 assertTimedOutSearchDrains(function() receive() end)
 assertTimedOutSearchDrains(searchFailed)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 advance(searchDeadline)
 before = #requests
-assert(addon.Search() and #requests == before)
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(1)
 assert(#requests == before + 1, "missing completions delay a queued search only until the drain expires")
 receive(1)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 advance(searchDeadline)
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 receive(3)
 advance(0)
 assert(#requests == before, "one completion cannot release both the native search and the local drain")
@@ -282,7 +283,7 @@ assert(addon.players[1].id == 1)
 
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 advance(searchDeadline)
 assert(#requests == before, "a native timeout starts a drain before the queued search")
 searchFailed()
@@ -291,10 +292,10 @@ assert(#requests == before + 1)
 receive(1)
 assert(addon.players[1].id == 1)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 advance(searchDeadline)
 searchFailed()
 advance(0)
@@ -309,7 +310,7 @@ C_LFGList.Search(2, 0, 0, nil, false, nil, {20})
 C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
 C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 receive(4)
 advance(0)
 assert(#requests == before, "successive native dispatches also leave room for a second completion")
@@ -324,7 +325,7 @@ assert(addon.players[1].id == 1)
 
 for _ = 1, 4 do C_LFGList.Search(2, 0, 0, nil, false, nil, {10}) end
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 advance(searchDeadline)
 searchFailed()
 receive(3)
@@ -374,7 +375,7 @@ assert(#requests == parked + 1, "a closed view cancels the postponed retry")
 
 parked = parkOpeningRetry(function() return true end)
 selectDungeons(20)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
 assert(#requests == parked + 2 and requests[#requests].ids[1] == 20,
@@ -445,14 +446,14 @@ assert(interruptions == 3, "an explicitly changed selection does not become an a
 
 combat = true
 before = #requests
-assert(not addon.Search() and #requests == before)
+assert(not addon.SearchFromClick() and #requests == before)
 combat = false
 searchRejected = true
-assert(not addon.Search())
+assert(not addon.SearchFromClick())
 assert(addon.status:find("refused", 1, true))
 searchRejected = false
 searchFailedInline = true
-assert(not addon.Search() and addon.status == "Search failed. Try again.",
+assert(not addon.SearchFromClick() and addon.status == "Search failed. Try again.",
     "a failure delivered inside the request must not count as an accepted opening search")
 searchFailedInline = false
 
@@ -496,7 +497,7 @@ advance(0)
 assert(#requests == sent and failedOpeningDispatches == 1, "the opener is notified when a queued search could not start")
 C_LFGList.GetAvailableActivities = getAvailableActivities
 fire("LFG_LIST_AVAILABILITY_UPDATE")
-assert(addon.Search() and #requests == sent + 1)
+assert(addon.SearchFromClick() and #requests == sent + 1)
 receive(1)
 
 local assignedRoles = {
@@ -530,7 +531,7 @@ for id = 101, 106 do
     results[id].numMembers = #assignedRoles[id]
 end
 results[101].generalPlaystyle, results[102].generalPlaystyle, results[105].generalPlaystyle = 2, 1, 99
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(101, 102, 103, 104, 105, 106)
 for index, group in ipairs(addon.groups) do
     assert(group.id == index + 100 and not group.rank, "a leader's location does not reorder or rank groups")
@@ -607,7 +608,7 @@ fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Combat, Enum.A
 fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Active)
 assert(#addon.groups == 0)
 combat = true
-assert(not addon.Search())
+assert(not addon.SearchFromClick())
 combat = false
 local retainedStatus = addon.status
 fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Inactive)
@@ -617,7 +618,7 @@ assert(addon.searchResultState == "complete")
 for index, group in ipairs(addon.groups) do
     assert(group.id == groupsAfterReport[index], "restriction recovery cannot resurrect reported or unowned listings")
 end
-assert(addon.Search())
+assert(addon.SearchFromClick())
 before = #requests
 fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Inactive)
 assert(#addon.groups == 0 and addon.status == "Searching…" and #requests == before,
@@ -640,7 +641,7 @@ level = 10
 assert(#addon.Activities() == 3 and #addon.SelectedActivities() == 0,
     "viewing every level does not automatically choose a dungeon outside the recommended level range")
 before = #requests
-assert(not addon.Search() and #requests == before)
+assert(not addon.SearchFromClick() and #requests == before)
 level = 32
 fire("PLAYER_LEVEL_UP")
 assert(addon.SelectedActivities()[1].id == 10, "a newly recommended dungeon becomes the automatic choice")
@@ -648,7 +649,7 @@ level = 10
 addon.ToggleActivity(20)
 assert(addon.db.manualDungeonSelection and addon.SelectedActivities()[1].id == 20,
     "a player can still choose an off-level dungeon explicitly")
-assert(addon.Search() and requests[#requests].ids[1] == 20)
+assert(addon.SearchFromClick() and requests[#requests].ids[1] == 20)
 receive(4)
 assert(addon.players[1].id == 4)
 
@@ -657,7 +658,7 @@ addon.db.showAllLevels = false
 local activeActivityIDs = { 20 }
 C_LFGList.GetActiveEntryInfo = function() return { activityIDs = activeActivityIDs } end
 selectDungeons(20)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(4)
 assert(addon.players[1].id == 4 and addon.players[1].target)
 local staleEntry = {}
@@ -713,7 +714,7 @@ local hasActiveEntry = true
 C_LFGList.HasActiveEntryInfo = function() return hasActiveEntry end
 activeActivityIDs = { 20 }
 selectDungeons(20)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(4)
 C_LFGList.GetActiveEntryInfo = function() end
 fire("LFG_LIST_ACTIVE_ENTRY_UPDATE")
@@ -794,11 +795,11 @@ assert(completeGroupData, "a populated group and permitted empty short names pro
 hasActiveEntry = true
 C_LFGList.GetActiveEntryInfo = function() return { activityIDs = {20} } end
 selectDungeons(10, 20)
-assert(addon.Search() and #requests[#requests].ids == 2)
+assert(addon.SearchFromClick() and #requests[#requests].ids == 2)
 receive(1, 4)
 local previousPlayers, sentBeforeCatalogLoss = addon.players, #requests
 C_LFGList.GetActiveEntryInfo = function() end
-assert(not addon.Search() and #requests == sentBeforeCatalogLoss,
+assert(not addon.SearchFromClick() and #requests == sentBeforeCatalogLoss,
     "a refresh must not drop a selected off-level dungeon while the listing loads")
 assert(addon.players == previousPlayers and not addon.players[1].target and not addon.players[2].target
     and addon.status:find("Dungeon information is loading", 1, true))
@@ -815,22 +816,22 @@ assert(#requests == sentBeforeCatalogLoss and addon.players[1].target and addon.
     and not addon.status, "complete catalog recovery restores the same owned search without a new request")
 
 combat = true
-assert(not addon.Search())
+assert(not addon.SearchFromClick())
 local combatBlockedStatus = addon.status
 visibleIDs = {1}
 fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
 assert(#addon.players == 1 and addon.players[1].id == 1 and addon.status == combatBlockedStatus,
     "pruning a reported listing does not dismiss the latest blocked search status")
 combat = false
-assert(addon.Search() and #requests[#requests].ids == 2 and addon.status == "Searching…")
+assert(addon.SearchFromClick() and #requests[#requests].ids == 2 and addon.status == "Searching…")
 receive(1, 4)
 assert(not addon.status and #addon.players == 2, "a newly completed search clears the blocked status")
 
 for index, settle in ipairs({ function() receive(1) end, searchFailed,
     function() advance(searchDeadline) end }) do
-    assert(addon.Search())
+    assert(addon.SearchFromClick())
     combat = true
-    assert(not addon.Search() and addon.status == combatBlockedStatus)
+    assert(not addon.SearchFromClick() and addon.status == combatBlockedStatus)
     settle()
     assert(addon.status == combatBlockedStatus, "an older search cannot replace the newest combat rejection")
     assert(#addon.players == (index == 1 and 1 or 0), "a successful response still publishes its rows")
@@ -838,28 +839,30 @@ for index, settle in ipairs({ function() receive(1) end, searchFailed,
     advance(1) -- Let a timed-out request drain before the next search.
 end
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 combat = true
-assert(not addon.Search() and addon.status == combatBlockedStatus)
+assert(not addon.SearchFromClick() and addon.status == combatBlockedStatus)
 combat = false
 fire("PLAYER_REGEN_ENABLED")
 local acceptedClickCount = #requests
-assert(addon.Search() and #requests == acceptedClickCount and addon.status == "Searching…",
+assert(addon.SearchFromClick() and #requests == acceptedClickCount and addon.status == "Searching…",
     "an accepted click after combat acknowledges the existing search without a duplicate request")
 receive(1, 4)
 assert(not addon.status and #addon.players == 2, "the reused request clears the superseded combat notice")
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 combat = true
-assert(not addon.Search() and addon.status == combatBlockedStatus)
+assert(not addon.SearchFromClick() and addon.status == combatBlockedStatus)
 selectDungeons(20)
 combat = false
 fire("PLAYER_REGEN_ENABLED")
 acceptedClickCount = #requests
-assert(addon.Search() and #requests == acceptedClickCount and addon.status == "Waiting for the previous search to finish…")
+local acceptedChangedSelection, needsFreshClick = addon.SearchFromClick()
+assert(not acceptedChangedSelection and needsFreshClick and #requests == acceptedClickCount)
 receive(1)
-assert(#requests == acceptedClickCount + 1 and requests[#requests].ids[1] == 20 and addon.status == "Searching…",
-    "an accepted click for a new selection waits for the discarded old request and dispatches once")
+assert(#requests == acceptedClickCount and addon.status == "Click Search to refresh.",
+    "a click for a changed selection cannot dispatch after the discarded old request finishes")
+assert(addon.SearchFromClick() and #requests == acceptedClickCount + 1 and requests[#requests].ids[1] == 20)
 receive(4)
 assert(not addon.status and #addon.players == 1 and addon.players[1].id == 4)
 selectDungeons(10, 20)
@@ -869,7 +872,7 @@ assert(addon.Search(function() return true end))
 receive()
 assert(addon.status == "Checking for listings…")
 combat = true
-assert(not addon.Search())
+assert(not addon.SearchFromClick())
 advance(1)
 combat = false
 fire("PLAYER_REGEN_ENABLED")
@@ -877,16 +880,16 @@ advance(0)
 assert(addon.status == combatBlockedStatus and #requests == requestCount + 1,
     "an older opening retry does not resume a newer search rejected during combat")
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 selectDungeons(10)
 combat = true
-assert(not addon.Search())
+assert(not addon.SearchFromClick())
 receive(1)
 assert(addon.status == combatBlockedStatus and #addon.players == 0,
     "a discarded response does not revive its notice or its rows after a newer rejection")
 combat = false
 selectDungeons(10, 20)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(1, 4)
 
 local activityInfo, offLevelReads = C_LFGList.GetActivityInfoTable, 0
@@ -898,7 +901,7 @@ C_LFGList.GetActivityInfoTable = function(id)
     return activityInfo(id)
 end
 sentBeforeCatalogLoss = #requests
-assert(not addon.Search() and #requests == sentBeforeCatalogLoss,
+assert(not addon.SearchFromClick() and #requests == sentBeforeCatalogLoss,
     "a selected activity becoming unavailable before dispatch must not shrink the request")
 C_LFGList.GetActivityInfoTable = activityInfo
 fire("LFG_LIST_AVAILABILITY_UPDATE")
@@ -906,7 +909,7 @@ fire("LFG_LIST_AVAILABILITY_UPDATE")
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 receive(2)
 C_LFGList.GetActiveEntryInfo = function() end
-assert(not addon.Search())
+assert(not addon.SearchFromClick())
 C_LFGList.GetActiveEntryInfo = function() return { activityIDs = {20} } end
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(not addon.players[1].target and addon.status:find("Showing previous results", 1, true),
@@ -914,7 +917,7 @@ assert(not addon.players[1].target and addon.status:find("Showing previous resul
 
 selectDungeons(10, 20)
 C_LFGList.GetActiveEntryInfo = function() end
-assert(not addon.Search() and addon.status:find("Dungeon information is loading", 1, true))
+assert(not addon.SearchFromClick() and addon.status:find("Dungeon information is loading", 1, true))
 C_LFGList.GetActiveEntryInfo = function() return { activityIDs = {20} } end
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(addon.status == "Click Search to refresh.",
@@ -932,7 +935,7 @@ C_LFGList.GetSearchResultPlayerInfo = function(_, index)
     if classRows[index] then return { classFilename = classRows[index] } end
 end
 local function excludesClass(class)
-    assert(addon.Search())
+    assert(addon.SearchFromClick())
     receive(108)
     assert(#addon.groups == 1)
     return #addon.FilterGroups(addon.groups, {}, nil, {[class] = true}) == 1
@@ -960,7 +963,7 @@ fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.Add
 assert(addon.searchResultState == "complete" and #addon.players == 1 and addon.players[1].id == 201)
 
 result(202, "Known ID in a partial list", 10)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(202, restrictedResult)
 assert(addon.searchResultState == "unavailable" and #addon.players == 1 and addon.players[1].id == 202)
 visibleIDs = { 201, 202 }
@@ -970,11 +973,11 @@ assert(addon.searchResultState == "unavailable" and #addon.players == 1 and addo
 
 local getFilteredResults = C_LFGList.GetFilteredSearchResults
 C_LFGList.GetFilteredSearchResults = function() return 0, restrictedResult end
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive()
 assert(addon.searchResultState == "unavailable" and #addon.players == 0, "an unreadable ID list is not empty")
 C_LFGList.GetFilteredSearchResults = getFilteredResults
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(2, restrictedResult)
 assert(addon.searchResultState == nil and addon.status == "Searching…",
     "an inaccessible ID does not let a known response for another dungeon finish the current request")
@@ -982,17 +985,17 @@ receive(201)
 assert(addon.searchResultState == "complete" and #addon.players == 1 and addon.players[1].id == 201)
 
 result(203, "Foreign or hidden dungeon", 30, restrictedResult)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(203)
 assert(addon.searchResultState == "unavailable" and #addon.players == 0 and not addon.status,
     "an unreadable activity within another dungeon's listing cannot prove the response is foreign")
 result(204, "Selected with a hidden additional dungeon", 10, restrictedResult)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(204)
 assert(addon.searchResultState == "unavailable" and #addon.players == 1 and addon.players[1].id == 204,
     "an incomplete set of activities still allows a proven match to be visible")
 results[204].activityIDs = restrictedResult
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(204)
 assert(addon.searchResultState == "unavailable" and not addon.players[1].target,
     "an inaccessible activity list cannot lend a candidate an action target")
@@ -1001,7 +1004,7 @@ for _, field in ipairs({ "activityIDs", "numMembers" }) do
     result(205, "Late listing details", 10)
     local original = results[205][field]
     results[205][field] = field == "activityIDs" and {} or 0
-    assert(addon.Search())
+    assert(addon.SearchFromClick())
     receive(205)
     assert(addon.searchResultState == "unavailable" and #addon.players == 0,
         "impossible details from a still-listed row are partial: " .. field)
@@ -1012,7 +1015,7 @@ for _, field in ipairs({ "activityIDs", "numMembers" }) do
         "the retained result ID becomes displayable once its details arrive")
 end
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(999)
 assert(addon.searchResultState == "complete" and #addon.players == 0, "missing details for a removed ID are not restricted")
 canaccessvalue = accessibleValue
@@ -1024,7 +1027,7 @@ C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 searchFailedInline = false
 assert(interruptionStatus == "Click Search to refresh.", "the native hook reports ownership loss with no false local failure")
 before = #requests
-assert(addon.Search() and #requests == before)
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(0)
 assert(#requests == before, "an inline foreign failure does not consume the overlapping local completion")
 receive(201)
@@ -1042,11 +1045,11 @@ advance(1)
 assert(#requests == before + 1 and #addon.players == 0 and addon.status == "Search failed. Try again.",
     "a failed direct call neither displays its inline rows nor retries")
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 advance(searchDeadline)
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 before = #requests
-assert(addon.Search())
+assert(addon.Search(canContinueAutomaticSearch))
 advance(1)
 receive(201)
 advance(0)
@@ -1056,7 +1059,7 @@ advance(0)
 assert(#requests == before + 1 and #addon.players == 0)
 receive(201)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 visibleIDs = { 1, 201 }
 fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 visibleIDs = { 201 }
@@ -1070,18 +1073,18 @@ C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 searchFailedInline = false
 advance(0)
 before = #requests
-assert(addon.Search() and #requests == before + 1,
+assert(addon.SearchFromClick() and #requests == before + 1,
     "an explicit click immediately after a replayed foreign refusal can start without waiting")
 receive(201)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 visibleIDs = { 201 }
 fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 searchFailedInline = true
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 searchFailedInline = false
 before = #requests
-assert(addon.Search() and #requests == before)
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(0)
 assert(#requests == before and #addon.players == 0,
     "queued completions observed before the native post-hook do not prove that the native search finished")
@@ -1091,7 +1094,7 @@ advance(1)
 assert(#requests == before + 1, "an ambiguous inline refusal can defer dispatch only through the bounded timeout")
 receive(201)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 visibleIDs = { 201 }
 fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 visibleIDs = { 202 }
@@ -1100,7 +1103,7 @@ advance(0)
 assert(#addon.players == 1 and addon.players[1].id == 201,
     "the first delivered reply keeps its captured result IDs when the global list changes before replay")
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 clock = clock + searchDeadline
 visibleIDs = { 201 }
 fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
@@ -1113,7 +1116,7 @@ fire("LFG_LIST_SEARCH_RESULTS_RECEIVED") -- No local request owns this completio
 fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
 visibleIDs = { 202 }
 searchReceivedInline = true
-assert(addon.Search())
+assert(addon.SearchFromClick())
 searchReceivedInline = false
 advance(0)
 assert(#addon.players == 1 and addon.players[1].id == 202,
@@ -1126,7 +1129,7 @@ function GetRealZoneText() end
 C_Map = { GetMapInfo = function() return availableMap end, GetAreaInfo = function() end }
 C_LFGList.GetSearchResultPlayerInfo = function() return { areaName = "Stormwind City" } end
 activities[10].mapID, activities[10].maxNumPlayers = 34, nil
-assert(addon.Search())
+assert(addon.SearchFromClick())
 receive(201)
 assert(not addon.players[1].activity.capacity and not addon.players[1].rank)
 before = #requests
@@ -1172,7 +1175,7 @@ addon.PreferredRole = preferred
 
 selectDungeons(10)
 result(301, "Fresh player", 10)
-assert(addon.Search())
+assert(addon.SearchFromClick())
 advance(0.5)
 local receivedAt = clock
 visibleIDs = { 301 }
@@ -1191,7 +1194,7 @@ visibleIDs = {}
 fire("REPORT_PLAYER_RESULT", Enum.SendReportResult.Success, Enum.ReportType.GroupFinderPosting)
 assert(addon.SearchReceivedAt() == receivedAt, "passive detail updates and reports do not refresh search age")
 
-assert(addon.Search() and addon.SearchReceivedAt() == nil, "cleared rows must not carry a previous search age")
+assert(addon.SearchFromClick() and addon.SearchReceivedAt() == nil, "cleared rows must not carry a previous search age")
 advance(0.5)
 receive()
 assert(addon.SearchReceivedAt() == clock and addon.searchResultState == "complete",
@@ -1206,7 +1209,7 @@ advance(0.5)
 receive(301)
 assert(addon.SearchReceivedAt() == clock, "an early empty reply does not age the results of a later retry")
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 canaccessvalue = function(value) return value ~= restrictedResult end
 C_LFGList.GetSearchResultInfo = function() return restrictedResult end
 advance(0.5)
@@ -1235,9 +1238,9 @@ selectDungeons(20)
 assert(addon.SearchReceivedAt() == nil and addon.status == "Selection changed. Search again.")
 visibleIDs = { 4 }
 searchReceivedInline = true
-assert(addon.Search() and addon.SearchReceivedAt() == clock, "an accepted inline reply records its receipt age")
+assert(addon.SearchFromClick() and addon.SearchReceivedAt() == clock, "an accepted inline reply records its receipt age")
 searchReceivedInline = false
-assert(addon.Search())
+assert(addon.SearchFromClick())
 searchFailed()
 assert(addon.SearchReceivedAt() == nil)
 
@@ -1279,7 +1282,7 @@ for _, replaceSelection in ipairs({ false, true }) do
     if replaceSelection then addon.SelectionChanged() end
     C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
     before = #requests
-    assert(addon.Search() and #requests == before)
+    assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
     advance(0)
     assert(#requests == before, "a queued settling response does not release a newer native search")
     receive(301)
@@ -1289,13 +1292,13 @@ for _, replaceSelection in ipairs({ false, true }) do
     assert(#addon.players == 1 and addon.SearchReceivedAt() == clock)
 end
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 visibleIDs = { 301 }
 fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 before = #requests
-assert(addon.Search() and #requests == before)
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(0)
 assert(#requests == before, "all observed responses to the pending search stay covered after native dispatch")
 receive(301)
@@ -1312,7 +1315,7 @@ searchReceivedInline = true
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 searchReceivedInline = false
 before = #requests
-assert(addon.Search() and #requests == before)
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(searchDeadline)
 assert(#addon.players == 0 and addon.SearchReceivedAt() == nil,
     "a matching native completion during settlement cannot publish an addon timestamp")
@@ -1322,7 +1325,7 @@ assert(#requests == before + 1, "an ambiguous inline completion never blocks bey
 receive(301)
 assert(#addon.players == 1 and addon.SearchReceivedAt() == clock)
 
-assert(addon.Search())
+assert(addon.SearchFromClick())
 C_LFGList.GetAvailableActivities = function() end
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(addon.status == "Searching…", "catalog uncertainty does not overwrite an in-flight status")
@@ -1348,6 +1351,34 @@ for _, responseDelay in ipairs({ 9.7, 11.1 }) do
         "accept a successful reply at the observed client latency")
 end
 
+for _, blockedBy in ipairs({ "native search", "timeout drain", "discarded selection" }) do
+    selectDungeons(10)
+    if blockedBy == "native search" then
+        C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    else
+        assert(addon.SearchFromClick())
+        if blockedBy == "timeout drain" then
+            advance(searchDeadline)
+        else
+            selectDungeons(10, 20)
+        end
+    end
+    local sent = #requests
+    assert(addon.Search(canContinueAutomaticSearch) and #requests == sent,
+        "an automatic opening request can wait behind a " .. blockedBy)
+    local accepted, needsAnotherClick = addon.SearchFromClick()
+    assert(not accepted and needsAnotherClick and #requests == sent,
+        "a click must decline while blocked by a " .. blockedBy)
+    receive(301)
+    advance(searchDeadline + 1)
+    assert(#requests == sent,
+        "the declined click also cancels an older automatic queue behind a " .. blockedBy)
+    selectDungeons(10)
+    assert(addon.SearchFromClick() and #requests == sent + 1,
+        "the next hardware click dispatches after the " .. blockedBy .. " ends")
+    receive(301)
+end
+
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 before = #requests
 local acceptedClick, requiresAnotherClick = addon.SearchFromClick()
@@ -1360,7 +1391,7 @@ receive(301)
 
 -- Blizzard can block a queued call and return nil without emitting a search result.
 blockedSearchEvent, blockedAddon = "ADDON_ACTION_BLOCKED", "AnotherAddon"
-assert(addon.Search() and addon.status == "Searching…", "a refusal attributed to another addon does not cancel our search")
+assert(addon.SearchFromClick() and addon.status == "Searching…", "a refusal attributed to another addon does not cancel our search")
 blockedSearchEvent, blockedAddon = nil, nil
 receive(301)
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
@@ -1373,18 +1404,19 @@ assert(interrupted == 1 and addon.status == "Click Search to refresh.", "a prote
 before = #requests
 assert(not addon.Search(function() return true end) and #requests == before, "another open cannot repeat the protected call")
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
-assert(addon.Search())
+local acceptedProtectedOverlap, repeatProtectedClick = addon.SearchFromClick()
+assert(not acceptedProtectedOverlap and repeatProtectedClick)
 receive(301)
 advance(searchDeadline + 1)
-assert(#requests == before + 1, "queued clicks stop auto-dispatching after a protected refusal")
-assert(addon.Search() and #requests == before + 2, "an explicit click can still search")
+assert(#requests == before + 1, "a declined click never auto-dispatches after a protected refusal")
+assert(addon.SearchFromClick() and #requests == before + 2, "an explicit click can still search")
 assert(not addon.Search(function() return true end) and addon.status == "Searching…",
     "an automatic opening attempt does not overwrite the status of an explicit search")
 receive(301)
 assert(#addon.players == 1 and not addon.status)
 
 blockedSearchEvent = "ADDON_ACTION_FORBIDDEN"
-assert(not addon.Search() and addon.status == "Group Finder refused the search.", "a blocked explicit click reports failure without timing out")
+assert(not addon.SearchFromClick() and addon.status == "Group Finder refused the search.", "a blocked explicit click reports failure without timing out")
 blockedSearchEvent = nil
 assert(not addon.Search(function() return true end) and addon.status == "Group Finder refused the search.",
     "an automatic attempt does not hide an explicit client refusal")

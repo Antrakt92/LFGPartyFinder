@@ -450,13 +450,6 @@ local function ConsumeUnownedSearchCompletion()
 end
 
 function addon.SearchFromClick()
-    if not InCombatLockdown() and (foreignSearch or drainingSearch or (pending and pending.discard)) then
-        -- A click cannot authorize a protected call later from a timer.
-        queuedSearch = nil
-        addon.status = "Click Search to refresh."
-        changed()
-        return false, true
-    end
     return addon.Search()
 end
 
@@ -478,6 +471,13 @@ function addon.Search(canRetry, onInterrupted, deferred)
     end
     if foreignSearch or drainingSearch or pending then
         if foreignSearch or drainingSearch or (pending and pending.discard) then
+            if not background then
+                -- A click cannot authorize a protected call later from a timer.
+                queuedSearch = nil
+                addon.status = "Click Search to refresh."
+                changed()
+                return false, true
+            end
             queuedSearch = { canRetry = canRetry, onInterrupted = onInterrupted }
             addon.status = "Waiting for the previous search to finish…"
             changed()
