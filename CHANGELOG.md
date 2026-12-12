@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.5 - 12-Dec-2026 — Search, comments and language previews
+
+- Clicking **Search** during combat cancels an older automatic retry. You can start a fresh search after combat.
+- When WoW cannot confirm your solo listing roles, invite messages show the number of open spots without guessing which roles the group needs.
+- Keep Settings usable while Blizzard's comment field loads. If WoW replaces the field, the addon follows the current editor and leaves the new draft intact. **Open Blizzard form** waits until combat ends for you to click again.
+- Language previews now use the same font coverage checks as the saved language. Hovering over a compatible language restores your preferred font.
+- Hide tooltips when their controls disappear and keep the current tooltip visible when the mouse leaves a previous control.
+
 ## 1.6.4 - 11-Dec-2026 — Search and listing maintenance
 
 - Keep manual searches out of the automatic retry queue. If an earlier Blizzard search is still settling, click **Search** again once it has finished.
