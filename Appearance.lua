@@ -6,7 +6,7 @@ local regional = { ruRU = "cyrillic", zhCN = "hans", zhTW = "hant", koKR = "hang
 local localeAliases = { enGB = "enUS" }
 local translations = addon.translations
 local fonts = setmetatable({}, { __mode = "k" })
-local catalog, sharedBaseline, previewFont, previewLanguage
+local catalog, sharedBaseline, clientFonts, previewFont, previewLanguage
 
 local function clientLanguage()
     local code = GetLocale and GetLocale() or "enUS"
@@ -53,41 +53,46 @@ local function readFonts()
     local snapshot = provider.GetCatalog()
     if type(snapshot) ~= "table" or snapshot.formatMajor ~= 1 or type(snapshot.fonts) ~= "table"
         or #snapshot.fonts > 256 then return {} end
-    local result, seen = {}, {}
+    local result, byID = {}, {}
     for _, font in ipairs(snapshot.fonts) do
         if type(font) == "table" and read(font.id, "string") and font.id ~= baselineID and font.id:match("^[a-z0-9][a-z0-9%-]*$")
-            and not seen[font.id] and read(font.name, "string") and not font.name:find("[|%c]")
+            and not byID[font.id] and read(font.name, "string") and not font.name:find("[|%c]")
             and read(font.file, "string") and font.file:match("^[A-Za-z0-9_.%-]+%.[to]tf$")
             and font.path == fontRoot .. font.file
-            and supports(font, addon.InterfaceLanguage()) and supports(font, clientLanguage()) then
-            seen[font.id] = true
-            result[#result + 1] = { id = font.id, name = font.name, path = font.path }
+            and supports(font, clientLanguage()) then
+            local choice = { id = font.id, name = font.name, path = font.path, locales = {} }
+            for code in pairs(translations) do
+                choice.locales[code] = supports(font, code)
+            end
+            byID[font.id] = choice
+            if choice.locales[addon.InterfaceLanguage()] then result[#result + 1] = choice end
         end
     end
     local face = read(snapshot.baseline, "table")
     if face and read(face.id, "string") == baselineID and read(face.file, "string") == baselineFile
         and read(face.path, "string") == fontRoot .. baselineFile and read(face.name, "string") == "Antrakt UI Sans" then
-        return result, { id = baselineID, name = face.name, path = face.path }
+        return result, { id = baselineID, name = face.name, path = face.path }, byID
     end
-    return result
+    return result, nil, byID
 end
 
 function addon.FontChoices()
     if not catalog then
-        local ok, available, face = pcall(readFonts)
+        local ok, available, face, byID = pcall(readFonts)
         catalog = ok and available or {}
+        clientFonts = ok and byID or {}
         sharedBaseline = ok and face or nil
     end
     return catalog
 end
 
-function addon.SelectedFont()
+function addon.SelectedFont(locale)
     local id = addon.db and addon.db.interfaceFont
     if not id then return end
     if id == baselineID then return addon.BaselineFont() end
-    for _, font in ipairs(addon.FontChoices()) do
-        if font.id == id then return font end
-    end
+    addon.FontChoices()
+    local font = clientFonts[id]
+    if font and font.locales[locale or addon.InterfaceLanguage()] then return font end
 end
 
 function addon.DefaultFont()
@@ -102,10 +107,7 @@ end
 
 function addon.EffectiveFont()
     if previewFont == false then return addon.DefaultFont() end
-    if previewLanguage and regional[previewLanguage] ~= regional[addon.InterfaceLanguage()] then
-        return addon.BaselineFont()
-    end
-    return previewFont or addon.SelectedFont() or addon.DefaultFont()
+    return previewFont or addon.SelectedFont(previewLanguage) or addon.DefaultFont()
 end
 
 function addon.NeedsContentFont(value)

@@ -222,6 +222,27 @@ addon.PaintContentFont(mixed, "Игрок 龍")
 assert(mixed:GetFont() == "Blizzard.ttf", "a legacy provider's selected face is not forced onto mixed text")
 addon.SetAppearancePreview(nil)
 
+clientLanguage = "enUS"
+local partial = fontRecord("partial", "Partial Latin", { latinLocales = { enUS = true, deDE = true } })
+AntraktFonts.GetCatalog = function() return { formatMajor = 1, fonts = { partial }, baseline = baseline } end
+addon.db.interfaceFont = partial.id
+addon.RefreshAppearance()
+assert(addon.EffectiveFont().path == partial.path)
+addon.SetAppearancePreview("itIT")
+assert(inviteEdit:GetFont() == "Blizzard.ttf", "Italian preview skips a font with only English and German coverage")
+addon.SetAppearancePreview("deDE")
+assert(inviteEdit:GetFont() == partial.path, "compatible language preview restores the selected font")
+addon.db.interfaceLanguage = "itIT"
+addon.RefreshAppearance()
+assert(#addon.FontChoices() == 0 and not addon.SelectedFont())
+addon.SetAppearancePreview("auto")
+assert(inviteEdit:GetFont() == partial.path, "game language preview can restore a compatible saved font")
+addon.SetAppearancePreview(nil)
+assert(inviteEdit:GetFont() == "Blizzard.ttf" and addon.db.interfaceFont == partial.id)
+addon.db.interfaceLanguage = nil
+addon.db.interfaceFont = nil
+addon.RefreshAppearance()
+
 for _, locale in ipairs(addon.searchLocales) do
     clientLanguage = locale[1]
     assert(addon.InterfaceLanguage() == locale[1])
