@@ -106,8 +106,7 @@ function addon.Proximity(activityIDs, area, selected)
     return best, matches, complete and sawActivity
 end
 
-function addon.PlayerMatchesFilters(player, filters, excludedClasses, nearbyOnly)
-    if nearbyOnly and not player.rank then return false end
+function addon.PlayerMatchesFilters(player, filters, excludedClasses)
     if excludedClasses and excludedClasses[player.class] then return false end
     if not player.roles or not next(filters) then return true end
     for key in pairs(filters) do

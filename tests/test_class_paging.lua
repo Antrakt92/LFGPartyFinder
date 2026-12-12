@@ -155,6 +155,13 @@ addon.status = nil
 addon.searchResultState = "complete"
 addon.openedBefore = true
 seedPlayers(9)
+nextPage.scripts.OnEnter(nextPage)
+assert(owner == nextPage)
+previousPage.scripts.OnLeave(previousPage)
+assert(owner == nextPage, "a late leave event must not dismiss another control's tooltip")
+nextPage:Hide()
+assert(not owner, "hiding a hovered page control releases its tooltip even without OnLeave")
+nextPage:Show()
 addon.players[1].rank, addon.players[5].rank = 1, 2
 addon.Refresh()
 local nearby = findLabel("Button", "2 nearby")

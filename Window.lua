@@ -42,6 +42,10 @@ local function HideTooltip()
     elseif not GameTooltip.GetName then GameTooltip_Hide() end
 end
 
+local function HideOwnedTooltip(control)
+    if Tooltip():GetOwner() == control then HideTooltip() end
+end
+
 local function ShowTooltip()
     local tooltip = Tooltip()
     if tooltip == ownTooltip then
@@ -263,7 +267,8 @@ local function hover(control, label, detail)
         if detail then Tooltip():AddLine(L(detail), 1, 1, 1, true) end
         ShowTooltip()
     end)
-    control:SetScript("OnLeave", HideTooltip)
+    control:SetScript("OnLeave", HideOwnedTooltip)
+    control:HookScript("OnHide", HideOwnedTooltip)
 end
 
 local function CardCanAct(entry)
@@ -436,14 +441,11 @@ local function SetCardTooltip(control, card, action)
         if action then AddTooltipLine(L(cardActionLabels[addon.ResolveCardAction(entry)]), detailColor) end
         ShowTooltip()
     end
-    local function hide(self)
-        if Tooltip():GetOwner() == self then HideTooltip() end
-    end
     control:SetScript("OnEnter", show)
-    control:SetScript("OnLeave", hide)
+    control:SetScript("OnLeave", HideOwnedTooltip)
     control:HookScript("OnHide", function(self)
         self.pressedCardEntry, self.pressedCardButton, self.pressedCardAction = nil, nil, nil
-        hide(self)
+        HideOwnedTooltip(self)
     end)
     return show
 end
@@ -937,7 +939,7 @@ function addon.Refresh()
     if showListing then
         local buttonLabel = grouped and "List Party" or "List Me"
         local canManage = addon.CanManageListing(grouped)
-        if canManage and Tooltip():GetOwner() == parts.createListing then HideTooltip() end
+        if canManage then HideOwnedTooltip(parts.createListing) end
         local friendly = addon.db.listingNewPlayerFriendly
         if active == true then
             local entry = read(C_LFGList.GetActiveEntryInfo(), "table")
@@ -1242,9 +1244,7 @@ local function BuildListingControls(parent)
         Tooltip():SetText(L("Only the party leader can list or unlist the party."))
         ShowTooltip()
     end)
-    submit:SetScript("OnLeave", function(self)
-        if Tooltip():GetOwner() == self then HideTooltip() end
-    end)
+    submit:SetScript("OnLeave", HideOwnedTooltip)
     local light = submit:CreateTexture(nil, "OVERLAY")
     light:SetSize(6, 6)
     light:SetPoint("LEFT", 6, 0)
@@ -1262,7 +1262,7 @@ local function BuildListingControls(parent)
     fade:SetSmoothing("IN_OUT")
     submit:HookScript("OnHide", function(self)
         pulse:Stop()
-        if Tooltip():GetOwner() == self then HideTooltip() end
+        HideOwnedTooltip(self)
     end)
     parts.updateListingStatus = function(active)
         light:SetShown(active ~= nil)
@@ -1282,7 +1282,8 @@ local function BuildListingControls(parent)
         if saved then Tooltip():AddLine(saved:gsub("|", "||"), 1, 1, 1, true) end
         ShowTooltip()
     end)
-    options:HookScript("OnLeave", function() HideTooltip() end)
+    options:HookScript("OnLeave", HideOwnedTooltip)
+    options:HookScript("OnHide", HideOwnedTooltip)
     options:SetupMenu(function(_, menu)
         local styles = LocalMenuText(menu:CreateButton(L("Playstyle")))
         for _, value in ipairs({ {"Learning", "Learning"}, {"FunRelaxed", "Relaxed"},
@@ -1451,9 +1452,6 @@ local function BuildContents()
     nearby.tick:SetSize(14, 14)
     nearby.tick:SetPoint("LEFT", 4, 0)
     hover(nearby, "Nearby only", "Only show players in or near a selected dungeon.")
-    nearby:HookScript("OnHide", function(self)
-        if Tooltip():GetOwner() == self then HideTooltip() end
-    end)
     parts.nearbyFilter = nearby
     parts.roleFilter = roleFilter
 
@@ -1591,13 +1589,10 @@ local function BuildContents()
     statusHover:EnableMouse(true)
     statusHover:EnableMouseWheel(true)
     statusHover:SetScript("OnMouseWheel", header:GetScript("OnMouseWheel"))
-    local function hideStatusTooltip(self)
-        if Tooltip():GetOwner() == self then HideTooltip() end
-    end
     statusHover.ShowTooltip = function(self)
         local message = read(parts.status:GetText(), "string")
         local tooltipAge = self.receivedAt and not self.inlineAge and ResultAgeText(self.receivedAt)
-        if not message or (not tooltipAge and not parts.status:IsTruncated()) then hideStatusTooltip(self); return end
+        if not message or (not tooltipAge and not parts.status:IsTruncated()) then HideOwnedTooltip(self); return end
         if tooltipAge then message = message .. "\n" .. tooltipAge end
         Tooltip():SetOwner(self, "ANCHOR_TOP")
         Tooltip():SetText(message, nil, nil, nil, nil, true)
@@ -1609,7 +1604,7 @@ local function BuildContents()
     end)
     local function leaveStatusTooltip(self)
         self.mouseInside = nil
-        hideStatusTooltip(self)
+        HideOwnedTooltip(self)
     end
     statusHover:SetScript("OnLeave", leaveStatusTooltip)
     statusHover:SetScript("OnHide", leaveStatusTooltip)
