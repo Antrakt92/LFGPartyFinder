@@ -698,7 +698,20 @@ local function assertRestored()
 end
 
 local settings = assert(find("Button", "Settings"))
+nativeView.Comment = nil
 loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+nativeView.Comment = actualComment
+loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+assert(commentChanged, "a late comment field gets its own change handler when the Post button is already tracked")
+do
+    local originalHook = edit.HookScript
+    edit.HookScript = function() error("duplicate text hook on a recycled editor") end
+    actualComment.EditBox = { HookScript = function() end }
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+    actualComment.EditBox = edit
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+    edit.HookScript = originalHook
+end
 LFGListingFrame:SetCategorySelection(9)
 LFGListingFrame:SetActivity(5, true)
 assert(actualPost.enabled)
@@ -854,6 +867,12 @@ settings.scripts.OnClick()
 assert(nativeCategory == 9 and nativeActivities[1] == 5 and nativeComment == "Unrelated Blizzard draft")
 assert(roleWrites == writesBeforeSettings and find("Button", "Open Blizzard form"),
     "visiting Settings preserves an unrelated Blizzard draft")
+combat = true
+loader.scripts.OnEvent(loader, "PLAYER_REGEN_DISABLED")
+find("Button", "Open Blizzard form").scripts.OnClick()
+assert(settings:IsVisible(), "combat must not hand off an unrelated draft to the native form")
+combat = false
+loader.scripts.OnEvent(loader, "PLAYER_REGEN_ENABLED")
 assert(find("Button", "Players")).scripts.OnClick()
 LFGListingFrame:SetAllActivities(false)
 LFGListingFrame:ClearCategorySelection()
@@ -871,6 +890,21 @@ partialDungeons = false
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assert(find("Button", "Open comment field"), "the comment form becomes available when the catalog recovers")
 find("Button", "Players").scripts.OnClick()
+
+for _, missing in ipairs({ "view", "comment", "edit", "post" }) do
+    local writes = roleWrites
+    if missing == "view" then LFGListingFrame.ActivityView = nil
+    elseif missing == "comment" then nativeView.Comment = nil
+    elseif missing == "edit" then nativeView.Comment = {}
+    else LFGListingFrame.PostButton = nil end
+    settings.scripts.OnClick()
+    assert(find("FontString", "WoW's comment field is unavailable.") and nativeCategory == nil and roleWrites == writes,
+        "missing native " .. missing .. " leaves roles and activity selection alone")
+    LFGListingFrame.ActivityView = nativeView
+    nativeView.Comment = actualComment
+    LFGListingFrame.PostButton = actualPost
+    find("Button", "Players").scripts.OnClick()
+end
 
 settings.scripts.OnClick()
 assertInline()
@@ -896,6 +930,24 @@ do
         settings.scripts.OnClick()
         assertInline()
     end
+    local recycledView = setmetatable({ IsVisible = function() return true end }, { __index = nativeView })
+    LFGListingFrame.ActivityView = recycledView
+    viewVisible = false
+    nativeComment = "Shared text"
+    commentChanged(edit, true)
+    assert(addon.db.listingComment == nativeComment, "a recycled editor reads visibility from the current view")
+    LFGListingFrame.ActivityView = nativeView
+    viewVisible = true
+    actualComment.EditBox = { GetText = edit.GetText }
+    addon.Refresh()
+    assertRestored()
+    find("Button", "Players").scripts.OnClick()
+    assert(nativeComment == "Shared text" and #nativeActivities == 2,
+        "a replacement edit box owns its draft even when its text matches the borrowed field")
+    actualComment.EditBox = edit
+    addon.db.listingComment = nil
+    reopenAfterForeignForm()
+
     typeWithoutReadableText()
     assert(not addon.db.listingComment)
     nativeComment = "The native draft became readable."

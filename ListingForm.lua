@@ -3,7 +3,8 @@ local read, L = addon.Read, addon.Translate
 
 function addon.CreateListingForm(ui)
     local form, parts = {}, {}
-    local commentEdit, commentPost, commentListing, nativeDraft, inlineComposer
+    local commentPost, commentListing, nativeDraft, inlineComposer
+    local observedEdits, observedViews = {}, {}
     local pendingPostButton, pendingBackButton
     local deferredNativeDraft, deferredComposer, restoringComposer
     local OpenListingDetails, RefreshCommentEditor, RestoreDeferredNativeDraft, RestoreDeferredComposer
@@ -165,10 +166,14 @@ function addon.CreateListingForm(ui)
         return addon.ListingRolesMatch(roles, native), true
     end
 
+    local function IsCurrentEditor(listing, edit)
+        local view = listing.ActivityView
+        return listing == LFGListingFrame and view and view.Comment and view.Comment.EditBox == edit
+    end
+
     local function RecoverNativeDraftComment(draft)
-        if not draft or not draft.unreadableUserEdit or draft.postAttempted or draft.listing ~= LFGListingFrame then return end
-        local view = draft.listing.ActivityView
-        if not view or not view.Comment or view.Comment.EditBox ~= draft.edit then return end
+        if not draft or not draft.unreadableUserEdit or draft.postAttempted then return end
+        if not IsCurrentEditor(draft.listing, draft.edit) then return end
         local grouped = addon.ListingState()
         if grouped ~= draft.grouped or not addon.CanCreateListing(draft.activities, true)
             or not NativeDraftMatches(draft.listing, draft.data) or not NativeDraftRolesMatch(draft.roles) then return end
@@ -199,7 +204,7 @@ function addon.CreateListingForm(ui)
 
     local function ReadNativeDraftRestoreState(draft)
         local listing = draft.listing
-        if listing ~= LFGListingFrame then return end
+        if not IsCurrentEditor(listing, draft.edit) then return end
         local grouped, active, waiting = addon.ListingState()
         -- A newer accepted post owns the native form even before its active entry arrives.
         if waiting or active == true or (grouped ~= nil and grouped ~= draft.grouped) then return end
@@ -405,19 +410,15 @@ function addon.CreateListingForm(ui)
 
     local function TrackNativeListingPost(listing)
         local post = listing and listing.PostButton
-        if not post or commentPost == post then return end
-        commentPost = post
+        if not post then return end
         local view = listing.ActivityView
         local edit = view and view.Comment and view.Comment.EditBox
-        if edit then
-            local function ObservePostedComment()
-                addon.ObserveNativeListingComment(edit, false)
-            end
-            if type(listing.LoadActiveEntry) == "function" then
-                hooksecurefunc(listing, "LoadActiveEntry", ObservePostedComment)
-            end
-            ObservePostedComment()
+        if edit and not observedEdits[edit] then
+            observedEdits[edit] = true
+            addon.ObserveNativeListingComment(edit, false)
             edit:HookScript("OnTextChanged", function(self, fromUser)
+                local current = LFGListingFrame
+                if not current or not IsCurrentEditor(current, self) then return end
                 if deferredNativeDraft and deferredNativeDraft.edit == self then deferredNativeDraft.unreadableUserEdit = nil end
                 local draft = nativeDraft and nativeDraft.edit == self and nativeDraft
                 if read(fromUser, "boolean") ~= true then
@@ -426,7 +427,7 @@ function addon.CreateListingForm(ui)
                 end
                 local value = addon.NativeListingComment()
                 addon.ObserveNativeListingComment(self, true, value)
-                if not draft or not view:IsVisible() then return end
+                if not draft or draft.listing ~= current or not current.ActivityView:IsVisible() then return end
                 local _, active = addon.ListingState()
                 if active ~= false then addon.EndNativeDraft(); return end
                 draft.unreadableUserEdit = value == nil or nil
@@ -434,6 +435,16 @@ function addon.CreateListingForm(ui)
                     draft.text = value
                     addon.SaveListingComment(value)
                 end
+            end)
+        end
+        if commentPost == post then return end
+        commentPost = post
+        if type(listing.LoadActiveEntry) == "function" then
+            hooksecurefunc(listing, "LoadActiveEntry", function()
+                if listing ~= LFGListingFrame then return end
+                local currentView = listing.ActivityView
+                local field = currentView and currentView.Comment and currentView.Comment.EditBox
+                if field then addon.ObserveNativeListingComment(field, false) end
             end)
         end
         hooksecurefunc(listing, "UpdatePostButtonEnableState", RefreshNativePostPending)
@@ -508,7 +519,10 @@ function addon.CreateListingForm(ui)
             return
         end
         local listing = LFGListingFrame
-        if not listing then
+        local view = listing and listing.ActivityView
+        local edit = view and view.Comment and view.Comment.EditBox
+        local post = listing and listing.PostButton
+        if not edit or not post then
             SetCommentHint("WoW's comment field is unavailable.")
             return
         end
@@ -517,8 +531,6 @@ function addon.CreateListingForm(ui)
             SetCommentHint("WoW requires account authentication for listing comments.")
             return
         end
-        local view = listing.ActivityView
-        local edit, post = view.Comment.EditBox, listing.PostButton
         local grouped = addon.ListingState()
         local roles = addon.ListingRoles()
         if grouped == false and not (roles.tank or roles.healer or roles.dps) then
@@ -593,12 +605,13 @@ function addon.CreateListingForm(ui)
                 end)
             end
             TrackNativeListingPost(listing)
-            if commentEdit ~= edit then
-                commentEdit = edit
+            if not observedViews[view] then
+                observedViews[view] = true
                 view:HookScript("OnShow", function()
                     local composer = inlineComposer
-                    if composer and nativeDraft and nativeDraft.edit == edit then
-                        if NativeDraftMatches(nativeDraft.listing, nativeDraft.data) and NativeDraftRolesMatch(nativeDraft.roles)
+                    if composer and nativeDraft and nativeDraft.listing.ActivityView == view then
+                        if IsCurrentEditor(nativeDraft.listing, nativeDraft.edit)
+                            and NativeDraftMatches(nativeDraft.listing, nativeDraft.data) and NativeDraftRolesMatch(nativeDraft.roles)
                             and pcall(PositionCommentControls, composer) then return end
                         addon.EndNativeDraft()
                         SetCommentHint("WoW refreshed the listing form.")
@@ -608,10 +621,10 @@ function addon.CreateListingForm(ui)
                 end)
                 view:HookScript("OnHide", function()
                     local draft = nativeDraft
-                    if not draft or draft.edit ~= edit then return end
+                    if not draft or draft.listing.ActivityView ~= view then return end
                     -- Blizzard briefly hides and shows this view during roster updates.
                     C_Timer.After(0, function()
-                        if nativeDraft ~= draft or view:IsVisible() then return end
+                        if nativeDraft ~= draft or draft.listing.ActivityView ~= view or view:IsVisible() then return end
                         local wasInline = inlineComposer ~= nil
                         addon.EndNativeDraft()
                         if wasInline and ui.isSettingsVisible() then
@@ -666,6 +679,7 @@ function addon.CreateListingForm(ui)
                 if activity.id ~= ids[index] then changed = true; break end
             end
             if allowed and (not nativeDraft.onRefused or ownPending) and not changed and grouped == nativeDraft.grouped
+                and IsCurrentEditor(nativeDraft.listing, nativeDraft.edit)
                 and NativeDraftMatches(nativeDraft.listing, nativeDraft.data)
                 and NativeDraftRolesMatch(nativeDraft.roles) then
                 if not loading and inlineComposer.dungeonsLoading then
@@ -727,6 +741,10 @@ function addon.CreateListingForm(ui)
         parts.commentReferenceOwner = referenceOwner
 
         local useNative = button(pane, "Open Blizzard form", 118, function()
+            if InCombatLockdown() then
+                ListingError("Open Group Finder after combat.")
+                return
+            end
             local draft = nativeDraft
             local comment = RecoverNativeDraftComment(draft)
             CloseInlineComposer()
