@@ -463,6 +463,7 @@ function addon.Search(canRetry, onInterrupted, deferred)
         return false
     end
     if InCombatLockdown() then
+        if not background then queuedSearch = nil end
         local olderRequest = pending or openingRetry
         if olderRequest then olderRequest.keepStatus = true end
         addon.status = "Finish combat before searching."
@@ -1301,14 +1302,13 @@ local function defaultRoster(capacity, count)
     for i = 1, math.min(size, 4) do
         local unit = raid and "raid" .. i or i == 1 and "player" or "party" .. (i - 1)
         local class = read(UnitClass(unit), "string")
-        local role = read(UnitGroupRolesAssigned(unit), "string")
+        local role
         if count == 0 and unit == "player" then
             local active = read(C_LFGList.HasActiveEntryInfo(), "boolean")
             local chosen
             if active == true then chosen = addon.NativeListingRoles() end
             if active == false then chosen = addon.ListingRoles() end
             if chosen then
-                role = nil
                 for _, candidate in ipairs(addon.roles) do
                     if read(chosen[candidate.key], "boolean") == true then
                         if role then role = nil; break end
@@ -1316,6 +1316,8 @@ local function defaultRoster(capacity, count)
                     end
                 end
             end
+        else
+            role = read(UnitGroupRolesAssigned(unit), "string")
         end
         if class then
             local tag = unit == "player" and talent

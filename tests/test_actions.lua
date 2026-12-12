@@ -196,9 +196,12 @@ assertAction("send", "Solo", "Invited you")
 grouped, leader, assistant, partyCount, now = false, false, false, 0, 31
 C_LFGList.HasActiveEntryInfo = function() return true end
 C_LFGListRoles.GetRoles = function() error("roles are temporarily unreadable") end
+local assignedRole = UnitGroupRolesAssigned
+function UnitGroupRolesAssigned() return "TANK" end
 addon.Act(solo)
 assertAction("invite", "Solo")
 assertAction("send", "Solo", "4 spots left.")
+UnitGroupRolesAssigned = assignedRole
 
 now, lockdown = 33, true
 local requested, whisperError = addon.Act(solo, "invite")

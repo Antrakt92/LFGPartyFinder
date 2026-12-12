@@ -366,6 +366,15 @@ receive()
 advance(1)
 assert(#requests == parked + 2 and not addon.status, "the resumed search remains the single retry")
 
+parked = parkOpeningRetry(canContinueAutomaticSearch)
+combat = true
+assert(not addon.SearchFromClick())
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+advance(0)
+assert(#requests == parked + 1 and addon.status == "Finish combat before searching.",
+    "a manual click rejected in combat supersedes a previously parked automatic retry")
+
 local stillOpen = true
 parked = parkOpeningRetry(function() return stillOpen end)
 stillOpen = false
