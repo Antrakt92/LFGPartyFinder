@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.6 - 13-Dec-2026 — Invitations, comments and menus
+
+- If WoW blocks a party invite, the addon no longer whispers that the invite went through. Player and group cards also report blocked suggestions, join requests and whispers.
+- The comment editor recovers when Blizzard loads or replaces its listing controls. You can reopen the field when it becomes available, and reusing the same button no longer registers extra clicks.
+- After you toggle **Show all levels**, the dungeon list stays closed if you switch to another menu and quickly close it.
+- Tooltips reapply the appropriate font when WoW reuses a line, keeping names and comments readable as you move between cards.
+
 ## 1.6.5 - 12-Dec-2026 — Search, comments and language previews
 
 - Clicking **Search** during combat cancels an older automatic retry. You can start a fresh search after combat.
