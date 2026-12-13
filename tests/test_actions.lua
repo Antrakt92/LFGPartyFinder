@@ -250,6 +250,32 @@ ChatFrameUtil.SendTell = nativeSendTell
 addon.OpenWhisper(group)
 assertAction("open", "Group leader")
 
+local nativeInvite, nativeSend = C_PartyInfo.InviteUnit, C_ChatInfo.SendChatMessage
+local function blockedCall()
+    events.scripts.OnEvent(events, "ADDON_ACTION_BLOCKED", "PartyFinderForever", "UNKNOWN()")
+end
+now, grouped, canInvite = 43, false, true
+C_PartyInfo.InviteUnit = blockedCall
+assert(addon.Act(solo, "invite") == false and #calls == 0, "a blocked invite must not whisper success")
+now, addon.db.askText = 45, ""
+C_PartyInfo.RequestInviteFromUnit = blockedCall
+assert(addon.Act(group, "request") == false, "a blocked request must report failure")
+now, addon.db.askText = 47, "Join"
+C_ChatInfo.SendChatMessage = function()
+    events.scripts.OnEvent(events, "ADDON_ACTION_FORBIDDEN", "PartyFinderForever", "UNKNOWN()")
+end
+assert(addon.Act(group, "joinMessage") == false, "a forbidden whisper must report failure")
+ChatFrameUtil.SendTell = blockedCall
+assert(addon.OpenWhisper(group) == false, "a blocked chat field must report failure")
+now, C_ChatInfo.SendChatMessage = 49, nativeSend
+C_PartyInfo.InviteUnit = function(target)
+    events.scripts.OnEvent(events, "ADDON_ACTION_BLOCKED", "OtherAddon", "UNKNOWN()")
+    nativeInvite(target)
+end
+addon.Act(solo, "invite")
+assertAction("invite", "Solo")
+assertAction("send", "Solo", "Invited you")
+
 local prefix = string.rep("a", 254)
 assert(addon.RenderTemplate(prefix .. "€", {}) == prefix, "cuts at the 255-byte limit without breaking UTF-8")
 assert(addon.RenderTemplate("x %unknown%  %class%", { class = "Mage" }) == "x %unknown% Mage")

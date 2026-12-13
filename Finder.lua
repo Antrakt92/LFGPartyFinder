@@ -10,7 +10,7 @@ local searchTimeout, searchDrainGrace = 30, 1
 local listingPending, uncertainCreate, deferredQuickRoleRestore
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
 local listingRoleRevision, listingFailureRevision = 0, 0
-local inviteAttempt
+local cardAttempt
 
 addon.defaults = {
     inviteWhisper = true,
@@ -1362,10 +1362,18 @@ function addon.RenderTemplate(template, tokens)
     return addon.HasVisibleText(message) and message or ""
 end
 
+local function TryCardAction(callback, ...)
+    local previous, attempt = cardAttempt, {}
+    cardAttempt = attempt
+    local ok = pcall(callback, ...)
+    cardAttempt = previous
+    return ok and not attempt.blocked, attempt.needsConfirmation
+end
+
 local function whisper(target, text)
     if text == "" then return true end
     if read(C_ChatInfo.InChatMessagingLockdown(), "boolean") ~= false then return false end
-    return pcall(C_ChatInfo.SendChatMessage, text, "WHISPER", nil, target)
+    return TryCardAction(C_ChatInfo.SendChatMessage, text, "WHISPER", nil, target)
 end
 
 local function ActionTarget(entry)
@@ -1386,7 +1394,7 @@ addon.staleListingMessage = "This listing changed. Search again to refresh it."
 function addon.OpenWhisper(entry)
     local target = ActionTarget(entry)
     if not target then return false, addon.staleListingMessage end
-    if not pcall(ChatFrameUtil.SendTell, target) then
+    if not TryCardAction(ChatFrameUtil.SendTell, target) then
         return false, "WoW could not open the whisper field."
     end
 end
@@ -1431,15 +1439,12 @@ function addon.Act(entry, expectedAction)
         if full or (capacity and capacity > 0 and count >= capacity) then
             return false, "Your party has no room for this dungeon."
         end
-        local attempt = {}
         nextAction = now + 2
-        inviteAttempt = attempt
-        local ok = pcall(C_PartyInfo.InviteUnit, target)
-        inviteAttempt = nil
+        local ok, needsConfirmation = TryCardAction(C_PartyInfo.InviteUnit, target)
         if not ok then
             return false, suggest and "WoW could not suggest the invite to your leader." or "WoW could not send the party invite."
         end
-        if not suggest and not attempt.needsConfirmation and addon.db.inviteWhisper and entry.activity then
+        if not suggest and not needsConfirmation and addon.db.inviteWhisper and entry.activity then
             local party, needed = defaultRoster(capacity, count)
             local text = addon.RenderTemplate(addon.ListingMessage("inviteText"), { dungeon = entry.activity.name, party = party, needed = needed })
             if not whisper(target, text) then
@@ -1457,7 +1462,7 @@ function addon.Act(entry, expectedAction)
                 roles = addon.ListingRoles()
             end
             if roles and not (roles.tank or roles.healer or roles.dps) then roles = nil end
-            if not pcall(C_PartyInfo.RequestInviteFromUnit, target,
+            if not TryCardAction(C_PartyInfo.RequestInviteFromUnit, target,
                 roles and roles.tank, roles and roles.healer, roles and roles.dps) then
                 return false, "WoW could not request an invite to the group."
             end
@@ -1493,13 +1498,16 @@ events:RegisterEvent("ADDON_ACTION_FORBIDDEN")
 local repaintPending
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
-        -- The client can return nil for both a successful search and a protection refusal.
-        if callingSearch and read((...), "string") == addonName then
+        -- A protection refusal can return normally without raising a Lua error.
+        if read((...), "string") ~= addonName then return end
+        if cardAttempt then
+            cardAttempt.blocked = true
+        elseif callingSearch then
             callingSearch.blocked = true
             backgroundSearchBlocked = true
         end
     elseif event == "INVITE_TO_PARTY_CONFIRMATION" or event == "INVITE_TRAVEL_PASS_CONFIRMATION" then
-        if inviteAttempt then inviteAttempt.needsConfirmation = true end
+        if cardAttempt then cardAttempt.needsConfirmation = true end
     elseif event == "PLAYER_REGEN_ENABLED" then
         DispatchQueuedSearch()
     elseif event == "PLAYER_LOGOUT" then
