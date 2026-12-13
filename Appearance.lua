@@ -164,7 +164,8 @@ function addon.PaintContentFont(control, value)
     if not original then return end
     original.needsContentFont = addon.NeedsContentFont(value)
     local font = ContentFont(original.needsContentFont, addon.EffectiveFont())
-    if not original.fontApplied or original.contentFont ~= font then
+    -- Tooltip lines can be reset by their owner between two uses of the same font.
+    if original.previewOnly or not original.fontApplied or original.contentFont ~= font then
         ApplyTrackedFont(control, original, font)
     end
 end

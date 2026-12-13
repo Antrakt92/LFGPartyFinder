@@ -126,6 +126,16 @@ assert(mixed:GetFont() == cjk.path, "a pooled label returns to the selected font
 addon.PaintContentFont(mixed, "Comment: |Kt874|k")
 assert(mixed:GetFont() == addon.BaselineFont().path, "protected comments use the widest font without decoding the token")
 
+local tooltipLine = CreateFrame("FontString")
+addon.TrackFont(tooltipLine, true)
+addon.PaintContentFont(tooltipLine, "Игрок")
+assert(tooltipLine:GetFont() == baseline.path)
+tooltipLine:SetFont("Blizzard.ttf", 11, "")
+addon.PaintContentFont(tooltipLine, "龍")
+assert(tooltipLine:GetFont() == baseline.path, "a reused tooltip line recovers its font after a native reset")
+addon.PaintContentFont(tooltipLine, "Hunter")
+assert(tooltipLine:GetFont() == cjk.path, "reused tooltip lines still switch back to the selected font")
+
 addon.SetAppearancePreview(nil, false)
 local numeric = CreateFrame("FontString")
 numeric:SetFont(44679, 11, "")
