@@ -3,7 +3,8 @@ local read, L = addon.Read, addon.Translate
 
 function addon.CreateListingForm(ui)
     local form, parts = {}, {}
-    local commentPost, commentListing, nativeDraft, inlineComposer
+    local nativeDraft, inlineComposer
+    local observedPosts, observedListings = {}, {}
     local observedEdits, observedViews = {}, {}
     local pendingPostButton, pendingBackButton
     local deferredNativeDraft, deferredComposer, restoringComposer
@@ -44,7 +45,7 @@ function addon.CreateListingForm(ui)
     local function RefreshNativePostPending()
         local listing = LFGListingFrame
         local post = listing and listing.PostButton
-        if not post or post ~= commentPost then return end
+        if not post or not observedPosts[post] then return end
         if InCombatLockdown() then return end
         local grouped, active, waiting = addon.ListingState()
         local loading = inlineComposer and inlineComposer.dungeonsLoading and nativeDraft and nativeDraft.listing == listing
@@ -166,9 +167,20 @@ function addon.CreateListingForm(ui)
         return addon.ListingRolesMatch(roles, native), true
     end
 
+    local function NativeControls(listing)
+        local view = listing and listing.ActivityView
+        local edit = view and view.Comment and view.Comment.EditBox
+        return edit, listing and listing.PostButton, view
+    end
+
     local function IsCurrentEditor(listing, edit)
-        local view = listing.ActivityView
-        return listing == LFGListingFrame and view and view.Comment and view.Comment.EditBox == edit
+        return listing == LFGListingFrame and edit and NativeControls(listing) == edit
+    end
+
+    local function IsCurrentComposer(composer, draft)
+        return IsCurrentEditor(draft.listing, draft.edit)
+            and draft.listing.ActivityView.Comment == composer.frames[1].frame
+            and draft.listing.PostButton == composer.frames[2].frame
     end
 
     local function RecoverNativeDraftComment(draft)
@@ -408,11 +420,33 @@ function addon.CreateListingForm(ui)
         UIErrorsFrame:AddMessage(L(reason), 1, 0.32, 0.24)
     end
 
+    local function ObserveListing(listing)
+        if observedListings[listing] then return end
+        observedListings[listing] = true
+        if type(listing.LoadActiveEntry) == "function" then
+            hooksecurefunc(listing, "LoadActiveEntry", function()
+                if listing ~= LFGListingFrame then return end
+                local field = NativeControls(listing)
+                if field then addon.ObserveNativeListingComment(field, false) end
+            end)
+        end
+        hooksecurefunc(listing, "UpdatePostButtonEnableState", RefreshNativePostPending)
+        hooksecurefunc(listing, "UpdatePostButtonEnableState", function(self)
+            if nativeDraft and nativeDraft.listing == self and inlineComposer then
+                RefreshCommentEditor()
+            end
+        end)
+        if listing.BackButton and listing.RemoveListing then
+            hooksecurefunc(listing, "UpdateBackButtonEnableState", RefreshNativePostPending)
+            hooksecurefunc(listing, "RemoveListing", function()
+                if listing == LFGListingFrame then addon.ObserveNativeListingPost(nil, "remove") end
+            end)
+        end
+    end
+
     local function TrackNativeListingPost(listing)
-        local post = listing and listing.PostButton
+        local edit, post = NativeControls(listing)
         if not post then return end
-        local view = listing.ActivityView
-        local edit = view and view.Comment and view.Comment.EditBox
         if edit and not observedEdits[edit] then
             observedEdits[edit] = true
             addon.ObserveNativeListingComment(edit, false)
@@ -437,30 +471,18 @@ function addon.CreateListingForm(ui)
                 end
             end)
         end
-        if commentPost == post then return end
-        commentPost = post
-        if type(listing.LoadActiveEntry) == "function" then
-            hooksecurefunc(listing, "LoadActiveEntry", function()
-                if listing ~= LFGListingFrame then return end
-                local currentView = listing.ActivityView
-                local field = currentView and currentView.Comment and currentView.Comment.EditBox
-                if field then addon.ObserveNativeListingComment(field, false) end
-            end)
-        end
-        hooksecurefunc(listing, "UpdatePostButtonEnableState", RefreshNativePostPending)
-        if listing.BackButton and listing.RemoveListing then
-            hooksecurefunc(listing, "UpdateBackButtonEnableState", RefreshNativePostPending)
-            hooksecurefunc(listing, "RemoveListing", function()
-                addon.ObserveNativeListingPost(nil, "remove")
-            end)
-        end
+        ObserveListing(listing)
+        if observedPosts[post] then return end
+        observedPosts[post] = true
         RefreshNativePostPending()
         local hasPreClick = read(post:HasScript("PreClick"), "boolean") == true
         local failureRevision, submissionKind
         if hasPreClick then
             post:HookScript("PreClick", function()
-                local _, active = addon.ListingState()
                 failureRevision, submissionKind = nil, nil
+                local listing = LFGListingFrame
+                if not listing or listing.PostButton ~= post then return end
+                local _, active = addon.ListingState()
                 if listing.dirty then
                     local selected = listing:IsAnyActivitySelected()
                     if active == false and selected then
@@ -474,6 +496,8 @@ function addon.CreateListingForm(ui)
         post:HookScript("OnClick", function()
             local revision, kind = failureRevision, submissionKind
             failureRevision, submissionKind = nil, nil
+            local listing = LFGListingFrame
+            if not listing or listing.PostButton ~= post then return end
             local current = nativeDraft
             if current and current.listing ~= listing then current = nil end
             if kind == nil and (hasPreClick or not current) then return end
@@ -519,11 +543,10 @@ function addon.CreateListingForm(ui)
             return
         end
         local listing = LFGListingFrame
-        local view = listing and listing.ActivityView
-        local edit = view and view.Comment and view.Comment.EditBox
-        local post = listing and listing.PostButton
+        local edit, post, view = NativeControls(listing)
         if not edit or not post then
             SetCommentHint("WoW's comment field is unavailable.")
+            parts.commentBlocked = true
             return
         end
         if C_LFGList.IsPlayerAuthenticatedForLFG
@@ -596,21 +619,13 @@ function addon.CreateListingForm(ui)
                 parts.commentRetry:SetShown(not deferredNativeDraft)
                 return
             end
-            if commentListing ~= listing then
-                commentListing = listing
-                hooksecurefunc(listing, "UpdatePostButtonEnableState", function(self)
-                    if nativeDraft and nativeDraft.listing == self and inlineComposer then
-                        RefreshCommentEditor()
-                    end
-                end)
-            end
             TrackNativeListingPost(listing)
             if not observedViews[view] then
                 observedViews[view] = true
                 view:HookScript("OnShow", function()
                     local composer = inlineComposer
                     if composer and nativeDraft and nativeDraft.listing.ActivityView == view then
-                        if IsCurrentEditor(nativeDraft.listing, nativeDraft.edit)
+                        if IsCurrentComposer(composer, nativeDraft)
                             and NativeDraftMatches(nativeDraft.listing, nativeDraft.data) and NativeDraftRolesMatch(nativeDraft.roles)
                             and pcall(PositionCommentControls, composer) then return end
                         addon.EndNativeDraft()
@@ -679,7 +694,7 @@ function addon.CreateListingForm(ui)
                 if activity.id ~= ids[index] then changed = true; break end
             end
             if allowed and (not nativeDraft.onRefused or ownPending) and not changed and grouped == nativeDraft.grouped
-                and IsCurrentEditor(nativeDraft.listing, nativeDraft.edit)
+                and IsCurrentComposer(inlineComposer, nativeDraft)
                 and NativeDraftMatches(nativeDraft.listing, nativeDraft.data)
                 and NativeDraftRolesMatch(nativeDraft.roles) then
                 if not loading and inlineComposer.dungeonsLoading then
@@ -701,6 +716,10 @@ function addon.CreateListingForm(ui)
                 return
             end
             local allowed, reason, detail = addon.CanCreateListing(activities, catalogComplete)
+            local edit, post = NativeControls(LFGListingFrame)
+            if allowed and (not edit or not post) then
+                allowed, reason = false, "WoW's comment field is unavailable."
+            end
             SetCommentHint(allowed and "Open the comment field to continue." or reason, detail)
             parts.commentRetry:SetShown(allowed == true)
         end

@@ -712,6 +712,15 @@ do
     loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
     edit.HookScript = originalHook
 end
+do
+    local originalHook = actualPost.HookScript
+    actualPost.HookScript = function() error("duplicate click hook on a recycled Post button") end
+    LFGListingFrame.PostButton = { HasScript = function() return false end, HookScript = function() end }
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+    LFGListingFrame.PostButton = actualPost
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+    actualPost.HookScript = originalHook
+end
 LFGListingFrame:SetCategorySelection(9)
 LFGListingFrame:SetActivity(5, true)
 assert(actualPost.enabled)
@@ -898,11 +907,15 @@ for _, missing in ipairs({ "view", "comment", "edit", "post" }) do
     elseif missing == "edit" then nativeView.Comment = {}
     else LFGListingFrame.PostButton = nil end
     settings.scripts.OnClick()
+    addon.Refresh()
     assert(find("FontString", "WoW's comment field is unavailable.") and nativeCategory == nil and roleWrites == writes,
         "missing native " .. missing .. " leaves roles and activity selection alone")
     LFGListingFrame.ActivityView = nativeView
     nativeView.Comment = actualComment
     LFGListingFrame.PostButton = actualPost
+    addon.Refresh()
+    assert(find("Button", "Open comment field") and nativeCategory == nil and roleWrites == writes,
+        "late native " .. missing .. " offers a retry without mutating selections")
     find("Button", "Players").scripts.OnClick()
 end
 
@@ -910,6 +923,15 @@ settings.scripts.OnClick()
 assertInline()
 assert(not focused and not addon.db.listingComment and #publications == directPublications,
     "the real field is present on first opening Settings without a saved draft")
+LFGListingFrame.PostButton = nil
+addon.Refresh()
+assertRestored()
+assert(not find("Button", "Open comment field"), "wait for the native post button before retrying")
+LFGListingFrame.PostButton = actualPost
+addon.Refresh()
+find("Button", "Open comment field").scripts.OnClick()
+assertInline()
+edit:ClearFocus()
 assert(nativeActivities[1] == 1 and nativeActivities[2] == 3)
 assert(sentRoles.tank and not sentRoles.healer and not sentRoles.dps)
 assert(style == Enum.LFGEntryGeneralPlaystyle.Learning and LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Discord)
