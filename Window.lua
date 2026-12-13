@@ -136,6 +136,11 @@ end
 function searchMenuStyle:GetInset() return searchMenuInset end
 function searchMenuStyle:GetChildExtentPadding() return searchMenuPadding end
 
+-- A newer menu supersedes a pending dungeon reopen even if closed before the next frame.
+local function CancelDungeonReopen()
+    viewRevision = viewRevision + 1
+end
+
 local function SearchDropdown(parent, label, width, alignRight)
     local dropdown = CreateFrame("DropdownButton", nil, parent, "BackdropTemplate,WowStyle1DropdownTemplate")
     dropdown:SetSize(width, toolbarButtonHeight)
@@ -178,7 +183,10 @@ local function SearchDropdown(parent, label, width, alignRight)
         right:SetRotation(open and -0.6 or 0.6)
     end
     update(false)
-    dropdown:RegisterCallback("OnMenuOpen", function() update(true) end)
+    dropdown:RegisterCallback("OnMenuOpen", function()
+        CancelDungeonReopen()
+        update(true)
+    end)
     dropdown:RegisterCallback("OnMenuClose", function() update(false) end)
     return dropdown
 end
@@ -301,6 +309,7 @@ local function OpenCardMenu(card, entry)
     end
     HideTooltip()
     local action = addon.ResolveCardAction(entry)
+    CancelDungeonReopen()
     MenuUtil.CreateContextMenu(card, function(_, menu)
         LocalMenuText(menu:CreateTitle(entry.name), entry.name)
         LocalMenuText(menu:CreateButton(L("Send Message"), function()
@@ -986,7 +995,7 @@ local function ChangeView(view)
     if not view or currentView == view then return false end
     if listingForm.IsOpen() then addon.EndNativeDraft() end
     currentView = view
-    viewRevision = viewRevision + 1
+    CancelDungeonReopen()
     parts.results:SetVerticalScroll(0)
     return true
 end
@@ -1218,6 +1227,7 @@ local function BuildListingControls(parent)
     local controls = CreateFrame("Frame", nil, parent)
     controls:SetAllPoints()
     local options = CreateFrame("DropdownButton", nil, controls, "LFGOptionsButton")
+    options:RegisterCallback("OnMenuOpen", CancelDungeonReopen)
     options:SetPoint("TOPRIGHT", -12, -48)
     options:SetSize(28, toolbarButtonHeight)
     options.Icon:SetSize(16, 16)
@@ -1708,7 +1718,7 @@ local function AddNativeLauncher()
         nativeLauncher:SetChecked(true)
     end)
     window:SetScript("OnHide", function()
-        viewRevision = viewRevision + 1
+        CancelDungeonReopen()
         HideTooltip()
         if listingForm.IsOpen() then addon.EndNativeDraft() end
         for texture, alpha in pairs(selectionAlpha) do texture:SetAlpha(alpha) end

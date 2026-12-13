@@ -2,9 +2,11 @@
 local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
 local addon, frames, deferred, finderEvents = assert(loadfile(fixturePath))(arg[1] or ".")
 
-local dropdown, languages
+local dropdown, languages, options
 for _, frame in ipairs(frames) do
-    if frame.kind == "DropdownButton" and frame:IsVisible() then
+    if frame.template == "LFGOptionsButton" then
+        options = frame
+    elseif frame.kind == "DropdownButton" and frame:IsVisible() then
         if not dropdown then dropdown = frame elseif frame.label == "Search languages" then languages = frame end
     end
 end
@@ -111,6 +113,19 @@ languages:OpenMenu()
 table.remove(deferred, 1)()
 assert(languages:IsMenuOpen() and not dropdown:IsMenuOpen(), "a deferred menu must not replace the newly opened menu")
 languages:CloseMenu()
+
+-- The fixture only models flat menus. Skip building the cog's nested radio groups.
+local optionsGenerator = assert(options.generator)
+options.generator = function() end
+for _, nextMenu in ipairs({ languages, dropdown, options }) do
+    dropdown:OpenMenu()
+    dropdown:PickOption(1)
+    nextMenu:OpenMenu()
+    nextMenu:CloseMenu()
+    table.remove(deferred, 1)()
+    assert(not dropdown:IsMenuOpen(), "closing a newer menu must cancel the old level-toggle reopen")
+end
+options.generator = optionsGenerator
 
 addon.db.activities = {}
 addon.db.showAllLevels = false
