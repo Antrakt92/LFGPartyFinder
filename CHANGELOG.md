@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.7 - 14-Dec-2026 — Group actions and translated controls
+
+- When WoW temporarily hides a group's identity, the card stays visible and pauses invites, join requests and whispers. Actions return when WoW provides the details again.
+- If Blizzard replaces the listing buttons while you wait for a response, **Unlist** now prevents duplicate requests and the buttons recover their normal state when the wait ends.
+- Long translations of **Find roles** and **Has roles** leave room for **My roles** when the window changes width.
+- Previewing another language keeps the original text of your invite and join messages readable, including Cyrillic and Chinese templates.
+
 ## 1.6.6 - 13-Dec-2026 — Invitations, comments and menus
 
 - If WoW blocks a party invite, the addon no longer whispers that the invite went through. Player and group cards also report blocked suggestions, join requests and whispers.
