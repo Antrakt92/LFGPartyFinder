@@ -20,6 +20,7 @@ local fallbackResultsWidth = 392
 local playersTop, groupsTop, resultsBottom = 187, 160, 18
 local playersInset, groupsInset, scrollbarInset = 22, 12, 24
 local toolbarButtonWidth, toolbarButtonHeight = 82, 27
+local roleInset, friendlyInset, roleGap = 14, 12, 4
 local white = "Interface\\Buttons\\WHITE8X8"
 local neutralName = { r = 0.95, g = 0.95, b = 0.95 }
 local detailColor = { 0.68, 0.76, 0.79 }
@@ -1045,15 +1046,21 @@ local function BuildSettings(parent)
     text(pane, "Font"):SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 4)
     local sample = text(pane, "", "GameFontHighlightSmall", true)
     local templates = {}
+    local hovered, queued, commitPending
+    local function paintTemplateFont(edit, key)
+        -- Language hovers translate labels, but the outgoing message stays in its saved language.
+        local value = addon.db[key]
+        if value == nil and hovered and hovered.language then value = addon.ListingMessage(key) end
+        addon.PaintContentFont(edit, value)
+    end
     local function setTemplateText(edit, key)
-        addon.PaintContentFont(edit, addon.db[key])
+        paintTemplateFont(edit, key)
         edit:SetText(addon.ListingMessage(key))
     end
     sample:SetPoint("TOPLEFT", language, "BOTTOMLEFT", 0, -6)
     sample:SetPoint("RIGHT", font, "LEFT", -8, 0)
     sample:SetWordWrap(false)
 
-    local hovered, queued, commitPending
     local function paintSample()
         sample:SetText(L("Font preview") .. " - 123")
         addon.PaintFont(sample, addon.EffectiveFont())
@@ -1102,6 +1109,7 @@ local function BuildSettings(parent)
             end
             if hovered and (not pane:IsVisible() or not hovered.owner:IsMenuOpen()) then hovered = nil end
             addon.SetAppearancePreview(hovered and hovered.language, hovered and hovered.font)
+            for key, edit in pairs(templates) do paintTemplateFont(edit, key) end
             paintLabels()
             paintSample()
         end)
@@ -1320,9 +1328,9 @@ local function BuildListingControls(parent)
     local friendly = iconCheck(controls, { icon = friendlyFlagAtlas }, "New Player Friendly", function(self)
         addon.db.listingNewPlayerFriendly = self:GetChecked() == true
     end, "Welcome players who are new to the dungeon.")
-    friendly:SetPoint("TOPRIGHT", -12, -77)
+    friendly:SetPoint("TOPRIGHT", -friendlyInset, -77)
     parts.newPlayerFriendly = friendly
-    myRoles:SetPoint("RIGHT", friendly, "LEFT", -4, 0)
+    myRoles:SetPoint("RIGHT", friendly, "LEFT", -roleGap, 0)
     parts.myRolesLabel = text(myRoles, "My roles", "GameFontHighlightSmall")
     parts.myRolesLabel:SetPoint("LEFT")
     parts.myRolesLabel:SetWidth(54)
@@ -1435,7 +1443,7 @@ local function BuildContents()
 
     local roleFilter = CreateFrame("Frame", nil, header)
     roleFilter:SetSize(150, 27)
-    roleFilter:SetPoint("LEFT", header, "TOPLEFT", 14, -90)
+    roleFilter:SetPoint("LEFT", header, "TOPLEFT", roleInset, -90)
     local filterLabel = text(roleFilter, "Find roles", "GameFontHighlightSmall")
     filterLabel:SetPoint("LEFT")
     for _, role in ipairs(addon.roles) do
@@ -1467,7 +1475,7 @@ local function BuildContents()
 
     local groupFilter = CreateFrame("Frame", nil, header)
     groupFilter:SetSize(253, 27)
-    groupFilter:SetPoint("LEFT", header, "TOPLEFT", 14, -90)
+    groupFilter:SetPoint("LEFT", header, "TOPLEFT", roleInset, -90)
     local groupLabel = text(groupFilter, "Has roles", "GameFontHighlightSmall")
     groupLabel:SetPoint("LEFT")
     local function refreshGroupFilters()
@@ -1501,14 +1509,19 @@ local function BuildContents()
     parts.roomFilter = room
     parts.groupFilter = groupFilter
     parts.layoutRoleFilters = function()
+        local width = read(window:GetWidth(), "number")
+        local available = (width and width > 0 and width or 454) - roleInset - friendlyInset
+            - parts.myRoles:GetWidth() - parts.newPlayerFriendly:GetWidth() - 2 * roleGap
+        local iconRowWidth = 90
         local function layout(label, checks, action, minimum, maximum)
-            local labelWidth = math.min(maximum, math.max(minimum, MeasuredTextWidth(label, minimum)))
+            local limit = math.max(1, available - iconRowWidth - action:GetWidth())
+            local labelWidth = math.min(limit, maximum, math.max(minimum, MeasuredTextWidth(label, minimum)))
             label:SetWidth(labelWidth)
             label:SetWordWrap(false)
             for index, role in ipairs(addon.roles) do
                 checks[role.key]:SetPoint("LEFT", labelWidth + 4 + (index - 1) * 28, 0)
             end
-            action:SetPoint("LEFT", labelWidth + 90, 0)
+            action:SetPoint("LEFT", labelWidth + iconRowWidth, 0)
         end
         layout(filterLabel, parts.roleChecks, nearby, 54, 72)
         layout(groupLabel, parts.groupRoleChecks, room, 49, 62)
@@ -1679,6 +1692,7 @@ local function BuildContents()
     search:SetPoint("RIGHT", parts.createListing, "LEFT", -8, 0)
     window:HookScript("OnSizeChanged", function()
         LayoutTabs()
+        parts.layoutRoleFilters()
         if scroll:IsVisible() then RenderResults() end
     end)
 end

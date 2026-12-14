@@ -198,4 +198,17 @@ assert(not addon.db.nearbyOnly and not nearby.tick:IsShown() and findLabel("Butt
 addon.players, addon.searchResultState = nil, nil
 addon.Refresh()
 assert(nearby.label == "Nearby only", "no result snapshot does not report a known count")
+local filter = findLabel("FontString", "Find roles")
+local roles = findLabel("FontString", "My roles").parent
+local flag = roles.RIGHT[1]
+function filter:GetUnboundedStringWidth() return 90 end
+addon.Refresh()
+for _, panelWidth in ipairs({ 474, 454, 474 }) do
+    panel:SetWidth(panelWidth)
+    panel.scripts.OnSizeChanged(panel)
+    local rolesLeft = panelWidth + flag.TOPRIGHT[1] - flag.width + roles.RIGHT[3] - roles.width
+    local buttonRight = nearby.parent.LEFT[3] + nearby.LEFT[1] + nearby.width
+    assert(buttonRight + 4 <= rolesLeft, "long translated role filters must not overlap My roles")
+    if panelWidth == 474 then assert(filter.width == 72, "wide panels retain space for the translated label") end
+end
 print("Passed fixed card and header sizes on full and partial pages, including pooled cards")
