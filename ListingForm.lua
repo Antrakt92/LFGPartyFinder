@@ -6,7 +6,8 @@ function addon.CreateListingForm(ui)
     local nativeDraft, inlineComposer
     local observedPosts, observedListings = {}, {}
     local observedEdits, observedViews = {}, {}
-    local pendingPostButton, pendingBackButton
+    -- A refresh can swap controls and later reuse the ones we disabled.
+    local pendingButtons = setmetatable({}, { __mode = "k" })
     local deferredNativeDraft, deferredComposer, restoringComposer
     local OpenListingDetails, RefreshCommentEditor, RestoreDeferredNativeDraft, RestoreDeferredComposer
     local OpenNativeListing = ui.openNativeListing
@@ -44,30 +45,29 @@ function addon.CreateListingForm(ui)
 
     local function RefreshNativePostPending()
         local listing = LFGListingFrame
-        local post = listing and listing.PostButton
-        if not post or not observedPosts[post] then return end
-        if InCombatLockdown() then return end
+        if not listing or not observedListings[listing] or InCombatLockdown() then return end
+        local post = listing.PostButton
         local grouped, active, waiting = addon.ListingState()
         local loading = inlineComposer and inlineComposer.dungeonsLoading and nativeDraft and nativeDraft.listing == listing
         local blocked = waiting or loading or deferredComposer
-        if not blocked and pendingPostButton == post then
+        if post and not blocked and pendingButtons[post] then
             blocked = grouped ~= false and listing.dirty and not NativePartyActivitiesReadable(listing)
             if not blocked then
-                pendingPostButton = nil
+                pendingButtons[post] = nil
                 -- Recompute native permissions, comment validity and dirty state.
                 listing:UpdatePostButtonEnableState()
             end
         end
-        if blocked then
-            pendingPostButton = post
+        if post and blocked then
+            pendingButtons[post] = true
             post:SetEnabled(false)
         end
-        local back = listing.BackButton
+        local back = listing.UpdateBackButtonEnableState and listing.BackButton
         if waiting and active == true and back then
-            pendingBackButton = back
+            pendingButtons[back] = true
             back:SetEnabled(false)
-        elseif back and pendingBackButton == back then
-            pendingBackButton = nil
+        elseif back and pendingButtons[back] then
+            pendingButtons[back] = nil
             listing:UpdateBackButtonEnableState()
         end
     end
@@ -436,8 +436,10 @@ function addon.CreateListingForm(ui)
                 RefreshCommentEditor()
             end
         end)
-        if listing.BackButton and listing.RemoveListing then
+        if type(listing.UpdateBackButtonEnableState) == "function" then
             hooksecurefunc(listing, "UpdateBackButtonEnableState", RefreshNativePostPending)
+        end
+        if type(listing.RemoveListing) == "function" then
             hooksecurefunc(listing, "RemoveListing", function()
                 if listing == LFGListingFrame then addon.ObserveNativeListingPost(nil, "remove") end
             end)
@@ -446,7 +448,10 @@ function addon.CreateListingForm(ui)
 
     local function TrackNativeListingPost(listing)
         local edit, post = NativeControls(listing)
-        if not post then return end
+        if not post then
+            RefreshNativePostPending()
+            return
+        end
         if edit and not observedEdits[edit] then
             observedEdits[edit] = true
             addon.ObserveNativeListingComment(edit, false)
@@ -472,9 +477,9 @@ function addon.CreateListingForm(ui)
             end)
         end
         ObserveListing(listing)
+        RefreshNativePostPending()
         if observedPosts[post] then return end
         observedPosts[post] = true
-        RefreshNativePostPending()
         local hasPreClick = read(post:HasScript("PreClick"), "boolean") == true
         local failureRevision, submissionKind
         if hasPreClick then

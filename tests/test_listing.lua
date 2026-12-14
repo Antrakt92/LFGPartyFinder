@@ -699,8 +699,10 @@ end
 
 local settings = assert(find("Button", "Settings"))
 nativeView.Comment = nil
+LFGListingFrame.BackButton = nil
 loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
 nativeView.Comment = actualComment
+LFGListingFrame.BackButton = actualBack
 loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
 assert(commentChanged, "a late comment field gets its own change handler when the Post button is already tracked")
 do
@@ -780,7 +782,21 @@ assert(nativeRemovalPending and nativeRemovalPending.kind == "remove" and not su
 assert(not addon.RemoveListing() and removals == removalsBeforeNative + 1,
     "addon Unlist cannot send another removal while the native removal is pending")
 local firstNativeRemovalTimer = deferred[#deferred]
-firstNativeRemovalTimer()
+do
+    local otherPost = CreateFrame("Button", nil, LFGParentFrame)
+    otherPost.HasScript = actualPost.HasScript
+    LFGListingFrame.PostButton = otherPost
+    LFGListingFrame.BackButton = CreateFrame("Button", nil, LFGParentFrame)
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+    assert(otherPost.enabled == false and LFGListingFrame.BackButton.enabled == false,
+        "replacement controls stay locked during a native removal")
+    firstNativeRemovalTimer()
+    assert(otherPost.enabled and LFGListingFrame.BackButton.enabled,
+        "current controls recover native permissions when the request times out")
+    LFGListingFrame.PostButton, LFGListingFrame.BackButton = actualPost, actualBack
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+end
+assert(actualBack.enabled and actualPost.enabled, "recycled controls recover native permissions after the removal wait")
 assert(submit.enabled and actualPost.enabled, "an unanswered native removal can be retried after its bounded wait")
 clickNativePost()
 local secondNativeRemovalTimer = deferred[#deferred]
@@ -812,6 +828,14 @@ clickNativeBack()
 local _, _, backRemovalPending = addon.ListingState()
 assert(backRemovalPending and backRemovalPending.kind == "remove" and not actualBack.enabled and not actualPost.enabled,
     "the native Unlist button also reserves a shared removal wait")
+LFGListingFrame.PostButton = nil
+LFGListingFrame:UpdateBackButtonEnableState()
+assert(actualBack.enabled == false, "Unlist must stay locked even while the Post control is absent")
+LFGListingFrame.BackButton = CreateFrame("Button", nil, LFGParentFrame)
+loader.scripts.OnEvent(loader, "ADDON_LOADED", "Blizzard_GroupFinder_VanillaStyle")
+assert(LFGListingFrame.BackButton.enabled == false, "a replacement Unlist button inherits the pending removal lock")
+LFGListingFrame.BackButton = actualBack
+LFGListingFrame.PostButton = actualPost
 LFGListingFrame:UpdateBackButtonEnableState()
 clickNativeBack()
 assert(not addon.RemoveListing() and removals == removalsBeforeBack + 1,
