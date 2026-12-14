@@ -971,6 +971,16 @@ C_LFGList.GetSearchResultInfo = readableResultInfo
 fire("ADDON_RESTRICTION_STATE_CHANGED", Enum.AddOnRestrictionType.Chat, Enum.AddOnRestrictionState.Inactive)
 assert(addon.searchResultState == "complete" and #addon.players == 1 and addon.players[1].id == 201)
 
+results[201].partyGUID = restrictedResult
+fire("LFG_LIST_SEARCH_RESULT_UPDATED", 201)
+advance(0.2)
+assert(addon.players[1].name and not addon.players[1].target, "a restricted GUID keeps the row visible without actions")
+results[201].partyGUID = "known-party"
+fire("LFG_LIST_SEARCH_RESULT_UPDATED", 201)
+advance(0.2)
+assert(addon.players[1].target and addon.players[1].partyGUID == "known-party",
+    "a clean detail update restores actions without a new search")
+
 result(202, "Known ID in a partial list", 10)
 assert(addon.SearchFromClick())
 receive(202, restrictedResult)

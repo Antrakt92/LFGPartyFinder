@@ -153,6 +153,19 @@ now, requestThrows = 21, true
 local ok, requestError = addon.Act(group)
 assert(ok == false and requestError and #calls == 0, "a native request error is reported without sending a whisper")
 now, requestThrows = 23, false
+do
+    local originalAccess, hidden = canaccessvalue, {}
+    canaccessvalue = function(value) return value ~= hidden and originalAccess(value) end
+    results[2].partyGUID = hidden
+    assert(addon.OpenWhisper(group) == false and addon.Act(group) == false and #calls == 0,
+        "a hidden party identity cannot match a previously absent GUID")
+    completeSearch()
+    assert(not addon.groups[1].target, "a group with a restricted GUID cannot offer an action")
+    results[2].partyGUID = nil
+    assert(addon.OpenWhisper(addon.groups[1]) == false and #calls == 0,
+        "an earlier restricted identity cannot become actionable when the GUID is absent")
+    canaccessvalue = originalAccess
+end
 results[2].partyGUID = "replacement-group"
 local staleAction, staleActionError = addon.Act(group)
 local staleWhisper, staleWhisperError = addon.OpenWhisper(group)

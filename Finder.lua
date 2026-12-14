@@ -771,7 +771,9 @@ local function CollectResults(query, snapshot)
                 local leader = read(result.leaderName, "string")
                 local name = leader or (member and read(member.name, "string"))
                 local own = read(result.hasSelf, "boolean")
-                local target = not selectionUncertain and activities and own == false and delisted == false and leader or nil
+                -- A genuinely absent GUID is allowed. A restricted one cannot prove identity.
+                local target = not selectionUncertain and activities and own == false and delisted == false
+                    and canaccessvalue(result.partyGUID) and leader or nil
                 local listedDungeons, seen = {}, {}
                 for _, activityID in ipairs(activities or {}) do
                     local key = read(activityID, "number")
@@ -1383,7 +1385,7 @@ local function ActionTarget(entry)
     local current = read(C_LFGList.GetSearchResultInfo(entry.id), "table")
     if not current or read(current.leaderName, "string") ~= entry.target or read(current.hasSelf, "boolean") ~= false
         or read(current.numMembers, "number") ~= entry.count or read(current.isDelisted, "boolean") ~= false then return end
-    if read(current.partyGUID, "string") ~= entry.partyGUID then return end
+    if not canaccessvalue(current.partyGUID) or read(current.partyGUID, "string") ~= entry.partyGUID then return end
     for _, activity in ipairs(read(current.activityIDs, "table") or {}) do
         if read(activity, "number") == destination then return entry.target end
     end
