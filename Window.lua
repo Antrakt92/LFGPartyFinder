@@ -949,7 +949,7 @@ function addon.Refresh()
     if showListing then
         local buttonLabel = grouped and "List Party" or "List Me"
         local canManage = addon.CanManageListing(grouped)
-        if canManage then HideOwnedTooltip(parts.createListing) end
+        parts.updateListingTooltip(grouped, canManage)
         local friendly = addon.db.listingNewPlayerFriendly
         if active == true then
             local entry = read(C_LFGList.GetActiveEntryInfo(), "table")
@@ -1255,14 +1255,25 @@ local function BuildListingControls(parent)
     paintButton(submit, true)
     parts.createListing = submit
     submit:SetMotionScriptsWhileDisabled(true)
-    submit:SetScript("OnEnter", function(self)
-        local grouped = addon.ListingState()
-        if grouped ~= true or addon.CanManageListing(grouped) then return end
-        Tooltip():SetOwner(self, "ANCHOR_TOP")
+    local hovering
+    parts.updateListingTooltip = function(grouped, canManage, entering)
+        if not hovering then return end
+        if grouped ~= true or canManage then HideOwnedTooltip(submit); return end
+        if not entering and Tooltip():GetOwner() then return end
+        Tooltip():SetOwner(submit, "ANCHOR_TOP")
         Tooltip():SetText(L("Only the party leader can list or unlist the party."))
         ShowTooltip()
+    end
+    submit:SetScript("OnEnter", function()
+        hovering = true
+        local grouped = addon.ListingState()
+        parts.updateListingTooltip(grouped, addon.CanManageListing(grouped), true)
     end)
-    submit:SetScript("OnLeave", HideOwnedTooltip)
+    local function leaveListing(self)
+        hovering = nil
+        HideOwnedTooltip(self)
+    end
+    submit:SetScript("OnLeave", leaveListing)
     local light = submit:CreateTexture(nil, "OVERLAY")
     light:SetSize(6, 6)
     light:SetPoint("LEFT", 6, 0)
@@ -1280,7 +1291,7 @@ local function BuildListingControls(parent)
     fade:SetSmoothing("IN_OUT")
     submit:HookScript("OnHide", function(self)
         pulse:Stop()
-        HideOwnedTooltip(self)
+        leaveListing(self)
     end)
     parts.updateListingStatus = function(active)
         light:SetShown(active ~= nil)

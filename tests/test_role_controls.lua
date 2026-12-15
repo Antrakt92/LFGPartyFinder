@@ -84,4 +84,17 @@ assert(submit.enabled == true and owner == nil, "promotion enables listing and d
 active, leader = true, false
 rosterUpdated()
 assert(visible("Button", "Listed") == submit and submit.enabled == false)
+assert(owner == submit, "losing leadership under a stationary pointer explains the newly disabled button")
+submit.scripts.OnLeave(submit)
+rosterUpdated()
+assert(not owner, "updates after leaving the listing button must not reopen its tooltip")
+submit.scripts.OnEnter(submit)
+local unrelated = {}
+owner = unrelated
+rosterUpdated()
+assert(owner == unrelated, "listing refresh must not replace another control's tooltip")
+submit.scripts.OnHide(submit)
+owner = nil
+rosterUpdated()
+assert(not owner, "closing the listing button ends the hover")
 print("Passed visible filter roles, native role readback, and party listing permissions")
