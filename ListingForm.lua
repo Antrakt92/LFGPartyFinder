@@ -570,14 +570,18 @@ function addon.CreateListingForm(ui)
         local friendlyButton = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
         local draft = { edit = edit, listing = listing, data = data, grouped = grouped, activities = activities,
             roles = grouped == false and roles or nil, text = "" }
-        local nativeComment = addon.NativeListingComment()
-        local occupied = listing.dirty or listing:IsAnyActivitySelected() or nativeComment ~= ""
-        if occupied then
+        local function occupied()
+            return listing.dirty or listing:IsAnyActivitySelected() or addon.NativeListingComment() ~= ""
+        end
+        local function conflictingDraft()
             if not NativeDraftMatches(listing, data) or not NativeDraftRolesMatch(draft.roles) then
                 SetCommentHint("A different Blizzard listing draft is already open.")
                 parts.commentFallback:Show()
-                return
+                return true
             end
+        end
+        if occupied() then
+            if conflictingDraft() then return end
         else
             draft.original = {
                 category = category, playstyle = view.generalPlaystyle, voice = listing.voiceMode,
@@ -585,12 +589,20 @@ function addon.CreateListingForm(ui)
                 count = read(listing.selectedActivities, "number") or 0,
             }
         end
-        if not OpenNativeListing(true) or not listing:IsVisible() then
+        local function controlsChanged()
+            return not IsCurrentEditor(listing, edit) or listing.ActivityView ~= view or listing.PostButton ~= post
+        end
+        if not OpenNativeListing(true) or not listing:IsVisible() or controlsChanged() then
             SetCommentHint("WoW's comment field is unavailable.")
+            parts.commentBlocked = true
             return
         end
 
-        if draft.original then
+        -- Blizzard can load another draft while opening its tab.
+        if not draft.original or occupied() then
+            if conflictingDraft() then return end
+            draft.original = nil
+        else
             local ok, prepared = pcall(function()
                 listing:SetCategorySelection(addon.dungeonCategory)
                 if grouped == false then
@@ -617,11 +629,12 @@ function addon.CreateListingForm(ui)
             draft.prepared = true
         end
         if view:IsShown() then
-            if not pcall(LFGListingActivityView_UpdateActivities, view) then
+            if not pcall(LFGListingActivityView_UpdateActivities, view) or controlsChanged() then
                 ReleaseNativeDraft(draft)
                 SetCommentHint("WoW could not refresh the listing form.")
                 parts.commentBlocked = true
-                parts.commentRetry:SetShown(not deferredNativeDraft)
+                local currentEdit, currentPost = NativeControls(LFGListingFrame)
+                parts.commentRetry:SetShown(not deferredNativeDraft and currentEdit ~= nil and currentPost ~= nil)
                 return
             end
             TrackNativeListingPost(listing)

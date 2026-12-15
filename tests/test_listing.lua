@@ -1283,6 +1283,34 @@ LFGListingFrame.SetActivity = setActivity
 find("Button", "Players").scripts.OnClick()
 
 local updateNativeActivities = LFGListingActivityView_UpdateActivities
+do
+    local openNative = LFGParentFrameTab1_OnClick
+    LFGParentFrameTab1_OnClick = function()
+        nativeComment = "Recovered by Blizzard on opening"
+        LFGListingFrame:SetCategorySelection(9)
+        LFGListingFrame:SetActivity(5, true)
+    end
+    settings.scripts.OnClick()
+    assert(nativeCategory == 9 and nativeActivities[1] == 5 and nativeComment == "Recovered by Blizzard on opening",
+        "opening the native form must not overwrite a draft loaded by its OnShow")
+    assertRestored()
+    find("Button", "Players").scripts.OnClick()
+    LFGParentFrameTab1_OnClick = openNative
+    LFGListingFrame:SetAllActivities(false)
+    LFGListingFrame:ClearCategorySelection()
+    LFGListingFrame:SetDirty(false)
+    nativeComment = ""
+end
+LFGListingActivityView_UpdateActivities = function() LFGListingFrame.PostButton = nil end
+settings.scripts.OnClick()
+assertRestored()
+assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank,
+    "a post button removed during row refresh must not be embedded")
+assert(not find("Button", "Open comment field"), "wait until a replacement post button exists")
+LFGListingFrame.PostButton = actualPost
+addon.Refresh()
+assert(find("Button", "Open comment field"))
+find("Button", "Players").scripts.OnClick()
 LFGListingActivityView_UpdateActivities = function() error("native activity data temporarily missing") end
 settings.scripts.OnClick()
 assertRestored()
