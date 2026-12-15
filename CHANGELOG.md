@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.8 - 15-Dec-2026 — Search retries and listing drafts
+
+- Clicking **Search** cancels an older automatic retry even while WoW is loading dungeon information.
+- Opening Settings preserves a different draft that Blizzard restores as its listing form opens. If the post button disappears during a refresh, the editor restores your earlier selections and waits for a new button.
+- If you lose party leadership while hovering over the listing button, the tooltip now explains why the button became unavailable.
+- A join message containing only spaces and invisible formatting characters now requests an invite directly. Empty comments no longer leave a marker or a blank saved draft. Messages with visible text keep their formatting characters.
+
 ## 1.6.7 - 14-Dec-2026 — Group actions and translated controls
 
 - When WoW temporarily hides a group's identity, the card stays visible and pauses invites, join requests and whispers. Actions return when WoW provides the details again.
