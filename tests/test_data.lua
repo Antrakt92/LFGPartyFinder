@@ -4,6 +4,12 @@ local restricted = {}
 function canaccessvalue(value) return value ~= restricted end
 assert(loadfile((arg[1] or ".") .. "/Data.lua"))("PartyFinderForever", addon)
 
+for _, invisible in ipairs({ "\226\128\139", "\226\128\140", "\226\128\141", "\226\129\160", "\239\187\191" }) do
+    assert(not addon.HasVisibleText(" " .. invisible .. "\194\160"), "zero-width formatting is not a comment")
+    assert(addon.HasVisibleText(invisible .. "龍"), "formatting must not hide a real comment")
+end
+assert(addon.HasVisibleText("|Kt874|k") and not addon.HasVisibleText(restricted))
+
 local maps = {
     [1416] = "Alterac Mountains", [1420] = "Tirisfal Glades", [1421] = "Silverpine Forest", [1426] = "Dun Morogh",
     [1427] = "Searing Gorge", [1428] = "Burning Steppes", [1430] = "Deadwind Pass", [1437] = "Wetlands",

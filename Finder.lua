@@ -45,6 +45,7 @@ addon.searchLocales = {
 function addon.InitializeSettings()
     if type(PartyFinderForeverDB) ~= "table" then PartyFinderForeverDB = {} end
     addon.db = PartyFinderForeverDB
+    if not addon.HasVisibleText(addon.db.listingComment) then addon.db.listingComment = nil end
     if addon.db.localizedMessageDefaults ~= true then
         -- Earlier versions wrote the two English defaults into every profile.
         for key, legacyDefault in pairs(messageDefaults) do
@@ -455,6 +456,8 @@ end
 
 function addon.Search(canRetry, onInterrupted, deferred)
     local background = deferred or canRetry ~= nil
+    -- A manual click supersedes a queued automatic search even if the catalog is unavailable.
+    if not background then queuedSearch = nil end
     if backgroundSearchBlocked and background then
         if deferred and not pending then
             addon.status = PreviousResultsStatus()
@@ -463,7 +466,6 @@ function addon.Search(canRetry, onInterrupted, deferred)
         return false
     end
     if InCombatLockdown() then
-        if not background then queuedSearch = nil end
         local olderRequest = pending or openingRetry
         if olderRequest then olderRequest.keepStatus = true end
         addon.status = "Finish combat before searching."
@@ -474,7 +476,6 @@ function addon.Search(canRetry, onInterrupted, deferred)
         if foreignSearch or drainingSearch or (pending and pending.discard) then
             if not background then
                 -- A click cannot authorize a protected call later from a timer.
-                queuedSearch = nil
                 addon.status = "Click Search to refresh."
                 changed()
                 return false, true
@@ -493,6 +494,7 @@ function addon.Search(canRetry, onInterrupted, deferred)
     local ids, activities
     if complete then ids, activities = QuerySnapshot(selected) end
     if not ids or #ids ~= #selected then
+        if not background then openingRetry = nil end
         MarkSelectionUncertain()
         addon.status = catalogLoadingStatus
         changed()

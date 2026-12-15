@@ -375,6 +375,25 @@ advance(0)
 assert(#requests == parked + 1 and addon.status == "Finish combat before searching.",
     "a manual click rejected in combat supersedes a previously parked automatic retry")
 
+do
+    local available = C_LFGList.GetAvailableActivities
+    for _, stage in ipairs({ "parked", "settling" }) do
+        if stage == "parked" then
+            parked = parkOpeningRetry(canContinueAutomaticSearch)
+        else
+            parked = #requests
+            assert(addon.Search(canContinueAutomaticSearch))
+            receive()
+        end
+        C_LFGList.GetAvailableActivities = function() end
+        assert(not addon.SearchFromClick() and addon.status:find("Dungeon information is loading", 1, true))
+        C_LFGList.GetAvailableActivities = available
+        fire("PLAYER_REGEN_ENABLED")
+        advance(1)
+        assert(#requests == parked + 1, "an explicit click during catalog loss must cancel a " .. stage .. " automatic retry")
+    end
+end
+
 local stillOpen = true
 parked = parkOpeningRetry(function() return stillOpen end)
 stillOpen = false
