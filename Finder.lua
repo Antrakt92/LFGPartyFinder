@@ -946,6 +946,7 @@ local function DeferSearchEvent(callback)
     end)
 end
 
+local deferredCompletions = 0
 local function ObserveSearchCompletion(received)
     if callingSearch then
         -- Wait for the direct API call's final outcome before treating inline rows as a success.
@@ -961,8 +962,15 @@ local function ObserveSearchCompletion(received)
         deferred = deferredOwnedCompletions or {}
         deferred[request] = (deferred[request] or 0) + 1
         deferredOwnedCompletions = deferred
+    else
+        -- Surplus successes predate any new search started before replay.
+        -- Keep inline failures for the native post-hook to identify refusals.
+        local owner = foreignSearch or drainingSearch
+        if received and (not owner or deferredCompletions >= owner.remainingCompletions) then return end
     end
+    deferredCompletions = deferredCompletions + 1
     DeferSearchEvent(function()
+        deferredCompletions = deferredCompletions - 1
         if deferred then
             local remaining = deferred[request] - 1
             deferred[request] = remaining > 0 and remaining or nil

@@ -1389,6 +1389,40 @@ for _, responseDelay in ipairs({ 9.7, 11.1 }) do
         "accept a successful reply at the observed client latency")
 end
 
+for _, older in ipairs({ "none", "native", "overlap" }) do
+    if older == "overlap" then
+        assert(addon.SearchFromClick())
+        fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    end
+    if older ~= "none" then
+        C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+        fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    end
+    -- This extra success was already observed before the next native search.
+    fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    before = #requests
+    assert(addon.Search(canContinueAutomaticSearch))
+    advance(0)
+    assert(#requests == before, "a surplus unowned success cannot release a later native search")
+    receive(301)
+    assert(#requests == before + 1 and #addon.players == 0,
+        "only the later native reply releases the opener and its rows stay private")
+    receive(301)
+    assert(#addon.players == 1 and addon.players[1].id == 301)
+end
+
+searchReceivedInline = true
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+searchReceivedInline = false
+before = #requests
+assert(addon.Search(canContinueAutomaticSearch))
+advance(searchDeadline)
+assert(#requests == before, "an ambiguous inline success cannot release a newer native search")
+advance(1)
+assert(#requests == before + 1, "an ambiguous success still respects the native timeout and grace")
+receive(301)
+
 for _, blockedBy in ipairs({ "native search", "timeout drain", "discarded selection" }) do
     selectDungeons(10)
     if blockedBy == "native search" then
