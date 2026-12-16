@@ -112,6 +112,12 @@ assert(addon.RenderTemplate("Mage\227\128\128你好", {}) == "Mage\227\128\128�
     "nonblank templates keep their Unicode spacing")
 addon.SaveListingComment("\227\128\128")
 assert(addon.db.listingComment == nil, "visual-blank comments do not persist")
+local directionOnly = "\226\128\142\226\128\143\226\128\170\226\128\172\226\129\166\226\129\169\216\156"
+addon.db.askText = directionOnly
+assert(addon.ResolveCardAction(group) == "request", "direction markers alone cannot form a join whisper")
+addon.SaveListingComment(directionOnly)
+assert(addon.db.listingComment == nil, "direction markers alone cannot form a listing comment")
+assert(addon.RenderTemplate(directionOnly .. "Привет", {}) == directionOnly .. "Привет")
 local joined = "A\226\128\141B"
 assert(addon.RenderTemplate(joined, {}) == joined, "preserve joiners in real messages")
 addon.db.listingComment = "\239\187\191"

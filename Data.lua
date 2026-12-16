@@ -49,11 +49,13 @@ local read = addon.Read
 -- Ignore formatting only for the blank check. Keep joiners in the original message.
 local invisibleChars = {
     ["\194\133"] = true, ["\194\160"] = true, ["\225\154\128"] = true,
-    ["\226\128\168"] = true, ["\226\128\169"] = true, ["\226\128\175"] = true,
+    ["\216\156"] = true, -- Arabic letter mark
     ["\226\129\159"] = true, ["\227\128\128"] = true,
     ["\226\129\160"] = true, ["\239\187\191"] = true, -- word joiner and BOM
 }
-for byte = 128, 141 do invisibleChars[string.char(226, 128, byte)] = true end -- U+2000 through U+200D
+for byte = 128, 143 do invisibleChars[string.char(226, 128, byte)] = true end -- U+2000..200F spaces, joiners and marks
+for byte = 168, 175 do invisibleChars[string.char(226, 128, byte)] = true end -- U+2028..202F separators and bidi controls
+for byte = 166, 169 do invisibleChars[string.char(226, 129, byte)] = true end -- U+2066..2069 bidi isolates
 
 function addon.HasVisibleText(value)
     local text = read(value, "string")
