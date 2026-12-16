@@ -1080,6 +1080,29 @@ nativeComment = "First run, please wait for mana."
 commentChanged(edit, true)
 local savedDraft = nativeComment
 assert(addon.db.listingComment == savedDraft)
+do
+    local enabled = edit.IsEnabled
+    partialDungeons = true
+    edit.IsEnabled = function() return false end
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assertInline()
+    viewVisible = false
+    nativeHidden()
+    local finishHide = table.remove(deferred)
+    viewVisible = true
+    nativeShown()
+    finishHide()
+    assertInline()
+    assert(not actualPost.enabled and nativeComment == savedDraft)
+    partialDungeons = false
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assertInline()
+    assert(not actualPost.enabled and nativeComment == savedDraft, "the field can recover after the catalog")
+    edit.IsEnabled = enabled
+    LFGListingFrame:UpdatePostButtonEnableState()
+    assertInline()
+    assert(actualPost.enabled and nativeComment == savedDraft, "keep the draft through a delayed editor refresh")
+end
 partialDungeons = true
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assertInline()

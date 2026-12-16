@@ -711,7 +711,11 @@ function addon.CreateListingForm(ui)
             -- Keep an otherwise valid draft visible during partial reads, with Post disabled.
             local selected = catalogComplete and activities or nativeDraft.activities
             local allowed, reason, detail = addon.CanCreateListing(selected, true, ownPending)
-            local loading = not catalogComplete
+            -- The catalog and its edit box can recover on different frames.
+            -- Keep the draft and the Post lock until both are ready.
+            local current = IsCurrentComposer(inlineComposer, nativeDraft)
+            local enabled = current and read(nativeDraft.edit:IsEnabled(), "boolean") == true
+            local loading = not catalogComplete or (inlineComposer.dungeonsLoading and not enabled)
             if loading and not inlineComposer.dungeonsLoading then
                 inlineComposer.dungeonsLoading = true
                 RefreshNativePostPending()
@@ -722,8 +726,7 @@ function addon.CreateListingForm(ui)
                 if activity.id ~= ids[index] then changed = true; break end
             end
             if allowed and (not nativeDraft.onRefused or ownPending) and not changed and grouped == nativeDraft.grouped
-                and IsCurrentComposer(inlineComposer, nativeDraft)
-                and (ownPending or read(nativeDraft.edit:IsEnabled(), "boolean") == true)
+                and current and (ownPending or loading or enabled)
                 and NativeDraftMatches(nativeDraft.listing, nativeDraft.data)
                 and NativeDraftRolesMatch(nativeDraft.roles) then
                 if not loading and inlineComposer.dungeonsLoading then
