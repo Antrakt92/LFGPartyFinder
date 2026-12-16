@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.9 - 16-Dec-2026 — Search, listing comments and language previews
+
+- Duplicate results from an earlier search no longer start an automatic search while Blizzard is still searching. If Blizzard replies immediately, you can click **Search** again without waiting for the timeout.
+- Your typed comment stays in the Blizzard field while the dungeon list reloads. Posting becomes available again once both the list and the field are ready.
+- Settings checks the dungeon, category, roles and party permissions again when Blizzard refreshes the form. If the selection changes, you can review it in Blizzard's form before posting.
+- Switching straight from a language preview to **Players** or **Groups** restores the saved language on result labels and buttons.
+- Comments made entirely of invisible text direction marks no longer show a comment indicator. A join message containing only those marks requests an invite without sending a whisper.
+
 ## 1.6.8 - 15-Dec-2026 — Search retries and listing drafts
 
 - Clicking **Search** cancels an older automatic retry even while WoW is loading dungeon information.
