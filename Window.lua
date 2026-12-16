@@ -1112,6 +1112,8 @@ local function BuildSettings(parent)
             for key, edit in pairs(templates) do paintTemplateFont(edit, key) end
             paintLabels()
             paintSample()
+            -- A tab switch may have rendered dynamic labels in the preview language.
+            if IsResultsViewVisible() then addon.Refresh() end
         end)
     end
     local function clearPreview(owner, option)

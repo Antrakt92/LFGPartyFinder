@@ -196,6 +196,24 @@ find("Button", "设置")
 assert(commentHint:GetText() == "WoW 的备注栏不可用。")
 assert(sample:GetFont() == cjk.path)
 
+-- A tab click can precede the timer that restores the language after a hover.
+for _, tab in ipairs({ "Players", "Groups" }) do
+    language:OpenMenu()
+    for _, option in ipairs(language.options) do
+        if option.label == "Русский" then option.enter(); break end
+    end
+    tick()
+    local target = find("Button", addon.Translate(tab))
+    language:CloseMenu()
+    target.scripts.OnClick()
+    tick()
+    assert(addon.Translate("Settings") == "设置")
+    if tab == "Players" then find("Button", addon.Translate("Nearby only")) end
+    find("FontString", addon.Translate("My roles"))
+    find("Button", "设置").scripts.OnClick()
+    tick()
+end
+
 language:OpenMenu()
 choose(language, "Русский")
 assert(addon.InterfaceLanguage() == "ruRU")
