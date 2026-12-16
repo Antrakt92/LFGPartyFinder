@@ -1301,6 +1301,56 @@ do
     LFGListingFrame:SetDirty(false)
     nativeComment = ""
 end
+local function resetDraftAfterRefresh()
+    LFGListingFrame:SetAllActivities(false)
+    LFGListingFrame:ClearCategorySelection()
+    LFGListingFrame:SetDirty(false)
+    C_LFGListRoles.SetRoles({ tank = false, healer = true, dps = false }, false)
+end
+for _, change in ipairs({ "disabled", "leader", "active" }) do
+    settings.scripts.OnClick()
+    assertInline()
+    viewVisible = false
+    nativeHidden()
+    local finishHide, enabled = table.remove(deferred), edit.IsEnabled
+    if change == "disabled" then edit.IsEnabled = function() return false end
+    elseif change == "leader" then grouped, leader = true, false
+    else active = true end
+    viewVisible = true
+    nativeShown()
+    finishHide()
+    assertRestored()
+    active, grouped, edit.IsEnabled = false, false, enabled
+    find("Button", "Players").scripts.OnClick()
+    resetDraftAfterRefresh()
+end
+LFGListingActivityView_UpdateActivities = function() grouped, leader = true, false end
+settings.scripts.OnClick()
+assertRestored()
+assert(not find("Button", "Open comment field"), "loss of leadership while opening must block posting")
+grouped = false
+find("Button", "Players").scripts.OnClick()
+resetDraftAfterRefresh()
+for _, change in ipairs({ "activity", "roles", "category" }) do
+    LFGListingActivityView_UpdateActivities = function()
+        if change == "activity" then
+            LFGListingFrame:SetAllActivities(false)
+            LFGListingFrame:SetActivity(5, true)
+        elseif change == "roles" then
+            nativeRoles = { tank = false, healer = true, dps = false }
+        else
+            nativeCategory = 9
+        end
+    end
+    settings.scripts.OnClick()
+    assertRestored()
+    assert(find("Button", "Open Blizzard form"), "review a different draft after refresh: " .. change)
+    find("Button", "Players").scripts.OnClick()
+    if change == "activity" then assert(nativeActivities[1] == 5)
+    elseif change == "roles" then assert(nativeRoles.healer and not nativeRoles.tank)
+    else assert(nativeCategory == 9) end
+    resetDraftAfterRefresh()
+end
 LFGListingActivityView_UpdateActivities = function() LFGListingFrame.PostButton = nil end
 settings.scripts.OnClick()
 assertRestored()

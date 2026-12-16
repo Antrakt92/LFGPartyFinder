@@ -637,15 +637,25 @@ function addon.CreateListingForm(ui)
                 parts.commentRetry:SetShown(not deferredNativeDraft and currentEdit ~= nil and currentPost ~= nil)
                 return
             end
+            -- A row refresh can change the selection without replacing any controls.
+            if addon.ListingState() ~= draft.grouped or not addon.CanCreateListing(activities, catalogComplete) then
+                ReleaseNativeDraft(draft)
+                parts.commentBlocked = true
+                RefreshCommentEditor()
+                return
+            end
+            if conflictingDraft() then
+                ReleaseNativeDraft(draft)
+                return
+            end
             TrackNativeListingPost(listing)
             if not observedViews[view] then
                 observedViews[view] = true
                 view:HookScript("OnShow", function()
                     local composer = inlineComposer
                     if composer and nativeDraft and nativeDraft.listing.ActivityView == view then
-                        if IsCurrentComposer(composer, nativeDraft)
-                            and NativeDraftMatches(nativeDraft.listing, nativeDraft.data) and NativeDraftRolesMatch(nativeDraft.roles)
-                            and pcall(PositionCommentControls, composer) then return end
+                        RefreshCommentEditor()
+                        if inlineComposer ~= composer or pcall(PositionCommentControls, composer) then return end
                         addon.EndNativeDraft()
                         SetCommentHint("WoW refreshed the listing form.")
                         parts.commentBlocked = true
@@ -713,6 +723,7 @@ function addon.CreateListingForm(ui)
             end
             if allowed and (not nativeDraft.onRefused or ownPending) and not changed and grouped == nativeDraft.grouped
                 and IsCurrentComposer(inlineComposer, nativeDraft)
+                and (ownPending or read(nativeDraft.edit:IsEnabled(), "boolean") == true)
                 and NativeDraftMatches(nativeDraft.listing, nativeDraft.data)
                 and NativeDraftRolesMatch(nativeDraft.roles) then
                 if not loading and inlineComposer.dungeonsLoading then
