@@ -3,7 +3,7 @@ local read, L = addon.Read, addon.TranslateCommitted
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
-local backgroundSearchBlocked
+local backgroundSearchBlocked, possibleInlineReply
 local ProcessSearchCompletion, searchEvents, searchReceivedAt, deferredOwnedCompletions
 -- The live service can return successful dungeon searches well after six seconds.
 local searchTimeout, searchDrainGrace = 30, 1
@@ -472,7 +472,9 @@ function addon.Search(canRetry, onInterrupted, deferred)
         changed()
         return false
     end
-    if foreignSearch or drainingSearch or pending then
+    -- Keep native ownership through catalog checks and synchronous refusals.
+    local manualRetry = not background and foreignSearch and foreignSearch.manualRetry and foreignSearch
+    if (foreignSearch and not manualRetry) or drainingSearch or pending then
         if foreignSearch or drainingSearch or (pending and pending.discard) then
             if not background then
                 -- A click cannot authorize a protected call later from a timer.
@@ -507,6 +509,7 @@ function addon.Search(canRetry, onInterrupted, deferred)
     end
 
     local request = { activities = activities, canRetry = canRetry, onInterrupted = onInterrupted }
+    possibleInlineReply = nil
     ResetSearchResults("Searching…")
     pending, callingSearch = request, request
     local ok, result = pcall(C_LFGList.Search, category, 0, 0, SearchLanguageFilter(), false, nil, ids)
@@ -526,6 +529,7 @@ function addon.Search(canRetry, onInterrupted, deferred)
         changed()
         return false
     end
+    if manualRetry and foreignSearch == manualRetry then foreignSearch = nil end
     if request.received then ProcessSearchCompletion(true, request, request.received, true) end
     changed()
     if pending == request then
@@ -562,6 +566,8 @@ if type(C_LFGList.Search) == "function" then
             drainingSearch = nil
         end
         local token = { remainingCompletions = outstanding + 1 }
+        if possibleInlineReply and outstanding == 0 then possibleInlineReply.owner = token end
+        possibleInlineReply = nil
         foreignSearch = token
         local deferredRetry = queuedSearch and queuedSearch.canDispatch and queuedSearch
         if deferredRetry then queuedSearch = nil end
@@ -966,7 +972,23 @@ local function ObserveSearchCompletion(received)
         -- Surplus successes predate any new search started before replay.
         -- Keep inline failures for the native post-hook to identify refusals.
         local owner = foreignSearch or drainingSearch
-        if received and (not owner or deferredCompletions >= owner.remainingCompletions) then return end
+        if received and not owner then
+            -- A synchronous native reply precedes the secure post-hook. Only
+            -- pair an isolated event with a single call in this frame. Never
+            -- use these rows or release an automatic search on this evidence.
+            if not searchEvents then
+                local reply = {}
+                possibleInlineReply = reply
+                DeferSearchEvent(function()
+                    if possibleInlineReply == reply then possibleInlineReply = nil end
+                    if reply.owner and reply.owner == foreignSearch then reply.owner.manualRetry = true end
+                end)
+            else
+                possibleInlineReply = nil
+            end
+            return
+        end
+        if received and deferredCompletions >= owner.remainingCompletions then return end
     end
     deferredCompletions = deferredCompletions + 1
     DeferSearchEvent(function()

@@ -1423,6 +1423,55 @@ advance(1)
 assert(#requests == before + 1, "an ambiguous success still respects the native timeout and grace")
 receive(301)
 
+for _, queued in ipairs({ false, true }) do
+    searchReceivedInline = true
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    searchReceivedInline = false
+    before = #requests
+    if queued then assert(addon.Search(canContinueAutomaticSearch)) end
+    advance(0)
+    assert(#requests == before)
+    assert(addon.SearchFromClick() and #requests == before + 1,
+        "a fresh click after an inline native success must not wait for the timeout")
+    receive(301)
+    assert(#addon.players == 1 and addon.players[1].id == 301)
+    advance(searchDeadline + 1)
+    assert(#requests == before + 1, "the click supersedes any automatic retry")
+end
+
+for _, scenario in ipairs({ "duplicate", "later frame", "second call" }) do
+    fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    if scenario == "duplicate" then fire("LFG_LIST_SEARCH_RESULTS_RECEIVED") end
+    if scenario == "later frame" then advance(0) end
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    if scenario == "second call" then C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 }) end
+    advance(0)
+    before = #requests
+    assert(not addon.SearchFromClick() and #requests == before, "keep native ownership: " .. scenario)
+    receive(301)
+    if scenario == "second call" then receive(301) end
+end
+
+searchReceivedInline = true
+C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+searchReceivedInline = false
+advance(0)
+local availableBeforeRetry = C_LFGList.GetAvailableActivities
+C_LFGList.GetAvailableActivities = function() return nil end
+assert(not addon.SearchFromClick())
+C_LFGList.GetAvailableActivities = availableBeforeRetry
+before = #requests
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before,
+    "a click without a valid catalog cannot release a background search")
+searchRejected = true
+assert(not addon.SearchFromClick())
+searchRejected = false
+before = #requests
+assert(addon.Search(canContinueAutomaticSearch) and #requests == before,
+    "a refused retry cannot release a background search")
+assert(addon.SearchFromClick() and #requests == before + 1)
+receive(301)
+
 for _, blockedBy in ipairs({ "native search", "timeout drain", "discarded selection" }) do
     selectDungeons(10)
     if blockedBy == "native search" then
