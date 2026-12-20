@@ -780,7 +780,9 @@ local function CollectResults(query, snapshot)
             end
             if matches then
                 local leader = read(result.leaderName, "string")
+                if not addon.HasVisibleText(leader) then leader = nil end
                 local name = leader or (member and read(member.name, "string"))
+                if not leader and not addon.HasVisibleText(name) then name = nil end
                 local own = read(result.hasSelf, "boolean")
                 -- A genuinely absent GUID is allowed. A restricted one cannot prove identity.
                 local target = not selectionUncertain and activities and own == false and delisted == false

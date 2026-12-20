@@ -62,6 +62,13 @@ local function completeSearch()
     assert(#deferred == timerCount + 1)
     table.remove(deferred)()
 end
+results[1].leaderName, results[2].leaderName = "  ", "\226\128\139"
+completeSearch()
+for _, row in ipairs({ assert(addon.players[1]), assert(addon.groups[1]) }) do
+    assert(row.nameMissing and not row.target, "invisible names are not usable identities")
+    assert(not addon.Act(row) and not addon.OpenWhisper(row) and #calls == 0)
+end
+results[1].leaderName, results[2].leaderName = "Solo", "Group leader"
 completeSearch()
 local solo, group = assert(addon.players[1]), assert(addon.groups[1])
 local function assertAction(kind, target, pattern)
@@ -104,6 +111,15 @@ assertAction("send", "Group leader", "level 32 Mage")
 addon.OpenWhisper(group)
 assertAction("open", "Group leader")
 now = 11
+for _, mark in ipairs({ "\205\143", "\225\160\142", "\225\133\159", "\225\133\160", "\227\133\164", "\239\190\160",
+    "\194\173", "\239\184\128", "\239\184\143", "\226\129\161", "\226\129\162",
+    "\226\129\163", "\226\129\164", "\243\160\132\128", "\243\160\135\175" }) do
+    addon.db.askText = mark
+    assert(addon.ResolveCardAction(group) == "request", "formatting alone must not trigger whispers")
+    addon.SaveListingComment(mark)
+    assert(addon.db.listingComment == nil)
+    assert(addon.RenderTemplate("字" .. mark, {}) == "字" .. mark)
+end
 for _, blank in ipairs({ " ", "\194\160", "\227\128\128", "\226\128\137 \227\128\128", "\239\187\191\226\128\139" }) do
     addon.db.askText = blank
     assert(addon.ResolveCardAction(group) == "request", "visually blank templates must request entry")

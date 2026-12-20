@@ -50,18 +50,25 @@ local read = addon.Read
 local invisibleChars = {
     ["\194\133"] = true, ["\194\160"] = true, ["\225\154\128"] = true,
     ["\216\156"] = true, -- Arabic letter mark
+    ["\205\143"] = true, -- combining grapheme joiner
+    ["\225\133\159"] = true, ["\225\133\160"] = true, -- Hangul fillers
+    ["\227\133\164"] = true, ["\239\190\160"] = true,
     ["\226\129\159"] = true, ["\227\128\128"] = true,
-    ["\226\129\160"] = true, ["\239\187\191"] = true, -- word joiner and BOM
+    ["\194\173"] = true, ["\239\187\191"] = true, -- soft hyphen and BOM
 }
+for byte = 139, 143 do invisibleChars[string.char(225, 160, byte)] = true end -- Mongolian selectors and vowel separator
 for byte = 128, 143 do invisibleChars[string.char(226, 128, byte)] = true end -- U+2000..200F spaces, joiners and marks
 for byte = 168, 175 do invisibleChars[string.char(226, 128, byte)] = true end -- U+2028..202F separators and bidi controls
-for byte = 166, 169 do invisibleChars[string.char(226, 129, byte)] = true end -- U+2066..2069 bidi isolates
+for byte = 160, 175 do invisibleChars[string.char(226, 129, byte)] = true end -- U+2060..206F formatting controls
+for byte = 128, 143 do invisibleChars[string.char(239, 184, byte)] = true end -- U+FE00..FE0F variation selectors
 
 function addon.HasVisibleText(value)
     local text = read(value, "string")
     if not text then return false end
     local visible = text:gsub("[\194-\244][\128-\191]+", function(char)
-        if invisibleChars[char] then return "" end
+        -- Supplementary tags and variation selectors. Match bytes, independent of locale.
+        if invisibleChars[char] or char:match("^\243\160[\128-\129\132-\134][\128-\191]$")
+            or char:match("^\243\160\135[\128-\175]$") then return "" end
     end)
     return visible:find("%S") ~= nil
 end
