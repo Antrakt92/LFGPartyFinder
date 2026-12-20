@@ -96,9 +96,11 @@ visibleButton("Players").scripts.OnClick()
 assert(searchAttempts == 1 and not addon.openedBefore)
 eligible = true
 fire("PLAYER_REGEN_ENABLED")
-assert(searchAttempts == 2 and addon.openedBefore)
+assert(searchAttempts == 1 and not addon.openedBefore, "combat exit is not a hardware click")
 fire("LFG_LIST_AVAILABILITY_UPDATE")
-assert(searchAttempts == 2)
+assert(searchAttempts == 1 and not addon.openedBefore, "availability is not a hardware click")
+visibleButton("Groups").scripts.OnClick()
+assert(searchAttempts == 2 and addon.openedBefore)
 
 LFGParentFrame:Hide()
 assert(not continueSearch() and not addon.openedBefore, "a canceled opening search can run on reopening")

@@ -1828,7 +1828,6 @@ listingForm = addon.CreateListingForm({
 local loader = CreateFrame("Frame")
 loader:RegisterEvent("PLAYER_LOGIN")
 loader:RegisterEvent("ADDON_LOADED")
-loader:RegisterEvent("LFG_LIST_AVAILABILITY_UPDATE")
 loader:RegisterEvent("PLAYER_REGEN_DISABLED")
 loader:RegisterEvent("PLAYER_REGEN_ENABLED")
 loader:RegisterEvent("PLAYER_LOGOUT")
@@ -1848,10 +1847,9 @@ loader:SetScript("OnEvent", function(_, event, addonName)
             listingForm.Logout()
         end
         return
-    elseif event == "PLAYER_REGEN_ENABLED" or event == "LFG_LIST_AVAILABILITY_UPDATE" then
+    elseif event == "PLAYER_REGEN_ENABLED" then
         if not addon.db then return end
-        if event == "PLAYER_REGEN_ENABLED" then addon.Refresh() end
-        SearchOnFirstOpen()
+        addon.Refresh()
     end
 end)
 

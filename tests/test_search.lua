@@ -51,7 +51,9 @@ local function advance(seconds)
         if not nextTimer then break end
         local timer = table.remove(timers, nextTimer)
         clock = timer[1]
+        local count = #requests
         timer[2]()
+        assert(#requests == count, "a timer dispatched a protected search")
     end
     clock = untilTime
 end
@@ -158,6 +160,11 @@ result(1, "Updated", 10)
 fire("LFG_LIST_SEARCH_RESULT_UPDATED", 1)
 advance(0.2)
 assert(#addon.players == 1 and addon.players[1].name == "Updated", "owned rows repaint without reading a different global result list")
+local function resumeWithClick(count)
+    assert(#requests == count, "a timer cannot reuse the original click")
+    assert(addon.status == "Click Search to refresh.", tostring(addon.status))
+    assert(addon.SearchFromClick() and #requests == count + 1)
+end
 
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 assert(#addon.players == 1 and not addon.players[1].target, "previous results can be read while the foreign search owns the cache")
@@ -165,6 +172,7 @@ local before = #requests
 assert(addon.Search(canContinueAutomaticSearch) and #requests == before, "an automatic opening request waits for the native search to settle")
 receive(2)
 advance(0)
+resumeWithClick(before)
 assert(#requests == before + 1 and requests[#requests].ids[1] == 10)
 receive(2)
 assert(#addon.players == 0 and addon.status == "Searching…", "a late response for a different dungeon cannot complete the request")
@@ -174,13 +182,34 @@ assert(#addon.players == 1 and addon.players[1].id == 1)
 assert(addon.SearchFromClick())
 level = 33
 selectDungeons(20)
+assert(addon.status == "Waiting for the previous search to finish…")
 before = #requests
 assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 searchFailed()
 advance(0)
-assert(#requests == before + 1 and requests[#requests].ids[1] == 20, "an automatic opening request for the changed selection survives a discarded search failure")
+resumeWithClick(before)
+assert(#requests == before + 1 and requests[#requests].ids[1] == 20, "an explicit search uses the changed selection after a discarded failure")
 receive(4)
 assert(#addon.players == 1 and addon.players[1].id == 4)
+
+do
+    selectDungeons(10, 20)
+    result(81, "Two dungeons", 20, 10, 20)
+    assert(addon.SearchFromClick())
+    receive(81)
+    local list = addon.players[1].listedDungeons
+    assert(#list == 2 and list[1].order < list[2].order, "deduplicate and use the selected order for equal distances")
+    local zone = C_LFGList.GetSearchResultPlayerInfo
+    C_LFGList.GetSearchResultPlayerInfo = function() return { classFilename = "MAGE", areaName = "Test zone" } end
+    local zones = addon.ActivityZones
+    local preferred = list[2].fullName
+    addon.ActivityZones = function(activity) return { ["Test zone"] = activity.fullName == preferred and 1 or 2 } end
+    assert(addon.SearchFromClick())
+    receive(81)
+    assert(addon.players[1].activity.fullName == preferred, "the nearest listed dungeon must be first")
+    addon.ActivityZones, C_LFGList.GetSearchResultPlayerInfo = zones, zone
+    selectDungeons(20)
+end
 
 assert(addon.SearchFromClick())
 selectDungeons(10)
@@ -192,7 +221,8 @@ advance(0)
 assert(#requests == before, "the older local reply cannot unblock dispatch while a native reply may still follow")
 receive(3)
 advance(0)
-assert(#requests == before + 1 and requests[#requests].ids[1] == 10, "a native search preserves a queued automatic opening request")
+resumeWithClick(before)
+assert(#requests == before + 1 and requests[#requests].ids[1] == 10, "a fresh click uses the chosen dungeon after a native search")
 assert(#addon.players == 0, "the native reply matching the queued dungeon must not become addon results")
 receive(1)
 assert(addon.players[1].id == 1)
@@ -209,6 +239,7 @@ assert(#requests == before, "one ambiguous completion retains the original nativ
 advance(searchDeadline - 1)
 assert(#requests == before, "the native search deadline leaves one final grace interval")
 advance(1)
+resumeWithClick(before)
 assert(#requests == before + 1, "a missing second completion cannot block beyond the native deadline and grace")
 receive(1)
 
@@ -219,6 +250,7 @@ assert(addon.Search(canContinueAutomaticSearch))
 searchFailed()
 advance(2)
 receive(3)
+resumeWithClick(before)
 assert(#requests == before + 1 and #addon.players == 0 and addon.status == "Searching…",
     "a delayed same-dungeon native reply must be drained before a fresh addon search can accept results")
 receive(1)
@@ -240,13 +272,14 @@ local function assertTimedOutSearchDrains(finishOldSearch)
     addon.db.searchLanguages = { enUS = true }
     assert(addon.SearchFromClick() and requests[#requests].languages.enUS)
     advance(searchDeadline)
-    assert(addon.status:find("No response", 1, true))
+    assert(addon.status == "Waiting for the previous search to finish…")
     local sent = #requests
     addon.db.searchLanguages = { ruRU = true }
     addon.SelectionChanged()
     assert(addon.Search(canContinueAutomaticSearch) and #requests == sent)
     finishOldSearch()
     advance(0)
+    resumeWithClick(sent)
     assert(#addon.players == 0 and addon.status == "Searching…")
     assert(#requests == sent + 1 and requests[#requests].languages.ruRU)
     receive(1)
@@ -264,6 +297,7 @@ advance(searchDeadline)
 before = #requests
 assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(1)
+resumeWithClick(before)
 assert(#requests == before + 1, "missing completions delay a queued search only until the drain expires")
 receive(1)
 
@@ -277,6 +311,7 @@ advance(0)
 assert(#requests == before, "one completion cannot release both the native search and the local drain")
 receive(2)
 advance(0)
+resumeWithClick(before)
 assert(#requests == before + 1)
 receive(1)
 assert(addon.players[1].id == 1)
@@ -288,6 +323,7 @@ advance(searchDeadline)
 assert(#requests == before, "a native timeout starts a drain before the queued search")
 searchFailed()
 advance(0)
+resumeWithClick(before)
 assert(#requests == before + 1)
 receive(1)
 assert(addon.players[1].id == 1)
@@ -302,6 +338,7 @@ advance(0)
 assert(#requests == before, "an overlapped native timeout can drain two unowned completions in one grace interval")
 receive(3)
 advance(0)
+resumeWithClick(before)
 assert(#requests == before + 1 and #addon.players == 0)
 receive(1)
 assert(addon.players[1].id == 1)
@@ -318,6 +355,7 @@ receive(3)
 advance(0)
 assert(#requests == before, "two replies cannot release three observed native dispatches")
 receive(3)
+resumeWithClick(before)
 assert(#requests == before + 1 and #addon.players == 0,
     "the third matching native reply cannot populate the queued addon's results")
 receive(1)
@@ -332,6 +370,7 @@ receive(3)
 receive(3)
 assert(#requests == before, "the grace interval retains all expected completions after several native calls time out")
 advance(1)
+resumeWithClick(before)
 assert(#requests == before + 1 and #addon.players == 0,
     "missing native replies cannot delay dispatch beyond the timeout and grace interval")
 receive(1)
@@ -340,12 +379,14 @@ before = #requests
 assert(addon.Search(function() return true end))
 receive()
 advance(1)
-assert(#requests == before + 2, "an empty opening search retries once")
+assert(#requests == before + 1 and not addon.status and addon.searchResultState == "complete",
+    "an empty opening reply settles locally without a protected timer search")
+assert(addon.SearchFromClick())
 receive()
 advance(1)
 assert(#requests == before + 2 and #addon.players == 0 and not addon.status)
 
-local function parkOpeningRetry(canRetry, onInterrupted)
+local function settleDuringCombat(canRetry, onInterrupted)
     selectDungeons(10)
     local sent = #requests
     assert(addon.Search(canRetry, onInterrupted))
@@ -353,35 +394,36 @@ local function parkOpeningRetry(canRetry, onInterrupted)
     assert(addon.status == "Checking for listings…")
     combat = true
     advance(1)
-    assert(#requests == sent + 1 and addon.status == "Search will resume after combat.")
+    assert(#requests == sent + 1 and not addon.status and addon.searchResultState == "complete")
     combat = false
     return sent
 end
 
-local parked = parkOpeningRetry(function() return true end)
+local settled = settleDuringCombat(function() return true end)
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
-assert(#requests == parked + 2, "combat must not swallow the first-open settle retry")
+assert(#requests == settled + 1, "combat exit must not trigger a protected retry")
+assert(addon.SearchFromClick())
 receive()
 advance(1)
-assert(#requests == parked + 2 and not addon.status, "the resumed search remains the single retry")
+assert(#requests == settled + 2 and not addon.status, "the click is the only retry")
 
-parked = parkOpeningRetry(canContinueAutomaticSearch)
+settled = settleDuringCombat(canContinueAutomaticSearch)
 combat = true
 assert(not addon.SearchFromClick())
 combat = false
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
-assert(#requests == parked + 1 and addon.status == "Finish combat before searching.",
-    "a manual click rejected in combat supersedes a previously parked automatic retry")
+assert(#requests == settled + 1 and addon.status == "Click Search to refresh.",
+    "a rejected click in combat must prompt a fresh click after combat")
 
 do
     local available = C_LFGList.GetAvailableActivities
-    for _, stage in ipairs({ "parked", "settling" }) do
-        if stage == "parked" then
-            parked = parkOpeningRetry(canContinueAutomaticSearch)
+    for _, stage in ipairs({ "settled", "settling" }) do
+        if stage == "settled" then
+            settled = settleDuringCombat(canContinueAutomaticSearch)
         else
-            parked = #requests
+            settled = #requests
             assert(addon.Search(canContinueAutomaticSearch))
             receive()
         end
@@ -390,41 +432,43 @@ do
         C_LFGList.GetAvailableActivities = available
         fire("PLAYER_REGEN_ENABLED")
         advance(1)
-        assert(#requests == parked + 1, "an explicit click during catalog loss must cancel a " .. stage .. " automatic retry")
+        assert(#requests == settled + 1, "catalog loss must not restart a " .. stage .. " search")
     end
 end
 
 local stillOpen = true
-parked = parkOpeningRetry(function() return stillOpen end)
+settled = settleDuringCombat(function() return stillOpen end)
 stillOpen = false
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
-assert(#requests == parked + 1, "a closed view cancels the postponed retry")
+assert(#requests == settled + 1, "a closed view never starts a new search")
 
-parked = parkOpeningRetry(function() return true end)
+settled = settleDuringCombat(function() return true end)
 selectDungeons(20)
 assert(addon.SearchFromClick())
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
-assert(#requests == parked + 2 and requests[#requests].ids[1] == 20,
-    "a newer explicit search supersedes the postponed retry")
+assert(#requests == settled + 2 and requests[#requests].ids[1] == 20,
+    "the next click uses the new selection")
 receive(4)
 selectDungeons(10)
 
-local parkedInterruptions = 0
-parked = parkOpeningRetry(function() return true end, function() parkedInterruptions = parkedInterruptions + 1 end)
+local postCombatInterruptions = 0
+settled = settleDuringCombat(function() return true end, function() postCombatInterruptions = postCombatInterruptions + 1 end)
 searchFailedInline = true
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
+assert(#requests == settled + 1 and not addon.SearchFromClick())
 searchFailedInline = false
-assert(#requests == parked + 2 and parkedInterruptions == 1, "an in-call failure interrupts a postponed retry only once")
+assert(#requests == settled + 2 and postCombatInterruptions == 0 and addon.status == "Search failed. Try again.",
+    "a new failed click does not interrupt an already settled search")
 
-parked = parkOpeningRetry(function() return true end, function() parkedInterruptions = parkedInterruptions + 1 end)
+settled = settleDuringCombat(function() return true end, function() postCombatInterruptions = postCombatInterruptions + 1 end)
 C_LFGList.Search(2, 0, 0, nil, false, nil, {30})
 fire("PLAYER_REGEN_ENABLED")
 receive(2)
 advance(1)
-assert(#requests == parked + 2 and parkedInterruptions == 2, "a native search cancels the postponed opening retry")
+assert(#requests == settled + 2 and postCombatInterruptions == 0, "a native search cannot interrupt a settled search")
 
 local function assertInterruptedOpeningSearch(stage)
     local interruptions = 0
@@ -435,12 +479,14 @@ local function assertInterruptedOpeningSearch(stage)
     end
     if stage == "retry" then
         advance(1)
+        assert(not addon.status and addon.searchResultState == "complete")
+        assert(addon.Search(function() return true end, function() interruptions = interruptions + 1 end))
         assert(addon.status == "Searching…")
     end
     C_LFGList.Search(2, 0, 0, nil, false, nil, {10})
     local dispatched = #requests
     assert(interruptions == 1, "the window can try its first search on the next open")
-    assert(addon.status == "Click Search to refresh.", "an interrupted opening search has no previous rows")
+    assert(addon.status == "Waiting for the previous search to finish…", "an interrupted opener waits for native replies")
     receive(3)
     if stage ~= "settling" then receive(1) end -- The interrupted request can still complete.
     advance(1)
@@ -464,6 +510,8 @@ before = #requests
 assert(addon.Search(function() return true end, function() interruptions = interruptions + 1 end))
 receive()
 advance(1)
+assert(#requests == before + 1 and addon.searchResultState == "complete")
+assert(addon.Search(function() return true end, function() interruptions = interruptions + 1 end))
 assert(#requests == before + 2)
 searchFailed()
 assert(interruptions == 3, "failure of the single opening retry also restores opening eligibility")
@@ -491,11 +539,12 @@ assert(addon.Search(function() return true end) and #requests == sent)
 combat = true
 receive()
 advance(0)
-assert(#requests == sent and addon.status == "Search will resume after combat.")
+assert(#requests == sent and addon.status == "Finish combat before searching.")
 combat = false
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
-assert(#requests == sent + 1, "a queued opening search survives combat")
+resumeWithClick(sent)
+assert(#requests == sent + 1, "a fresh click resumes the search after combat")
 receive(1)
 assert(addon.players[1].id == 1)
 
@@ -873,10 +922,19 @@ assert(not addon.SearchFromClick() and addon.status == combatBlockedStatus)
 combat = false
 fire("PLAYER_REGEN_ENABLED")
 local acceptedClickCount = #requests
+assert(addon.status == "Searching…", "an active request resumes after combat without a click")
 assert(addon.SearchFromClick() and #requests == acceptedClickCount and addon.status == "Searching…",
     "an accepted click after combat acknowledges the existing search without a duplicate request")
 receive(1, 4)
 assert(not addon.status and #addon.players == 2, "the reused request clears the superseded combat notice")
+
+assert(addon.SearchFromClick())
+combat = true
+assert(not addon.SearchFromClick())
+combat = false
+fire("PLAYER_REGEN_ENABLED")
+receive(1)
+assert(not addon.status and #addon.players == 1, "a late answer after combat clears the notice without a click")
 
 assert(addon.SearchFromClick())
 combat = true
@@ -905,7 +963,7 @@ advance(1)
 combat = false
 fire("PLAYER_REGEN_ENABLED")
 advance(0)
-assert(addon.status == combatBlockedStatus and #requests == requestCount + 1,
+assert(addon.status == "Click Search to refresh." and #requests == requestCount + 1,
     "an older opening retry does not resume a newer search rejected during combat")
 
 assert(addon.SearchFromClick())
@@ -1063,13 +1121,14 @@ assert(addon.Search(function() return true end, function() interruptionStatus = 
 searchFailedInline = true
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 searchFailedInline = false
-assert(interruptionStatus == "Click Search to refresh.", "the native hook reports ownership loss with no false local failure")
+assert(interruptionStatus == "Waiting for the previous search to finish…", "the native hook reports ownership loss with no false local failure")
 before = #requests
 assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(0)
 assert(#requests == before, "an inline foreign failure does not consume the overlapping local completion")
 receive(201)
 advance(0)
+resumeWithClick(before)
 assert(#requests == before + 1 and #addon.players == 0,
     "an inline foreign failure releases its wait without adopting the displaced local reply")
 receive(201)
@@ -1094,6 +1153,7 @@ advance(0)
 assert(#requests == before, "an overlapping native search retains the timed-out completion even after its old grace expires")
 receive(201)
 advance(0)
+resumeWithClick(before)
 assert(#requests == before + 1 and #addon.players == 0)
 receive(201)
 
@@ -1129,6 +1189,7 @@ assert(#requests == before and #addon.players == 0,
 advance(searchDeadline)
 assert(#requests == before, "the ambiguous reply still allows the final native timeout grace")
 advance(1)
+resumeWithClick(before)
 assert(#requests == before + 1, "an ambiguous inline refusal can defer dispatch only through the bounded timeout")
 receive(201)
 
@@ -1242,6 +1303,8 @@ assert(addon.Search(function() return true end))
 receive()
 assert(addon.SearchReceivedAt() == nil and addon.status == "Checking for listings…")
 advance(1)
+assert(addon.SearchReceivedAt() == clock - 1 and not addon.status)
+assert(addon.SearchFromClick())
 assert(addon.SearchReceivedAt() == nil and addon.status == "Searching…")
 advance(0.5)
 receive(301)
@@ -1324,6 +1387,7 @@ for _, replaceSelection in ipairs({ false, true }) do
     advance(0)
     assert(#requests == before, "a queued settling response does not release a newer native search")
     receive(301)
+    resumeWithClick(before)
     assert(#requests == before + 1 and #addon.players == 0 and addon.SearchReceivedAt() == nil,
         "the newer native reply releases the queued search without becoming its result")
     receive(301)
@@ -1340,6 +1404,7 @@ assert(addon.Search(canContinueAutomaticSearch) and #requests == before)
 advance(0)
 assert(#requests == before, "all observed responses to the pending search stay covered after native dispatch")
 receive(301)
+resumeWithClick(before)
 assert(#requests == before + 1 and #addon.players == 0 and addon.SearchReceivedAt() == nil,
     "two observed pending responses cannot cause the next search to adopt native results")
 receive(301)
@@ -1359,6 +1424,7 @@ assert(#addon.players == 0 and addon.SearchReceivedAt() == nil,
     "a matching native completion during settlement cannot publish an addon timestamp")
 assert(#requests == before, "an ambiguous inline completion keeps the one-second timeout grace")
 advance(1)
+resumeWithClick(before)
 assert(#requests == before + 1, "an ambiguous inline completion never blocks beyond the native timeout and grace")
 receive(301)
 assert(#addon.players == 1 and addon.SearchReceivedAt() == clock)
@@ -1406,6 +1472,7 @@ for _, older in ipairs({ "none", "native", "overlap" }) do
     advance(0)
     assert(#requests == before, "a surplus unowned success cannot release a later native search")
     receive(301)
+    resumeWithClick(before)
     assert(#requests == before + 1 and #addon.players == 0,
         "only the later native reply releases the opener and its rows stay private")
     receive(301)
@@ -1420,6 +1487,7 @@ assert(addon.Search(canContinueAutomaticSearch))
 advance(searchDeadline)
 assert(#requests == before, "an ambiguous inline success cannot release a newer native search")
 advance(1)
+resumeWithClick(before)
 assert(#requests == before + 1, "an ambiguous success still respects the native timeout and grace")
 receive(301)
 
@@ -1430,6 +1498,7 @@ for _, queued in ipairs({ false, true }) do
     before = #requests
     if queued then assert(addon.Search(canContinueAutomaticSearch)) end
     advance(0)
+    if queued then assert(addon.status == "Click Search to refresh.") end
     assert(#requests == before)
     assert(addon.SearchFromClick() and #requests == before + 1,
         "a fresh click after an inline native success must not wait for the timeout")
@@ -1486,6 +1555,7 @@ for _, event in ipairs({ "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FA
     receive(301)
     assert(#requests == before, "the completion before a manual retry cannot settle a later native request")
     receive(301)
+    resumeWithClick(before)
     assert(#requests == before + 1 and #addon.players == 0)
     receive(301)
     assert(#addon.players == 1)
@@ -1501,6 +1571,7 @@ for _, event in ipairs({ "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FA
     advance(0)
     assert(#requests == before, "a surplus failure cannot release a later native request")
     receive(301)
+    resumeWithClick(before)
     assert(#requests == before + 1 and #addon.players == 0)
     receive(301)
     assert(#addon.players == 1)
@@ -1522,12 +1593,19 @@ for _, blockedBy in ipairs({ "native search", "timeout drain", "discarded select
     assert(addon.Search(canContinueAutomaticSearch) and #requests == sent,
         "an automatic opening request can wait behind a " .. blockedBy)
     local accepted, needsAnotherClick = addon.SearchFromClick()
+    assert(addon.status == "Waiting for the previous search to finish…")
+    combat = true
+    assert(not addon.SearchFromClick())
+    combat = false
+    fire("PLAYER_REGEN_ENABLED")
+    assert(addon.status == "Waiting for the previous search to finish…")
     assert(not accepted and needsAnotherClick and #requests == sent,
         "a click must decline while blocked by a " .. blockedBy)
     receive(301)
     advance(searchDeadline + 1)
     assert(#requests == sent,
         "the declined click also cancels an older automatic queue behind a " .. blockedBy)
+    assert(addon.status == "Click Search to refresh.")
     selectDungeons(10)
     assert(addon.SearchFromClick() and #requests == sent + 1,
         "the next hardware click dispatches after the " .. blockedBy .. " ends")
@@ -1544,7 +1622,20 @@ assert(#requests == before, "a click during a native search never dispatches fro
 assert(addon.SearchFromClick() and #requests == before + 1, "a fresh click sends the search on its own stack")
 receive(301)
 
--- Blizzard can block a queued call and return nil without emitting a search result.
+for _, startOpening in ipairs({ false, true }) do
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    assert(addon.status == "Waiting for the previous search to finish…")
+    if startOpening then assert(addon.Search(canContinueAutomaticSearch)) end
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    receive(301)
+    assert(addon.status == "Waiting for the previous search to finish…")
+    receive(301)
+    assert(addon.status == (startOpening and "Click Search to refresh." or "Showing previous results. Click Search to refresh."))
+    assert(addon.SearchFromClick())
+    receive(301)
+end
+
+-- Blizzard can block an opening call and return nil without emitting a search result.
 blockedSearchEvent, blockedAddon = "ADDON_ACTION_BLOCKED", "AnotherAddon"
 assert(addon.SearchFromClick() and addon.status == "Searching…", "a refusal attributed to another addon does not cancel our search")
 blockedSearchEvent, blockedAddon = nil, nil
@@ -1554,6 +1645,8 @@ local interrupted = 0
 assert(addon.Search(function() return true end, function() interrupted = interrupted + 1 end))
 blockedSearchEvent = "ADDON_ACTION_BLOCKED"
 receive(301)
+assert(interrupted == 1 and addon.status == "Click Search to refresh.")
+assert(not addon.Search(canContinueAutomaticSearch))
 blockedSearchEvent = nil
 assert(interrupted == 1 and addon.status == "Click Search to refresh.", "a protected call is rejected immediately")
 before = #requests

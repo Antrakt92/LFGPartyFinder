@@ -2,7 +2,7 @@ local addonName, addon = ...
 local read, L = addon.Read, addon.TranslateCommitted
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
-local openingRetry, queuedSearch, foreignSearch, callingSearch, drainingSearch, selectionUncertain
+local settlingSearch, searchWait, foreignSearch, callingSearch, drainingSearch, selectionUncertain
 local backgroundSearchBlocked, possibleInlineReply
 local ProcessSearchCompletion, searchEvents, searchReceivedAt, deferredOwnedCompletions
 -- The live service can return successful dungeon searches well after six seconds.
@@ -319,7 +319,7 @@ end
 
 local function ResetSearchResults(status)
     selectionUncertain = nil
-    openingRetry, queuedSearch = nil, nil
+    settlingSearch, searchWait = nil, nil
     activeQuery, activeResults = {}, {}
     addon.players, addon.groups = {}, {}
     addon.searchResultState = nil
@@ -327,9 +327,19 @@ local function ResetSearchResults(status)
     addon.status = status
 end
 
+local function WaitForSearch(onInterrupted, readyStatus)
+    searchWait = { onInterrupted = onInterrupted, readyStatus = readyStatus }
+    addon.status = "Waiting for the previous search to finish…"
+end
+
+local function SearchBusy()
+    return (foreignSearch and not foreignSearch.manualRetry) or drainingSearch or (pending and pending.discard)
+end
+
 function addon.SelectionChanged()
     if pending then pending.discard = true end
     ResetSearchResults("Selection changed. Search again.")
+    if SearchBusy() then WaitForSearch(nil, addon.status) end
     changed()
 end
 
@@ -388,25 +398,21 @@ local function ReconcileQuerySelection(refreshMetadata)
     return true, recovered or updated
 end
 
-local function DispatchQueuedSearch()
-    local request = queuedSearch
+local function FinishSearchWait()
+    local request = searchWait
     if not request then return end
     C_Timer.After(0, function()
-        if queuedSearch ~= request or pending or foreignSearch or drainingSearch then return end
+        if searchWait ~= request or pending or SearchBusy() then return end
         if InCombatLockdown() then
-            addon.status = "Search will resume after combat."
+            addon.status = "Finish combat before searching."
             changed()
             return
         end
-        queuedSearch = nil
-        local canDispatch = request.canDispatch or request.canRetry
-        if not canDispatch or canDispatch() then
-            local accepted = addon.Search(request.canRetry, request.onInterrupted, true)
-            if not accepted and request.onInterrupted then request.onInterrupted() end
-        else
-            addon.status = "Click Search to refresh."
-            changed()
-        end
+        searchWait = nil
+        -- A timer may release the wait, but cannot reuse a click for a restricted search.
+        addon.status = request.readyStatus or "Click Search to refresh."
+        if request.onInterrupted then request.onInterrupted() end
+        changed()
     end)
 end
 
@@ -428,7 +434,7 @@ local function BeginSearchDrain(remainingCompletions)
         FlushSearchEvents()
         if drainingSearch ~= drain then return end
         drainingSearch = nil
-        DispatchQueuedSearch()
+        FinishSearchWait()
     end)
 end
 
@@ -446,7 +452,7 @@ local function ConsumeUnownedSearchCompletion()
     else
         return false
     end
-    DispatchQueuedSearch()
+    FinishSearchWait()
     return true
 end
 
@@ -454,19 +460,13 @@ function addon.SearchFromClick()
     return addon.Search()
 end
 
-function addon.Search(canRetry, onInterrupted, deferred)
-    local background = deferred or canRetry ~= nil
-    -- A manual click supersedes a queued automatic search even if the catalog is unavailable.
-    if not background then queuedSearch = nil end
-    if backgroundSearchBlocked and background then
-        if deferred and not pending then
-            addon.status = PreviousResultsStatus()
-            changed()
-        end
-        return false
-    end
+function addon.Search(isViewOpen, onInterrupted)
+    local background = isViewOpen ~= nil
+    -- A manual click supersedes an earlier wait even if the catalog is unavailable.
+    if not background then searchWait = nil end
+    if backgroundSearchBlocked and background then return false end
     if InCombatLockdown() then
-        local olderRequest = pending or openingRetry
+        local olderRequest = pending or settlingSearch
         if olderRequest then olderRequest.keepStatus = true end
         addon.status = "Finish combat before searching."
         changed()
@@ -479,15 +479,10 @@ function addon.Search(canRetry, onInterrupted, deferred)
     local manualRetry = not background and foreignSearch and foreignSearch.manualRetry and foreignSearch
     if (foreignSearch and not manualRetry) or drainingSearch or pending then
         if foreignSearch or drainingSearch or (pending and pending.discard) then
-            if not background then
-                -- A click cannot authorize a protected call later from a timer.
-                addon.status = "Click Search to refresh."
-                changed()
-                return false, true
-            end
-            queuedSearch = { canRetry = canRetry, onInterrupted = onInterrupted }
-            addon.status = "Waiting for the previous search to finish…"
+            WaitForSearch(onInterrupted)
+            if not SearchBusy() then FinishSearchWait() end
             changed()
+            if not background then return false, true end
         elseif pending.keepStatus then
             pending.keepStatus = nil
             addon.status = "Searching…"
@@ -499,7 +494,7 @@ function addon.Search(canRetry, onInterrupted, deferred)
     local ids, activities
     if complete then ids, activities = QuerySnapshot(selected) end
     if not ids or #ids ~= #selected then
-        if not background then openingRetry = nil end
+        if not background then settlingSearch = nil end
         MarkSelectionUncertain()
         addon.status = catalogLoadingStatus
         changed()
@@ -511,7 +506,7 @@ function addon.Search(canRetry, onInterrupted, deferred)
         return false
     end
 
-    local request = { activities = activities, canRetry = canRetry, onInterrupted = onInterrupted }
+    local request = { activities = activities, isViewOpen = isViewOpen, onInterrupted = onInterrupted }
     possibleInlineReply = nil
     ResetSearchResults("Searching…")
     pending, callingSearch = request, request
@@ -543,7 +538,7 @@ function addon.Search(canRetry, onInterrupted, deferred)
             pending = nil
             BeginSearchDrain(1)
             if not request.discard and not request.keepStatus then
-                addon.status = "No response. Click Search to try again."
+                WaitForSearch(nil, "No response. Click Search to try again.")
             end
             if not request.discard and request.onInterrupted then request.onInterrupted() end
             changed()
@@ -572,14 +567,12 @@ if type(C_LFGList.Search) == "function" then
         if possibleInlineReply and outstanding == 0 then possibleInlineReply.owner = token end
         possibleInlineReply = nil
         foreignSearch = token
-        local deferredRetry = queuedSearch and queuedSearch.canDispatch and queuedSearch
-        if deferredRetry then queuedSearch = nil end
-        if pending or openingRetry or deferredRetry or next(activeQuery) then
-            local interrupted = pending and not pending.discard and pending or openingRetry or deferredRetry
-            pending, openingRetry = nil, nil
+        if pending or settlingSearch or next(activeQuery) then
+            local interrupted = pending and not pending.discard and pending or settlingSearch
+            pending, settlingSearch = nil, nil
             activeResults = {}
             ClearResultTargets()
-            addon.status = PreviousResultsStatus()
+            if not searchWait then WaitForSearch(nil, PreviousResultsStatus()) end
             if interrupted and interrupted.onInterrupted then interrupted.onInterrupted() end
             C_Timer.After(0, changed)
         end
@@ -851,7 +844,7 @@ local function RebuildOwnedResults()
 end
 
 local function PruneReportedResults(filtered)
-    if not activeResults.ids or openingRetry then return end
+    if not activeResults.ids or settlingSearch then return end
     filtered = filtered or ResultSnapshot()
     if not filtered.complete then return end
     -- A native report can hide a row without removing its detail record.
@@ -884,21 +877,21 @@ local function FinishSearch(request, snapshot)
     pending = nil
     request.receivedAt = snapshot.receivedAt
     activeQuery, activeResults = request.activities, snapshot
-    if unavailable or #players > 0 or #groups > 0 or request.keepStatus or not request.canRetry or not request.canRetry() then
+    if unavailable or #players > 0 or #groups > 0 or request.keepStatus or not request.isViewOpen or not request.isViewOpen() then
         ShowResults(request, players, groups, unavailable)
         return
     end
 
     -- The native result event is shared and supplies no request ID. Give the
-    -- first empty response a chance to settle before retrying once.
-    openingRetry = request
+    -- first empty response time to settle without another protected call.
+    settlingSearch = request
     addon.status = "Checking for listings…"
     changed()
     C_Timer.After(1, function()
-        if openingRetry ~= request then return end
+        if settlingSearch ~= request then return end
         FlushSearchEvents()
-        if openingRetry ~= request then return end
-        openingRetry = nil
+        if settlingSearch ~= request then return end
+        settlingSearch = nil
         local updated = ResultSnapshot()
         local updatedPlayers, updatedGroups, unavailable, unrelatedActivities = CollectResults(request.activities, updated)
         if unrelatedActivities then
@@ -907,26 +900,14 @@ local function FinishSearch(request, snapshot)
         elseif SameResultIDs(request.settledReply, updated) then
             request.receivedAt = request.settledReply.receivedAt
         end
-        if not unavailable and #updatedPlayers == 0 and #updatedGroups == 0 and not request.keepStatus and request.canRetry() then
-            if InCombatLockdown() then
-                -- Keep the visibility check for dispatch. This request is already the single retry.
-                queuedSearch = { canDispatch = request.canRetry, onInterrupted = request.onInterrupted }
-                addon.status = "Search will resume after combat."
-                changed()
-            else
-                local accepted = addon.Search(nil, request.onInterrupted, true)
-                if not accepted and request.onInterrupted then request.onInterrupted() end
-            end
-        else
-            activeResults = updated
-            ShowResults(request, updatedPlayers, updatedGroups, unavailable)
-        end
+        activeResults = updated
+        ShowResults(request, updatedPlayers, updatedGroups, unavailable)
     end)
 end
 
 ProcessSearchCompletion = function(received, request, snapshot, inline)
     if not inline and ConsumeUnownedSearchCompletion() then return end
-    if received and request and openingRetry == request then
+    if received and request and settlingSearch == request then
         request.settledReply = snapshot
         return
     end
@@ -941,7 +922,7 @@ ProcessSearchCompletion = function(received, request, snapshot, inline)
         if not inline and request.onInterrupted then request.onInterrupted() end
     end
     changed()
-    DispatchQueuedSearch()
+    FinishSearchWait()
 end
 
 local function DeferSearchEvent(callback)
@@ -964,7 +945,7 @@ local function ObserveSearchCompletion(received)
         if received then callingSearch.received = ResultSnapshot(GetTime()) else callingSearch.failed = true end
         return
     end
-    local request = pending or openingRetry
+    local request = pending or settlingSearch
     -- Discarded requests never become current again. Only an owned, current response needs its IDs.
     local snapshot = received and request and not request.discard and ResultSnapshot(GetTime())
     local deferred
@@ -985,7 +966,10 @@ local function ObserveSearchCompletion(received)
                 possibleInlineReply = reply
                 DeferSearchEvent(function()
                     if possibleInlineReply == reply then possibleInlineReply = nil end
-                    if reply.owner and reply.owner == foreignSearch then reply.owner.manualRetry = true end
+                    if reply.owner and reply.owner == foreignSearch then
+                        reply.owner.manualRetry = true
+                        FinishSearchWait()
+                    end
                 end)
             else
                 possibleInlineReply = nil
@@ -1574,7 +1558,20 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "INVITE_TO_PARTY_CONFIRMATION" or event == "INVITE_TRAVEL_PASS_CONFIRMATION" then
         if cardAttempt then cardAttempt.needsConfirmation = true end
     elseif event == "PLAYER_REGEN_ENABLED" then
-        DispatchQueuedSearch()
+        if addon.status == "Finish combat before searching." then
+            if SearchBusy() then
+                if not searchWait then WaitForSearch() end
+                addon.status = "Waiting for the previous search to finish…"
+            elseif pending or settlingSearch then
+                local request = pending or settlingSearch
+                request.keepStatus = nil
+                addon.status = pending and "Searching…" or "Checking for listings…"
+            else
+                addon.status = "Click Search to refresh."
+            end
+            changed()
+        end
+        FinishSearchWait()
     elseif event == "PLAYER_LOGOUT" then
         FinishQuickRoleRestore(deferredQuickRoleRestore)
     elseif event == "ADDON_RESTRICTION_STATE_CHANGED" then
@@ -1582,7 +1579,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         if read(restriction, "number") == Enum.AddOnRestrictionType.Chat
             and read(state, "number") == Enum.AddOnRestrictionState.Inactive then
             if not ReconcileQuerySelection() then return end
-            if not pending and not openingRetry and activeResults.ids then
+            if not pending and not settlingSearch and activeResults.ids then
                 RebuildOwnedResults()
             end
             changed()
@@ -1623,13 +1620,13 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
     elseif event == "LFG_LIST_SEARCH_RESULT_UPDATED" then
         local resultID = read((...), "number")
-        if pending or openingRetry or repaintPending == activeResults or not activeResults.seen or not resultID
+        if pending or settlingSearch or repaintPending == activeResults or not activeResults.seen or not resultID
             or not activeResults.seen[resultID] then return end
         local query, snapshot = activeQuery, activeResults
         repaintPending = snapshot
         C_Timer.After(0.2, function()
             if repaintPending == snapshot then repaintPending = nil end
-            if not pending and not openingRetry and activeQuery == query and activeResults == snapshot then
+            if not pending and not settlingSearch and activeQuery == query and activeResults == snapshot then
                 RebuildOwnedResults()
                 changed()
             end
@@ -1649,7 +1646,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
         local matched, refreshResults = ReconcileQuerySelection(event == "LFG_LIST_AVAILABILITY_UPDATE")
         if not matched then return end
-        if refreshResults and not pending and not openingRetry and activeResults.ids then
+        if refreshResults and not pending and not settlingSearch and activeResults.ids then
             RebuildOwnedResults()
         end
         changed()
