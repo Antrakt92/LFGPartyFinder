@@ -1008,33 +1008,58 @@ end
 local treeRoles = { WARRIOR = {"dps", "dps", "tank"}, PALADIN = {"healer", "tank", "dps"},
     PRIEST = {"healer", "healer", "dps"}, SHAMAN = {"dps", "dps", "healer"}, DRUID = {"dps", "dps", "healer"} }
 
-function addon.PreferredRole()
-    local _, classToken = UnitClass("player")
-    local class = read(classToken, "string")
-    local slot = C_SpecializationInfo.GetActiveSpecGroup()
-    local config = slot and C_SpecializationInfo.GetCombatConfigIDForSpecGroup(slot)
-    local info = config and C_Traits.GetConfigInfo(config)
-    local tree = info and info.treeIDs and info.treeIDs[1]
-    local nodeGroups = tree and C_Traits.GetGroupDisplayInfoByTreeID(tree)
-    local winner, talent = 0, nil
-    if nodeGroups and #nodeGroups > 0 then
-        table.sort(nodeGroups, function(a, b) return a.orderIndex < b.orderIndex end)
-        local ids, spent = {}, {}
-        for i, group in ipairs(nodeGroups) do ids[i] = group.groupID end
-        for _, group in ipairs(C_Traits.GetGroupCurrencyInfo(config, ids) or {}) do
-            local currency = group.currencyInfos and group.currencyInfos[1]
-            spent[group.traitNodeGroupID] = currency and currency.spent or 0
+local function TalentTreeRole(class)
+    local slot = ReadPositiveInteger(C_SpecializationInfo.GetActiveSpecGroup())
+    local config = slot and read(C_SpecializationInfo.GetCombatConfigIDForSpecGroup(slot), "number")
+    local info = config and read(C_Traits.GetConfigInfo(config), "table")
+    local trees = info and read(info.treeIDs, "table")
+    local tree = trees and read(trees[1], "number")
+    local source = tree and read(C_Traits.GetGroupDisplayInfoByTreeID(tree), "table")
+    if not source or #source == 0 then return end
+
+    -- Sort a private copy. Missing order or currency data cannot identify a talent tree.
+    local groups, ids, spent = {}, {}, {}
+    for i, raw in ipairs(source) do
+        local group = read(raw, "table")
+        local id = group and read(group.groupID, "number")
+        local order = group and read(group.orderIndex, "number")
+        if not id or not order then return end
+        groups[i] = { id = id, order = order, name = read(group.displayName, "string") }
+    end
+    table.sort(groups, function(a, b) return a.order < b.order end)
+    for i, group in ipairs(groups) do ids[i] = group.id end
+    local totals = read(C_Traits.GetGroupCurrencyInfo(config, ids), "table")
+    if not totals then return end
+    for _, raw in ipairs(totals) do
+        local group = read(raw, "table")
+        local id = group and read(group.traitNodeGroupID, "number")
+        local currencies = group and read(group.currencyInfos, "table")
+        if not id or not currencies then return end
+        local points = 0
+        if #currencies > 0 then
+            local currency = read(currencies[1], "table")
+            points = currency and read(currency.spent, "number")
+            if not points then return end
         end
-        local best = 0
-        for index, group in ipairs(nodeGroups) do
-            local points = spent[group.groupID] or 0
-            if points > best then
-                winner, best, talent = index, points, read(group.displayName, "string")
-            end
+        spent[id] = points
+    end
+    local winner, best, talent = 0, 0, nil
+    for index, group in ipairs(groups) do
+        local points = spent[group.id] or 0
+        if points > best then
+            winner, best, talent = index, points, group.name
         end
     end
     local roles = treeRoles[class]
     return (roles and roles[winner]) or "dps", talent
+end
+
+function addon.PreferredRole()
+    local _, classToken = UnitClass("player")
+    -- The active config can disappear between reads. Never persist this fallback.
+    local ok, role, talent = pcall(TalentTreeRole, read(classToken, "string"))
+    if ok and role then return role, talent end
+    return "dps"
 end
 
 function addon.ListingRoles()

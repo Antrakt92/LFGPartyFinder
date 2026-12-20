@@ -1,0 +1,50 @@
+local root = arg[1] or "."
+local addon, hidden = {}, {}
+function canaccessvalue(value) return value ~= hidden end
+function CreateFrame() return { RegisterEvent = function() end, SetScript = function() end } end
+function UnitClass() return "Warrior", "WARRIOR" end
+C_LFGList = {}
+for _, name in ipairs({ "Data", "Locales", "Appearance", "Finder" }) do
+    assert(loadfile(root .. "/" .. name .. ".lua"))("PartyFinderForever", addon)
+end
+addon.InitializeSettings()
+local slot, points = 1, 15
+local groups = {
+    { groupID = 30, orderIndex = 2, displayName = "Protection" },
+    { groupID = 10, orderIndex = 0, displayName = "Arms" },
+    { groupID = 20, orderIndex = 1, displayName = "Fury" },
+}
+C_SpecializationInfo = {
+    GetActiveSpecGroup = function() return slot end,
+    GetCombatConfigIDForSpecGroup = function(index) assert(index == 1); return 42 end,
+}
+C_Traits = {
+    GetConfigInfo = function() return { treeIDs = { 12 } } end,
+    GetGroupDisplayInfoByTreeID = function() return groups end,
+    GetGroupCurrencyInfo = function(_, ids)
+        assert(ids[1] == 10 and ids[3] == 30)
+        return {
+            { traitNodeGroupID = 10, currencyInfos = { { spent = 1 } } },
+            { traitNodeGroupID = 20, currencyInfos = {} },
+            { traitNodeGroupID = 30, currencyInfos = { { spent = points } } },
+        }
+    end,
+}
+local role, spec = addon.PreferredRole()
+assert(role == "tank" and spec == "Protection")
+points = hidden
+local fallback, name = addon.PreferredRole()
+assert(fallback == "dps" and name == nil, "unreadable points cannot identify a specialization")
+points, slot = 15, hidden
+assert(addon.ListingRoles().dps, "a restricted slot cannot be passed to another API")
+slot = 1
+assert(groups[1].groupID == 30, "role inference must not reorder the client's list")
+groups[2].orderIndex = hidden
+assert(addon.ListingRoles().dps)
+groups[2].orderIndex = 0
+assert(addon.ListingRoles().tank, "a later read recovers without saving the fallback")
+C_Traits.GetConfigInfo = function() error("configuration no longer active") end
+assert(addon.ListingRoles().dps)
+addon.db.listingRoles = { healer = true }
+assert(addon.ListingRoles().healer, "manual preferences stay independent of unavailable talents")
+print("Passed talent role detection, unavailable data and recovery")
