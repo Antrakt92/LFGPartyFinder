@@ -65,6 +65,8 @@ when Antrakt Fonts is absent or disabled.
    beside Group Finder opens the same panel.
 2. Select one or more dungeons and click **Search**. The first recommended dungeon
    is selected automatically until you choose dungeons by hand or turn that setting off.
+   If a previous search is still finishing, wait for the refresh prompt and click
+   **Search** again. The addon checks for late results without retrying from a timer.
 3. Switch between **Players** and **Groups**. Click a class icon to include or
    exclude it in both views, or use **Search languages** to narrow the results.
    If class or role filters hide all results, click **Reset filters** to see them again.

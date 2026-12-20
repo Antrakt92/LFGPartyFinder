@@ -2,6 +2,10 @@
 
 ## 1.6.9 - 20-Dec-2026 — Search, listing comments and language previews
 
+- An empty opening search now checks for late results without sending a second protected request from a timer. If another search is still running, wait for the prompt and click **Search** to refresh.
+- Leaving combat restores the status of an ongoing search. After a timeout, the retry prompt waits until the previous search has cleared.
+- Listings with blank or invisible leader names no longer offer an invite or whisper. A visible member name can still be displayed.
+- Invisible formatting alone no longer creates a listing comment or sends a join whisper. Formatting in messages with visible text is preserved.
 - Duplicate results from an earlier search no longer start an automatic search while Blizzard is still searching. If Blizzard replies immediately, you can click **Search** again without waiting for the timeout.
 - Repeated failure notifications and queued replies from an earlier search no longer end a newer search prematurely.
 - Automatic role selection recovers when talent data becomes available again. Your manual role choices stay unchanged.
@@ -10,7 +14,6 @@
 - Your typed comment stays in the Blizzard field while the dungeon list reloads. Posting becomes available again once both the list and the field are ready.
 - Settings checks the dungeon, category, roles and party permissions again when Blizzard refreshes the form. If the selection changes, you can review it in Blizzard's form before posting.
 - Switching straight from a language preview to **Players** or **Groups** restores the saved language on result labels and buttons.
-- Comments made entirely of invisible text direction marks no longer show a comment indicator. A join message containing only those marks requests an invite without sending a whisper.
 
 ## 1.6.8 - 15-Dec-2026 — Search retries and listing drafts
 
