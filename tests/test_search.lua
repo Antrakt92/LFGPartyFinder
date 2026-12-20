@@ -1472,6 +1472,40 @@ assert(addon.Search(canContinueAutomaticSearch) and #requests == before,
 assert(addon.SearchFromClick() and #requests == before + 1)
 receive(301)
 
+for _, event in ipairs({ "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED" }) do
+    searchReceivedInline = true
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    searchReceivedInline = false
+    advance(0)
+    fire(event)
+    assert(addon.SearchFromClick())
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    before = #requests
+    assert(addon.Search(canContinueAutomaticSearch))
+    advance(0)
+    receive(301)
+    assert(#requests == before, "the completion before a manual retry cannot settle a later native request")
+    receive(301)
+    assert(#requests == before + 1 and #addon.players == 0)
+    receive(301)
+    assert(#addon.players == 1)
+end
+
+for _, event in ipairs({ "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED" }) do
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    fire(event)
+    fire("LFG_LIST_SEARCH_FAILED")
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    before = #requests
+    assert(addon.Search(canContinueAutomaticSearch))
+    advance(0)
+    assert(#requests == before, "a surplus failure cannot release a later native request")
+    receive(301)
+    assert(#requests == before + 1 and #addon.players == 0)
+    receive(301)
+    assert(#addon.players == 1)
+end
+
 for _, blockedBy in ipairs({ "native search", "timeout drain", "discarded selection" }) do
     selectDungeons(10)
     if blockedBy == "native search" then

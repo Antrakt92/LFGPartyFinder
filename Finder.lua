@@ -472,6 +472,9 @@ function addon.Search(canRetry, onInterrupted, deferred)
         changed()
         return false
     end
+    -- Retire replies already observed for this native call before a retry
+    -- can transfer their reservations to a later, unrelated search.
+    if not background and foreignSearch and foreignSearch.manualRetry then FlushSearchEvents() end
     -- Keep native ownership through catalog checks and synchronous refusals.
     local manualRetry = not background and foreignSearch and foreignSearch.manualRetry and foreignSearch
     if (foreignSearch and not manualRetry) or drainingSearch or pending then
@@ -969,8 +972,7 @@ local function ObserveSearchCompletion(received)
         deferred[request] = (deferred[request] or 0) + 1
         deferredOwnedCompletions = deferred
     else
-        -- Surplus successes predate any new search started before replay.
-        -- Keep inline failures for the native post-hook to identify refusals.
+        -- Surplus completions predate any new search started before replay.
         local owner = foreignSearch or drainingSearch
         if received and not owner then
             -- A synchronous native reply precedes the secure post-hook. Only
@@ -988,7 +990,9 @@ local function ObserveSearchCompletion(received)
             end
             return
         end
-        if received and deferredCompletions >= owner.remainingCompletions then return end
+        -- Without an owner, keep one possible synchronous refusal for the
+        -- native post-hook. Never spend extra failures on later searches.
+        if deferredCompletions >= (owner and owner.remainingCompletions or 1) then return end
     end
     deferredCompletions = deferredCompletions + 1
     DeferSearchEvent(function()
