@@ -58,7 +58,7 @@ function addon.CreateListingForm(ui)
                 listing:UpdatePostButtonEnableState()
             end
         end
-        if post and blocked then
+        if post and blocked and type(post.SetEnabled) == "function" then
             pendingButtons[post] = true
             post:SetEnabled(false)
         end
@@ -170,7 +170,15 @@ function addon.CreateListingForm(ui)
     local function NativeControls(listing)
         local view = listing and listing.ActivityView
         local edit = view and view.Comment and view.Comment.EditBox
-        return edit, listing and listing.PostButton, view
+        local post = listing and listing.PostButton
+        if edit and (type(edit.GetText) ~= "function" or type(edit.IsEnabled) ~= "function"
+            or type(edit.HookScript) ~= "function") then edit = nil end
+        if post and (type(post.HookScript) ~= "function" or type(post.SetEnabled) ~= "function") then post = nil end
+        return edit, post, view
+    end
+
+    local function EditorEnabled(edit)
+        return read(edit:IsEnabled(), "boolean") == true
     end
 
     local function IsCurrentEditor(listing, edit)
@@ -629,7 +637,7 @@ function addon.CreateListingForm(ui)
             draft.prepared = true
         end
         if view:IsShown() then
-            if not pcall(LFGListingActivityView_UpdateActivities, view) or controlsChanged() then
+            if not pcall(LFGListingActivityView_UpdateActivities, view) or controlsChanged() or not view:IsVisible() then
                 ReleaseNativeDraft(draft)
                 SetCommentHint("WoW could not refresh the listing form.")
                 parts.commentBlocked = true
@@ -678,11 +686,14 @@ function addon.CreateListingForm(ui)
                     end)
                 end)
             end
-            if edit:IsEnabled() then
+            if EditorEnabled(edit) then
                 local embedded = ShowInlineComposer(view.Comment, post)
                 if embedded then
                     nativeDraft = draft
                     addon.CancelQuickRoleRestore()
+                    -- The native refresh can invalidate the catalog without changing the controls.
+                    RefreshCommentEditor()
+                    if nativeDraft ~= draft then return end
                     if focus then pcall(edit.SetFocus, edit) end
                 else
                     ReleaseNativeDraft(draft)
@@ -692,10 +703,12 @@ function addon.CreateListingForm(ui)
             else
                 ReleaseNativeDraft(draft)
                 SetCommentHint("WoW has disabled the comment field for this listing.")
+                parts.commentBlocked = true
             end
         else
             ReleaseNativeDraft(draft)
             SetCommentHint("WoW's comment field is unavailable.")
+            parts.commentBlocked = true
         end
     end
 
@@ -706,6 +719,8 @@ function addon.CreateListingForm(ui)
             activities, _, catalogComplete = addon.SelectedActivities()
         end
         if inlineComposer and nativeDraft then
+            -- Updating the stock button can synchronously close or replace this editor.
+            local draft, composer = nativeDraft, inlineComposer
             local grouped, _, waiting = addon.ListingState()
             local ownPending = waiting and waiting.onRefused and waiting.onRefused == nativeDraft.onRefused and waiting
             -- Keep an otherwise valid draft visible during partial reads, with Post disabled.
@@ -714,11 +729,12 @@ function addon.CreateListingForm(ui)
             -- The catalog and its edit box can recover on different frames.
             -- Keep the draft and the Post lock until both are ready.
             local current = IsCurrentComposer(inlineComposer, nativeDraft)
-            local enabled = current and read(nativeDraft.edit:IsEnabled(), "boolean") == true
+            local enabled = current and EditorEnabled(nativeDraft.edit)
             local loading = not catalogComplete or (inlineComposer.dungeonsLoading and not enabled)
             if loading and not inlineComposer.dungeonsLoading then
                 inlineComposer.dungeonsLoading = true
                 RefreshNativePostPending()
+                if draft ~= nativeDraft or composer ~= inlineComposer then return end
             end
             local ids = nativeDraft.data.activityIDs
             local changed = #selected ~= #ids
@@ -732,6 +748,7 @@ function addon.CreateListingForm(ui)
                 if not loading and inlineComposer.dungeonsLoading then
                     inlineComposer.dungeonsLoading = nil
                     RefreshNativePostPending()
+                    if draft ~= nativeDraft or composer ~= inlineComposer then return end
                 end
                 local comment = RecoverNativeDraftComment(nativeDraft)
                 if comment ~= nil then addon.SaveListingComment(comment) end
@@ -751,6 +768,8 @@ function addon.CreateListingForm(ui)
             local edit, post = NativeControls(LFGListingFrame)
             if allowed and (not edit or not post) then
                 allowed, reason = false, "WoW's comment field is unavailable."
+            elseif allowed and not EditorEnabled(edit) then
+                allowed, reason = false, "WoW has disabled the comment field for this listing."
             end
             SetCommentHint(allowed and "Open the comment field to continue." or reason, detail)
             parts.commentRetry:SetShown(allowed == true)

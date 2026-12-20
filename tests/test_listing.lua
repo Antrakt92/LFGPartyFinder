@@ -924,11 +924,14 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assert(find("Button", "Open comment field"), "the comment form becomes available when the catalog recovers")
 find("Button", "Players").scripts.OnClick()
 
-for _, missing in ipairs({ "view", "comment", "edit", "post" }) do
+for _, missing in ipairs({ "view", "comment", "edit", "incomplete edit", "edit hook", "post hook", "post" }) do
     local writes = roleWrites
     if missing == "view" then LFGListingFrame.ActivityView = nil
     elseif missing == "comment" then nativeView.Comment = nil
     elseif missing == "edit" then nativeView.Comment = {}
+    elseif missing == "incomplete edit" then nativeView.Comment = { EditBox = { GetText = edit.GetText } }
+    elseif missing == "edit hook" then nativeView.Comment = { EditBox = { GetText = edit.GetText, IsEnabled = edit.IsEnabled } }
+    elseif missing == "post hook" then LFGListingFrame.PostButton = {}
     else LFGListingFrame.PostButton = nil end
     settings.scripts.OnClick()
     addon.Refresh()
@@ -1306,6 +1309,60 @@ LFGListingFrame.SetActivity = setActivity
 find("Button", "Players").scripts.OnClick()
 
 local updateNativeActivities = LFGListingActivityView_UpdateActivities
+do
+    local setEnabled, nested = actualPost.SetEnabled, false
+    LFGListingActivityView_UpdateActivities = function() partialDungeons = true end
+    actualPost.SetEnabled = function(self, enabled)
+        setEnabled(self, enabled)
+        if not enabled and not nested then
+            nested, grouped, leader = true, true, false
+            addon.Refresh()
+        end
+    end
+    settings.scripts.OnClick()
+    assert(nested)
+    assertRestored()
+    actualPost.SetEnabled = setEnabled
+    LFGListingActivityView_UpdateActivities = updateNativeActivities
+    partialDungeons, grouped = false, false
+    find("Button", "Players").scripts.OnClick()
+    LFGListingFrame:SetAllActivities(false)
+    LFGListingFrame:ClearCategorySelection()
+    LFGListingFrame:SetDirty(false)
+    C_LFGListRoles.SetRoles({ tank = false, healer = true, dps = false }, false)
+end
+do
+    local enabled = edit.IsEnabled
+    edit.IsEnabled = function() return false end
+    settings.scripts.OnClick()
+    assertRestored()
+    addon.Refresh()
+    assert(not find("Button", "Open comment field"), "wait until the comment field is enabled")
+    edit.IsEnabled = enabled
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assert(find("Button", "Open comment field"), "offer a retry once the initial field recovers").scripts.OnClick()
+    assertInline()
+    find("Button", "Players").scripts.OnClick()
+
+    LFGListingActivityView_UpdateActivities = function() viewVisible = false end
+    settings.scripts.OnClick()
+    assertRestored()
+    viewVisible = true
+    find("Button", "Players").scripts.OnClick()
+
+    LFGListingActivityView_UpdateActivities = function() partialDungeons = true end
+    settings.scripts.OnClick()
+    assertInline()
+    local clicks = nativePostClicks
+    clickNativePost()
+    assert(not actualPost.enabled and nativePostClicks == clicks, "the catalog can disappear during the initial refresh")
+    partialDungeons = false
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assertInline()
+    assert(actualPost.enabled)
+    find("Button", "Players").scripts.OnClick()
+    LFGListingActivityView_UpdateActivities = updateNativeActivities
+end
 do
     local openNative = LFGParentFrameTab1_OnClick
     LFGParentFrameTab1_OnClick = function()
