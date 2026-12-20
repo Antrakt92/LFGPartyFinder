@@ -1073,15 +1073,25 @@ local function BuildSettings(parent)
             end
         end
     end
+    local languageLabel, fontLabel
+    local function paintChoiceFonts()
+        -- Both dropdowns keep their committed text throughout a language preview.
+        local previewing = hovered and hovered.language
+        addon.PaintContentFont(language.Text, previewing and languageLabel)
+        addon.PaintContentFont(font.Text, previewing and fontLabel)
+    end
     local function paintAppearanceChoices()
         local selectedLanguage
         local chosen = addon.db.interfaceLanguage
         for _, locale in ipairs(addon.searchLocales) do
             if locale[1] == chosen then selectedLanguage = locale[2]; break end
         end
-        language:OverrideText(selectedLanguage or L("Game language"))
+        languageLabel = selectedLanguage or L("Game language")
+        language:OverrideText(languageLabel)
         local selectedFont = addon.SelectedFont()
-        font:OverrideText(selectedFont and selectedFont.name or L("Automatic"))
+        fontLabel = selectedFont and selectedFont.name or L("Automatic")
+        font:OverrideText(fontLabel)
+        paintChoiceFonts()
     end
     local function refreshAppearance()
         hovered = nil
@@ -1109,6 +1119,7 @@ local function BuildSettings(parent)
             end
             if hovered and (not pane:IsVisible() or not hovered.owner:IsMenuOpen()) then hovered = nil end
             addon.SetAppearancePreview(hovered and hovered.language, hovered and hovered.font)
+            paintChoiceFonts()
             for key, edit in pairs(templates) do paintTemplateFont(edit, key) end
             paintLabels()
             paintSample()

@@ -229,12 +229,16 @@ local russianInvite = addon.ListingMessage("inviteText")
 language.options[1].enter()
 tick()
 assert(sample:GetFont() == cjk.path and inviteEdit:GetText() == russianInvite)
+assert(language.Text:GetFont() == baseline.path and font.Text:GetFont() == baseline.path,
+    "language previews keep the saved Russian dropdown labels readable")
 assert(inviteEdit:GetFont() == baseline.path, "a Chinese preview must not put a Chinese-only font on the Russian template")
 language.options[1].leave()
 tick()
 assert(inviteEdit:GetFont() == baseline.path)
 choose(language, "Язык игры")
 assert(addon.InterfaceLanguage() == "zhCN" and addon.db.interfaceLanguage == nil)
+assert(language.Text:GetFont() == cjk.path and font.Text:GetFont() == cjk.path,
+    "a committed language restores the compatible font on both dropdowns")
 assert(sample:GetFont() == cjk.path)
 rejectedTestFont = cjk.path
 addon.RefreshAppearance()
