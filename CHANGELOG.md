@@ -1,8 +1,12 @@
 # Changelog
 
-## 1.6.9 - 16-Dec-2026 — Search, listing comments and language previews
+## 1.6.9 - 20-Dec-2026 — Search, listing comments and language previews
 
 - Duplicate results from an earlier search no longer start an automatic search while Blizzard is still searching. If Blizzard replies immediately, you can click **Search** again without waiting for the timeout.
+- Repeated failure notifications and queued replies from an earlier search no longer end a newer search prematurely.
+- Automatic role selection recovers when talent data becomes available again. Your manual role choices stay unchanged.
+- You can reopen the comment field once WoW enables it again. Posting stays disabled if the dungeon list disappears while the form opens. Losing party leadership during a refresh no longer causes a Lua error.
+- The language and font selectors keep their labels readable while you preview a different writing system.
 - Your typed comment stays in the Blizzard field while the dungeon list reloads. Posting becomes available again once both the list and the field are ready.
 - Settings checks the dungeon, category, roles and party permissions again when Blizzard refreshes the form. If the selection changes, you can review it in Blizzard's form before posting.
 - Switching straight from a language preview to **Players** or **Groups** restores the saved language on result labels and buttons.
