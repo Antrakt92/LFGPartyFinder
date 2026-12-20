@@ -73,6 +73,26 @@ local inset = scroll.TOPLEFT[1]
 assert(inset == -scroll.BOTTOMRIGHT[1] and 3 * spacing + width == panel.width - 2 * inset,
     "the four columns fill the area between equal side margins")
 assertPage(1, 4, width, height, spacing)
+do
+    local range, moves = 90, 0
+    function scroll:GetVerticalScrollRange() return range end
+    function ScrollFrameTemplate_OnMouseWheel(frame, delta)
+        assert(frame == scroll)
+        moves = moves + delta
+    end
+    local wheel = scroll.scripts.OnMouseWheel
+    wheel(scroll, -1)
+    assert(moves == -1)
+    assertPage(1, 4, width, height, spacing)
+    range = 0
+    wheel(scroll, 0)
+    assertPage(1, 4, width, height, spacing)
+    wheel(scroll, -1)
+    assertPage(5, 4, width, height, spacing)
+    wheel(scroll, 1)
+    assert(moves == -1)
+    assertPage(1, 4, width, height, spacing)
+end
 nextPage.scripts.OnClick(nextPage)
 assertPage(5, 4, width, height, spacing)
 nextPage.scripts.OnClick(nextPage)
