@@ -92,15 +92,19 @@ combat, confirmInvite = false, true
 addon.Act(solo)
 assertAction("invite", "Solo")
 assert(#calls == 0, "a pending native confirmation has not sent an invite whisper")
+assert(not addon.ContactHistory(solo), "a pending confirmation is not a sent invite")
 
 confirmInvite, now = false, 3
 inviteThrows = true
 assert(addon.Act(solo) == false and #calls == 0, "a native invite error suppresses its whisper")
+assert(not addon.ContactHistory(solo))
 inviteThrows, now = false, 5
 addon.Act(solo)
 assertAction("invite", "Solo")
 assertAction("send", "Solo", "Need a tank, a healer, 2 DPS.")
-addon.Act(group)
+assert(addon.ContactHistory(solo).action == "invite")
+local _, pause = addon.Act(group)
+assert(pause and not addon.ContactHistory(group))
 assert(#calls == 0, "the click cooldown also covers a second card")
 
 now, lockdown = 7, true
@@ -108,6 +112,10 @@ assert(addon.Act(group) == false and #calls == 0, "a locked chat does not call S
 now, lockdown = 9, false
 addon.Act(group)
 assertAction("send", "Group leader", "level 32 Mage")
+assert(addon.ContactHistory(group).action == "joinMessage")
+completeSearch()
+assert(addon.ContactHistory(addon.players[1]).time == 5)
+assert(not addon.ContactHistory({target="Another", count=1, id=solo.id}))
 addon.OpenWhisper(group)
 assertAction("open", "Group leader")
 now = 11

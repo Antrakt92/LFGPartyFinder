@@ -1507,7 +1507,7 @@ function addon.Act(entry, expectedAction)
     if expectedAction and action ~= expectedAction then
         return false, "The listing action changed. Try again."
     end
-    if now < nextAction then return end
+    if now < nextAction then return nil, "Please wait two seconds between actions." end
 
     if entry.count == 1 then
         local count = read(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), "number")
@@ -1526,10 +1526,13 @@ function addon.Act(entry, expectedAction)
         if not ok then
             return false, suggest and "WoW could not suggest the invite to your leader." or "WoW could not send the party invite."
         end
-        if not suggest and not needsConfirmation and addon.db.inviteWhisper and entry.activity then
+        if needsConfirmation then return end
+        addon.RecordContact(entry, action, now)
+        if not suggest and addon.db.inviteWhisper and entry.activity then
             local party, needed = defaultRoster(capacity, count)
             local text = addon.RenderTemplate(addon.ListingMessage("inviteText"), { dungeon = entry.activity.name, party = party, needed = needed })
             if not whisper(target, text) then
+                changed()
                 return false, "Invite requested. WoW could not send the follow-up whisper."
             end
         end
@@ -1544,16 +1547,16 @@ function addon.Act(entry, expectedAction)
                 roles = addon.ListingRoles()
             end
             if roles and not (roles.tank or roles.healer or roles.dps) then roles = nil end
-            if not TryCardAction(C_PartyInfo.RequestInviteFromUnit, target,
-                roles and roles.tank, roles and roles.healer, roles and roles.dps) then
-                return false, "WoW could not request an invite to the group."
-            end
-            return
-        end
-        if not whisper(target, message) then
+            local ok, confirm = TryCardAction(C_PartyInfo.RequestInviteFromUnit, target,
+                roles and roles.tank, roles and roles.healer, roles and roles.dps)
+            if not ok then return false, "WoW could not request an invite to the group." end
+            if confirm then return end
+        elseif not whisper(target, message) then
             return false, "WoW could not send the join whisper."
         end
+        addon.RecordContact(entry, action, now)
     end
+    changed()
 end
 
 local events = CreateFrame("Frame")

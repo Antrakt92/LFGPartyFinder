@@ -101,6 +101,20 @@ actionError = nil
 contextActions["Invite to Party"]()
 assert(actedOn == refreshedBob, "stale context action is ignored after the row's target changes")
 assert(actionError == addon.staleListingMessage)
+contextActions["Hide until reload"]()
+assert(card.entry == bob and not addon.IsHidden(bob), "stale menus cannot hide a new target")
+card.scripts.OnMouseDown(card, "RightButton")
+card.scripts.OnMouseUp(card, "RightButton", true)
+contextActions["Hide until reload"]()
+assert(not card:IsVisible() and addon.IsHidden(bob))
+show(refreshedBob)
+assert(not card:IsVisible() and not addon.IsHidden({target="Bob",count=3,partyGUID="party"}))
+local restore
+for _, frame in ipairs(frames) do
+    if frame.kind == "Button" and frame.label == "1" and frame:IsVisible() then restore = frame end
+end
+assert(restore).scripts.OnClick()
+assert(card:IsVisible() and not addon.IsHidden(bob))
 
 action.scripts.OnEnter(action)
 action.scripts.OnMouseDown(action, "LeftButton")

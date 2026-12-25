@@ -291,7 +291,7 @@ local function SameCardEntry(previous, current)
 end
 
 local function ReportActionFailure(ok, reason)
-    if ok == false and reason then UIErrorsFrame:AddMessage(L(reason), 1, 0.32, 0.24) end
+    if not ok and reason then UIErrorsFrame:AddMessage(L(reason), 1, 0.32, 0.24) end
 end
 
 local cardActionLabels = {
@@ -320,6 +320,13 @@ local function OpenCardMenu(card, entry)
         LocalMenuText(menu:CreateButton(L(cardActionLabels[action]), function()
             local current = currentEntry()
             if current then ReportActionFailure(addon.Act(current, action)) end
+        end))
+        LocalMenuText(menu:CreateButton(L("Hide until reload"), function()
+            local current = currentEntry()
+            if current then
+                addon.HideListing(current)
+                addon.Refresh()
+            end
         end))
     end)
 end
@@ -395,6 +402,13 @@ local function AddTooltipLine(value, color)
     Tooltip():AddLine(value, color[1], color[2], color[3], true)
 end
 
+local function ResultAgeText(receivedAt)
+    local seconds = math.max(0, math.floor(GetTime() - receivedAt))
+    return seconds < 60 and L("%ds", seconds)
+        or seconds < 3600 and L("%dm", math.floor(seconds / 60))
+        or L("%dh", math.floor(seconds / 3600))
+end
+
 local function SetCardTooltip(control, card, action)
     local function show(self)
         local entry = card.entry
@@ -442,6 +456,10 @@ local function SetCardTooltip(control, card, action)
         if entry.members and entry.count > #entry.members then
             AddTooltipLine(L("+%d more", entry.count - #entry.members), detailColor)
         end
+        local contact = addon.ContactHistory(entry)
+        if contact then
+            AddTooltipLine(L("Last action: %s (%s ago)", L(cardActionLabels[contact.action]), ResultAgeText(contact.time)), playstyleColor)
+        end
         if entry.comment then
             local comment = entry.comment
             -- Let WoW render a complete listing K-string. Escape all other markup.
@@ -474,10 +492,11 @@ local function BuildCard(parent, width, group)
     card.name = text(card, "", "GameFontHighlightSmall")
     card.name:SetPoint("TOPLEFT", 6, -7)
     card.name:SetWordWrap(false)
-    card.commentMark = text(card, "…", "GameFontHighlightSmall")
-    addon.PaintContentFont(card.commentMark, "…")
+    card.commentMark = card:CreateTexture(nil, "ARTWORK")
+    card.commentMark:SetSize(15, 15)
+    card.commentMark:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-Chat-Up")
     card.commentMark:SetPoint("TOPRIGHT", -actionWidth - 4, -7)
-    card.commentMark:SetTextColor(unpack(commentColor))
+    card.commentMark:SetVertexColor(unpack(commentColor))
     card.nearby = card:CreateTexture(nil, "ARTWORK")
     card.nearby:SetSize(5, 5)
     card.nearby:SetPoint("LEFT", card.name, "LEFT", -9, 0)
@@ -544,6 +563,11 @@ local function BuildCard(parent, width, group)
     CaptureCardPress(card.action, card, true)
     card.action:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     card.action:SetPoint("RIGHT", -1, 0)
+    card.contacted = card.action:CreateTexture(nil, "OVERLAY")
+    card.contacted:SetSize(16, 16)
+    card.contacted:SetPoint("BOTTOM", 0, 3)
+    card.contacted:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    card.contacted:SetVertexColor(0.5, 1, 0.5)
     card.ShowTooltip = SetCardTooltip(card, card, false)
     card.action.ShowTooltip = SetCardTooltip(card.action, card, true)
     return card
@@ -581,7 +605,7 @@ local function PaintCard(card, entry, index, fontPadding)
     local nameLeft = isNearby and 15 or 6
     card.name:SetPoint("TOPLEFT", nameLeft, -7)
     card.commentMark:SetShown(entry.comment ~= nil)
-    local commentSpace = entry.comment and (MeasuredTextWidth(card.commentMark, 7) + 4) or 0
+    local commentSpace = entry.comment and (card.commentMark:GetWidth() + 3) or 0
     local titleRight = actionWidth + 4 + commentSpace
     local nameWidth = width - titleRight - nameLeft
     if card.playstyle then
@@ -665,6 +689,7 @@ local function PaintCard(card, entry, index, fontPadding)
     end
     local actionable = CardCanAct(entry)
     card.action:SetShown(actionable)
+    card.contacted:SetShown(addon.ContactHistory(entry) ~= nil)
     local tooltipOwner = Tooltip():GetOwner()
     if tooltipOwner == card or (actionable and tooltipOwner == card.action) then
         tooltipOwner:ShowTooltip()
@@ -680,17 +705,13 @@ local function LayoutResults(left, right, top)
     return availableWidth
 end
 
-local function ResultAgeText(receivedAt)
-    local seconds = math.max(0, math.floor(GetTime() - receivedAt))
-    local age = seconds < 60 and L("%ds", seconds)
-        or seconds < 3600 and L("%dm", math.floor(seconds / 60))
-        or L("%dh", math.floor(seconds / 3600))
-    return L("Updated %s ago", age)
+local function UpdatedText(receivedAt)
+    return L("Updated %s ago", ResultAgeText(receivedAt))
 end
 
 local function UpdateResultStatusText(hover)
     local status = hover.baseStatus
-    if hover.receivedAt and hover.inlineAge then status = status .. "  ·  " .. ResultAgeText(hover.receivedAt) end
+    if hover.receivedAt and hover.inlineAge then status = status .. "  ·  " .. UpdatedText(hover.receivedAt) end
     if status ~= hover.displayedStatus then
         hover.displayedStatus = status
         SetContentText(parts.status, status)
@@ -800,7 +821,12 @@ local function RenderResults()
     local status = L(addon.status)
     local source = addon.groups
     if currentView == "players" then source = addon.players end
-    local canResetFilters = count == 0 and source ~= nil and #source > 0
+    local canResetFilters = false
+    if count == 0 then
+        for _, entry in ipairs(source or {}) do
+            if not addon.IsHidden(entry) then canResetFilters = true; break end
+        end
+    end
     local partial = addon.searchResultState == "unavailable"
     if not status and count == 0 and partial then
         status = L("Some listings are temporarily unavailable. Click Search to refresh.")
@@ -827,8 +853,17 @@ local function RenderResults()
         end
         if partial then status = L("Partial results") .. "  ·  " .. status end
     end
+    local hidden = addon.HiddenCount()
+    parts.restore:SetShown(hidden > 0)
+    parts.restore:SetText(tostring(hidden))
+    if count == 0 and not canResetFilters and not addon.status and source and #source > 0 then
+        status = L("Show hidden listings")
+    end
+    parts.resetFilters:SetPoint("RIGHT", parts.header, "TOPRIGHT", hidden > 0 and -107 or -65, -147)
     if canResetFilters then
         parts.status:SetPoint("TOPRIGHT", parts.resetFilters, "TOPLEFT", -8, -4)
+    elseif hidden > 0 then
+        parts.status:SetPoint("TOPRIGHT", parts.restore, "TOPLEFT", -8, -4)
     else
         parts.status:SetPoint("TOPRIGHT", -65, -141)
     end
@@ -880,7 +915,7 @@ function addon.Refresh()
     parts.results:SetShown(currentView == "players" or currentView == "groups")
     parts.status:SetShown(parts.results:IsShown())
     parts.statusHover:SetShown(parts.results:IsShown())
-    if not parts.results:IsShown() then parts.resetFilters:Hide() end
+    if not parts.results:IsShown() then parts.resetFilters:Hide(); parts.restore:Hide() end
     parts.roleFilter:SetShown(currentView == "players")
     parts.groupFilter:SetShown(currentView == "groups")
     parts.classHeaders:SetShown(currentView == "players")
@@ -1693,7 +1728,7 @@ local function BuildContents()
     statusHover:SetScript("OnMouseWheel", header:GetScript("OnMouseWheel"))
     statusHover.ShowTooltip = function(self)
         local message = read(parts.status:GetText(), "string")
-        local tooltipAge = self.receivedAt and not self.inlineAge and ResultAgeText(self.receivedAt)
+        local tooltipAge = self.receivedAt and not self.inlineAge and UpdatedText(self.receivedAt)
         if not message or (not tooltipAge and not parts.status:IsTruncated()) then HideOwnedTooltip(self); return end
         if tooltipAge then message = message .. "\n" .. tooltipAge end
         Tooltip():SetOwner(self, "ANCHOR_TOP")
@@ -1711,6 +1746,24 @@ local function BuildContents()
     statusHover:SetScript("OnLeave", leaveStatusTooltip)
     statusHover:SetScript("OnHide", leaveStatusTooltip)
     parts.statusHover = statusHover
+    parts.restore = button(header, "", 38, function()
+        addon.RestoreHidden()
+        ResetResultsPosition()
+        addon.Refresh()
+    end, 20)
+    parts.restore:SetPoint("RIGHT", header, "TOPRIGHT", -65, -147)
+    local undo = parts.restore:CreateTexture(nil, "ARTWORK")
+    undo:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up")
+    undo:SetSize(18, 18)
+    undo:SetPoint("LEFT", 0, 0)
+    local restoreLabel = parts.restore:GetFontString()
+    if restoreLabel then
+        restoreLabel:ClearAllPoints()
+        restoreLabel:SetPoint("LEFT", 15, 0)
+        restoreLabel:SetPoint("RIGHT", -2, 0)
+    end
+    hover(parts.restore, "Show hidden listings")
+    parts.restore:Hide()
     parts.resetFilters = button(header, "Reset filters", 88, function()
         if not parts.resetFilters:IsVisible() then return end
         if currentView == "players" then

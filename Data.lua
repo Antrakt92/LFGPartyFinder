@@ -117,7 +117,45 @@ function addon.Proximity(activityIDs, area, selected)
     return best, matches, complete and sawActivity
 end
 
+-- Search result IDs can be recycled. Never persist character or party identifiers.
+local hidden, contacts = {}, {}
+
+function addon.ListingKey(entry)
+    if not entry.target or entry.own then return end
+    if entry.count == 1 then return "player:" .. entry.target end
+    return entry.partyGUID and "party:" .. entry.partyGUID or "leader:" .. entry.target
+end
+
+function addon.ContactHistory(entry)
+    return contacts[addon.ListingKey(entry)]
+end
+
+function addon.RecordContact(entry, action, now)
+    local key = addon.ListingKey(entry)
+    if key then contacts[key] = { action = action, time = now } end
+end
+
+function addon.IsHidden(entry)
+    return hidden[addon.ListingKey(entry)]
+end
+
+function addon.HideListing(entry)
+    local key = addon.ListingKey(entry)
+    if key then hidden[key] = true end
+end
+
+function addon.RestoreHidden()
+    hidden = {}
+end
+
+function addon.HiddenCount()
+    local count = 0
+    for _ in pairs(hidden) do count = count + 1 end
+    return count
+end
+
 function addon.PlayerMatchesFilters(player, filters, excludedClasses, missing)
+    if next(hidden) and addon.IsHidden(player) then return false end
     if excludedClasses and excludedClasses[player.class] then return false end
     if missing then
         local manual = next(filters) ~= nil
@@ -144,7 +182,7 @@ end
 
 function addon.FilterGroups(groups, wantedRoles, myRoles, excludedClasses)
     local filterByRole = next(wantedRoles) ~= nil
-    if not filterByRole and not myRoles and (not excludedClasses or not next(excludedClasses)) then return groups end
+    if not filterByRole and not myRoles and not next(hidden) and (not excludedClasses or not next(excludedClasses)) then return groups end
     local visible = {}
     for _, group in ipairs(groups) do
         local hasRole = not filterByRole
@@ -157,7 +195,9 @@ function addon.FilterGroups(groups, wantedRoles, myRoles, excludedClasses)
                 if selected and group.openRoles and group.openRoles[key] then hasRoom = true; break end
             end
         end
-        if hasRole and hasRoom and MatchesGroupClasses(group, excludedClasses) then visible[#visible + 1] = group end
+        if hasRole and hasRoom and not addon.IsHidden(group) and MatchesGroupClasses(group, excludedClasses) then
+            visible[#visible + 1] = group
+        end
     end
     return visible
 end

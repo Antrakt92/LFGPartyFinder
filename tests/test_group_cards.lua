@@ -74,7 +74,8 @@ local actionFace = first.action:GetFontString()
 assert(select(2, actionFace:GetFont()) == 16)
 addon.SetAppearancePreview(nil, { path = "Preview.ttf" })
 assert(select(2, actionFace:GetFont()) == 16, "appearance preview preserves the action glyph size")
-assert(first.commentMark:GetFont() == addon.BaselineFont().path, "the decorative face cannot hide comment markers")
+assert(first.commentMark.kind == "Texture" and first.commentMark.texture and first.commentMark.width >= 14,
+    "comment markers use a chat icon independent of the selected font")
 for _, frame in ipairs(frames) do
     if frame.kind == "Button" and (frame.label == "‹" or frame.label == "›") then
         assert(frame:GetFontString():GetFont() == addon.BaselineFont().path, "pagination keeps a font with chevrons")

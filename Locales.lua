@@ -19,6 +19,10 @@ local function add(rows)
 end
 
 add([=[
+Hide until reload|Bis zum Neuladen ausblenden|Masquer jusqu’au rechargement|Nascondi fino alla ricarica|Ocultar hasta recargar|Ocultar até recarregar|Скрыть до перезагрузки интерфейса|UI 재시작까지 숨기기|隐藏至重载界面|隱藏至重載介面
+Show hidden listings|Ausgeblendete Einträge anzeigen|Afficher les annonces masquées|Mostra annunci nascosti|Mostrar anuncios ocultos|Mostrar anúncios ocultos|Показать скрытые объявления|숨긴 목록 표시|显示隐藏的登记|顯示隱藏的登記
+Last action: %s (%s ago)|Letzte Aktion: %s (vor %s)|Dernière action : %s (il y a %s)|Ultima azione: %s (%s fa)|Última acción: %s (hace %s)|Última ação: %s (há %s)|Последнее действие: %s (%s назад)|최근 동작: %s (%s 전)|上次操作：%s（%s前）|上次操作：%s（%s前）
+Please wait two seconds between actions.|Bitte zwei Sekunden zwischen Aktionen warten.|Attendez deux secondes entre les actions.|Attendi due secondi tra le azioni.|Espera dos segundos entre acciones.|Aguarde dois segundos entre as ações.|Между действиями нужно подождать две секунды.|동작 사이에 2초간 기다리세요.|请在两次操作之间等待两秒。|請在兩次操作之間等待兩秒。
 Missing|Fehlt|Manque|Manca|Faltan|Faltam|Нужны|부족|缺少|缺少
 Missing roles|Fehlende Rollen|Rôles manquants|Ruoli mancanti|Roles que faltan|Funções em falta|Недостающие роли|부족한 역할|缺少的职责|缺少的角色
 Only show players for gray slots. Paused when party roles are unknown.|Nur Spieler für graue Plätze anzeigen. Pausiert bei unbekannten Rollen.|Afficher les joueurs pour les places grises. Filtre suspendu si les rôles sont inconnus.|Mostra solo giocatori per i posti grigi. Filtro sospeso se i ruoli non sono noti.|Solo jugadores para huecos grises. Se pausa si se desconocen los roles.|Só jogadores para vagas em cinza. Pausa se as funções forem desconhecidas.|Показывать только игроков на серые места. Если роли группы неизвестны, фильтр приостановлен.|회색 칸에 맞는 플레이어만 표시합니다. 파티 역할을 알 수 없으면 필터가 일시 중지됩니다.|仅显示符合灰色空位的玩家。队伍职责未知时暂停筛选。|僅顯示符合灰色空位的玩家。隊伍角色未知時暫停篩選。

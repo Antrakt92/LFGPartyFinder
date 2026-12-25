@@ -292,8 +292,15 @@ for _, locale in ipairs(addon.searchLocales) do
     end
     for key in pairs(addon.translations.deDE) do
         assert(locale[1] == "enUS" or addon.translations[locale[1]][key], locale[1] .. " missing " .. key)
-        if key:find("%%d%f[%A]") then addon.Translate(key, 1)
-        elseif key:find("%%s%f[%A]") then addon.Translate(key, "test") end
+        local args = {}
+        for token in key:gmatch("%%([ds])%f[%A]") do
+            args[#args + 1] = token == "d" and 1 or "test"
+        end
+        if #args > 0 then
+            local _, count = addon.Translate(key):gsub("%%[ds]", "")
+            assert(count == #args, locale[1] .. " placeholder count for " .. key)
+            addon.Translate(key, unpack(args))
+        end
     end
     addon.db.inviteText = nil
     assert(addon.ListingMessage("inviteText"):find("%dungeon%", 1, true))
