@@ -644,14 +644,19 @@ local function GroupRoster(id, count, counts)
         if a.role ~= b.role then return (a.role or 4) < (b.role or 4) end
         return (a.index or 11) < (b.index or 11)
     end)
-    local filled, open = {}, {}
+    local filled, open, unknown, reported = {}, {}, {}, 0
     for index, role in ipairs(addon.roles) do
         local total = counts and read(counts[role.token], "number") or 0
-        local remaining = counts and read(counts[role.token .. "_REMAINING"], "number") or 0
+        local remaining = counts and read(counts[role.token .. "_REMAINING"], "number")
         filled[role.key] = total > 0 or knownRoles[index] ~= nil
-        open[role.key] = remaining > 0 and remaining % 1 == 0
+        if remaining and remaining >= 0 and remaining % 1 == 0 then
+            open[role.key] = remaining > 0
+            reported = reported + remaining
+        else
+            unknown[role.key] = true
+        end
     end
-    return members, filled, open
+    return members, filled, open, unknown, reported
 end
 
 local standardPartySize = 5
@@ -844,10 +849,15 @@ local function CollectResults(query, snapshot)
                 else
                     local counts = C_LFGList.GetSearchResultMemberCounts and read(C_LFGList.GetSearchResultMemberCounts(id), "table")
                     entry.newPlayerFriendly = read(result.newPlayerFriendly, "boolean")
-                    entry.members, entry.filledRoles, entry.openRoles = GroupRoster(id, count, counts)
+                    local unknown, reported
+                    entry.members, entry.filledRoles, entry.openRoles, unknown, reported = GroupRoster(id, count, counts)
                     entry.memberClasses, entry.hasCompleteClasses = GroupClassSummary(entry.members, counts, count)
                     entry.rosterSlots = StandardRoster(entry.members, count, entry.activity, counts)
-                    if not GroupHasSpace(count, listedDungeons) then entry.openRoles = {} end
+                    if not GroupHasSpace(count, listedDungeons) then
+                        entry.openRoles = {}
+                    elseif next(unknown) and GroupHasSpace(count + reported, listedDungeons) then
+                        entry.unknownRoles = unknown
+                    end
                     local playstyle = read(result.generalPlaystyle, "number")
                     entry.playstyleID = playstyle
                     if playstyle and GetGeneralPlaystyleString then

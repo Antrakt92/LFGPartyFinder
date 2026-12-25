@@ -284,7 +284,9 @@ room.scripts.OnClick()
 check(healer, true)
 resetFilters.scripts.OnClick()
 assert(find("Button", "Groups (2)") and not resetFilters:IsVisible())
-assert(combatStatus:GetText() == "Finish combat before searching." and combatStatus.TOPRIGHT[1] == -65,
+local allStyles = find("DropdownButton", "All styles")
+assert(combatStatus:GetText() == "Finish combat before searching."
+    and combatStatus.TOPRIGHT[1] < allStyles.RIGHT[3] - allStyles.width,
     "reset preserves the search status and restores its usual width")
 assert(not room.tick:IsVisible() and not healer:GetChecked())
 assert(not next(addon.db.excludedClasses) and mage:GetChecked() and priest:GetChecked())
@@ -392,4 +394,24 @@ addon.Refresh()
 assert(find("FontString", originalName) == mixedName and mixedName:GetFont() == decorative.path,
     "reusing the card with a plain Latin name restores the preview")
 addon.SetAppearancePreview(nil)
-print("Passed group layout, roster and filters, shared class exclusions, and result counts")
+Enum = { LFGEntryGeneralPlaystyle = { Learning = 1, FunRelaxed = 2, FunSerious = 3, Expert = 4 } }
+addon.status, addon.db.fitsMe = nil, true
+addon.db.listingRoles = {healer=true}
+local function party(id, count, style)
+    return { id=id, name="Team "..id, count=count, activity={id=1, name="Dungeon", capacity=5},
+        playstyleID=style, openRoles={healer=true} }
+end
+addon.groups = { party(1, 2, 1), party(2, 4, 2), party(3, 4, 1) }
+addon.Refresh()
+assert(find("FontString", "Team 2").parent == first and addon.groups[1].id == 1, "priority does not reorder source")
+local style = find("DropdownButton", "All styles")
+style:OpenMenu()
+style:PickOption(2)
+assert(find("Button", "Groups (2)") and find("FontString", "Team 3").parent == first)
+assert(find("DropdownButton", "Learning") == style and addon.db.listingPlaystyle == "FunRelaxed")
+style:CloseMenu()
+style:OpenMenu()
+style:PickOption(5)
+find("Button", "Reset filters").scripts.OnClick()
+assert(find("Button", "Groups (3)") and find("DropdownButton", "All styles"))
+print("Passed group layout, roster, fit priority, playstyles, shared class exclusions and result counts")

@@ -180,26 +180,35 @@ local function MatchesGroupClasses(group, excludedClasses)
     return true
 end
 
-function addon.FilterGroups(groups, wantedRoles, myRoles, excludedClasses)
+function addon.FilterGroups(groups, wantedRoles, myRoles, excludedClasses, styleID)
     local filterByRole = next(wantedRoles) ~= nil
-    if not filterByRole and not myRoles and not next(hidden) and (not excludedClasses or not next(excludedClasses)) then return groups end
-    local visible = {}
+    local priority, regular, unknown, uncertain = {}, {}, {}, {}
     for _, group in ipairs(groups) do
         local hasRole = not filterByRole
         for key in pairs(wantedRoles) do
             if group.filledRoles and group.filledRoles[key] then hasRole = true; break end
         end
-        local hasRoom = not myRoles
-        if hasRole and myRoles then
-            for key, selected in pairs(myRoles) do
-                if selected and group.openRoles and group.openRoles[key] then hasRoom = true; break end
+        if hasRole and (not styleID or group.playstyleID == styleID)
+            and not addon.IsHidden(group) and MatchesGroupClasses(group, excludedClasses) then
+            local fits, possible = false, false
+            for key, selected in pairs(myRoles or {}) do
+                if selected and group.openRoles and group.openRoles[key] then fits = true end
+                if selected and group.unknownRoles and group.unknownRoles[key] then possible = true end
+            end
+            if fits and group.activity and group.activity.capacity == group.count + 1 then
+                priority[#priority + 1] = group
+            elseif not myRoles or fits then
+                regular[#regular + 1] = group
+            elseif possible then
+                unknown[#unknown + 1] = group
+                uncertain[group] = true
             end
         end
-        if hasRole and hasRoom and not addon.IsHidden(group) and MatchesGroupClasses(group, excludedClasses) then
-            visible[#visible + 1] = group
-        end
     end
-    return visible
+    -- Stable buckets keep Blizzard's order within each tier and never mutate a search.
+    for _, group in ipairs(regular) do priority[#priority + 1] = group end
+    for _, group in ipairs(unknown) do priority[#priority + 1] = group end
+    return priority, uncertain
 end
 
 local function CollectPlayers(players, filters, excludedClasses, nearby, others, missing)

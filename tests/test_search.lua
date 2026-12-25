@@ -628,8 +628,12 @@ assert(not partial.rosterSlots and not partial.members[4].role and partial.membe
     "a known class with an unreadable role stays visible without guessing its slot")
 local matches = addon.FilterGroups(addon.groups, {}, { tank = true, dps = true })
 assert(#matches == 1 and matches[1] == second, "Fits me matches any selected role with a native vacancy")
-matches = addon.FilterGroups(addon.groups, {}, { healer = true })
-assert(#matches == 4 and matches[#matches].id == 104, "a known-full group or unreadable vacancy is never counted as a fit")
+local uncertain
+matches, uncertain = addon.FilterGroups(addon.groups, {}, { healer = true })
+assert(#matches == 5 and matches[1] == first and matches[2].id == 103 and matches[3] == partial
+    and matches[4] == second and matches[5].id == 105 and uncertain[matches[5]],
+    "keep incomplete vacancy data separate at the end and exclude known-full groups")
+assert(not uncertain[first] and not uncertain[partial])
 results[103].isDelisted = true
 fire("LFG_LIST_SEARCH_RESULT_UPDATED", 103)
 advance(0.2)

@@ -387,13 +387,16 @@ local function DisplayName(entry)
     return entry.name
 end
 
+local playstyles = { {"Learning", "Learning"}, {"FunRelaxed", "Relaxed"},
+    {"FunSerious", "Competitive"}, {"Expert", "Expert"} }
+local filterStyle
+
 local function DisplayPlaystyle(entry)
     local styles = Enum and Enum.LFGEntryGeneralPlaystyle
     if styles and entry.playstyleID then
-        if entry.playstyleID == styles.Learning then return L("Learning") end
-        if entry.playstyleID == styles.FunRelaxed then return L("Relaxed") end
-        if entry.playstyleID == styles.FunSerious then return L("Competitive") end
-        if entry.playstyleID == styles.Expert then return L("Expert") end
+        for _, style in ipairs(playstyles) do
+            if entry.playstyleID == styles[style[1]] then return L(style[2]) end
+        end
     end
     return entry.playstyle
 end
@@ -426,6 +429,7 @@ local function SetCardTooltip(control, card, action)
             details[#details + 1] = entry.count > 1 and L("Leader: %s", entry.specName) or entry.specName
         end
         if #details > 0 then AddTooltipLine(table.concat(details, " · "), detailColor) end
+        if parts.uncertainGroups[entry] then AddTooltipLine(L("Open roles unknown"), dungeonColor) end
 
         local dungeons = entry.listedDungeons or {}
         local dungeon = entry.activity and entry.activity.name or L("Unknown")
@@ -536,6 +540,8 @@ local function BuildCard(parent, width, group)
             card.members[index] = slot
         end
         card.memberOverflow = text(card, "", "GameFontHighlightSmall")
+        card.uncertain = text(card, "?", "GameFontNormal")
+        card.uncertain:SetPoint("TOPLEFT", 6, -51)
         card.memberOverflow:SetPoint("RIGHT", card.members[1], "LEFT", -4, 0)
         card.memberOverflow:SetTextColor(unpack(detailColor))
     else
@@ -686,6 +692,7 @@ local function PaintCard(card, entry, index, fontPadding)
             slot:SetShown(member ~= nil)
         end
         card.memberOverflow:SetText(overflow > 0 and ("+" .. overflow) or "")
+        card.uncertain:SetShown(parts.uncertainGroups[entry] == true)
     end
     local actionable = CardCanAct(entry)
     card.action:SetShown(actionable)
@@ -859,13 +866,15 @@ local function RenderResults()
     if count == 0 and not canResetFilters and not addon.status and source and #source > 0 then
         status = L("Show hidden listings")
     end
-    parts.resetFilters:SetPoint("RIGHT", parts.header, "TOPRIGHT", hidden > 0 and -107 or -65, -147)
+    local right = currentView == "groups" and 139 or 65
+    parts.restore:SetPoint("RIGHT", parts.header, "TOPRIGHT", -right, -147)
+    parts.resetFilters:SetPoint("RIGHT", parts.header, "TOPRIGHT", -right - (hidden > 0 and 42 or 0), -147)
     if canResetFilters then
         parts.status:SetPoint("TOPRIGHT", parts.resetFilters, "TOPLEFT", -8, -4)
     elseif hidden > 0 then
         parts.status:SetPoint("TOPRIGHT", parts.restore, "TOPLEFT", -8, -4)
     else
-        parts.status:SetPoint("TOPRIGHT", -65, -141)
+        parts.status:SetPoint("TOPRIGHT", -right, -141)
     end
     local statusHover = parts.statusHover
     local receivedAt = addon.SearchReceivedAt()
@@ -953,8 +962,12 @@ function addon.Refresh()
     parts.roomFilter:SetEnabled(hasRoomRoles)
     parts.roomFilter.tick:SetShown(fitsMe)
     paintButton(parts.roomFilter, fitsMe)
-    parts.visibleGroups = addon.FilterGroups(addon.groups or {}, groupRoleFilters,
-        fitsMe and roles or nil, excludedClasses)
+    local styles = Enum and Enum.LFGEntryGeneralPlaystyle
+    local styleID = filterStyle and styles and styles[filterStyle[1]]
+    parts.styleFilter:SetShown(currentView == "groups")
+    parts.styleFilter:OverrideText(L(styleID and filterStyle[2] or "All styles"))
+    parts.visibleGroups, parts.uncertainGroups = addon.FilterGroups(addon.groups or {}, groupRoleFilters,
+        fitsMe and roles or nil, excludedClasses, styleID)
     local completeResults = addon.searchResultState == "complete"
     local playerCount, nearbyCount
     if currentView == "players" then
@@ -1386,8 +1399,7 @@ local function BuildListingControls(parent)
     options:HookScript("OnHide", HideOwnedTooltip)
     options:SetupMenu(function(_, menu)
         local styles = LocalMenuText(menu:CreateButton(L("Playstyle")))
-        for _, value in ipairs({ {"Learning", "Learning"}, {"FunRelaxed", "Relaxed"},
-            {"FunSerious", "Competitive"}, {"Expert", "Expert"} }) do
+        for _, value in ipairs(playstyles) do
             local key, fallback = value[1], value[2]
             local label = L(fallback)
             LocalMenuText(styles:CreateRadio(label, function(choice) return addon.db.listingPlaystyle == choice end,
@@ -1621,6 +1633,21 @@ local function BuildContents()
     room.tick:SetPoint("LEFT", 4, 0)
     hover(room, "Fits me", "Shows groups with an opening for any of your selected roles. Select at least one role to use this filter.")
     parts.roomFilter = room
+    local styleFilter = SearchDropdown(header, "All styles", 120)
+    styleFilter:SetHeight(20)
+    styleFilter:SetPoint("RIGHT", header, "TOPRIGHT", -12, -147)
+    styleFilter:SetupMenu(function(_, menu)
+        local function selected(choice) return filterStyle == choice end
+        local function choose(choice)
+            filterStyle = choice
+            refreshGroupFilters()
+        end
+        StyleSearchOption(menu:CreateRadio(L("All styles"), selected, choose), selected)
+        for _, style in ipairs(playstyles) do
+            StyleSearchOption(menu:CreateRadio(L(style[2]), selected, choose, style), selected)
+        end
+    end)
+    parts.styleFilter = styleFilter
     parts.groupFilter = groupFilter
     parts.layoutRoleFilters = function()
         local width = read(window:GetWidth(), "number")
@@ -1772,6 +1799,7 @@ local function BuildContents()
             if parts.partyNeeds:IsVisible() then addon.db.missingRoles = false end
         elseif currentView == "groups" then
             groupRoleFilters = {}
+            filterStyle = nil
             addon.db.fitsMe = false
         end
         addon.db.excludedClasses = {}

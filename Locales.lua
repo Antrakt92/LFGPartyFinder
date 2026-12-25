@@ -19,6 +19,8 @@ local function add(rows)
 end
 
 add([=[
+All styles|Alle Spielstile|Tous les styles|Tutti gli stili|Todos los estilos|Todos os estilos|Все стили|모든 스타일|所有风格|所有風格
+Open roles unknown|Offene Rollen unbekannt|Rôles libres inconnus|Ruoli disponibili sconosciuti|Roles libres desconocidos|Vagas desconhecidas|Свободные роли неизвестны|빈 역할을 알 수 없음|空缺职责未知|空缺角色未知
 Hide until reload|Bis zum Neuladen ausblenden|Masquer jusqu’au rechargement|Nascondi fino alla ricarica|Ocultar hasta recargar|Ocultar até recarregar|Скрыть до перезагрузки интерфейса|UI 재시작까지 숨기기|隐藏至重载界面|隱藏至重載介面
 Show hidden listings|Ausgeblendete Einträge anzeigen|Afficher les annonces masquées|Mostra annunci nascosti|Mostrar anuncios ocultos|Mostrar anúncios ocultos|Показать скрытые объявления|숨긴 목록 표시|显示隐藏的登记|顯示隱藏的登記
 Last action: %s (%s ago)|Letzte Aktion: %s (vor %s)|Dernière action : %s (il y a %s)|Ultima azione: %s (%s fa)|Última acción: %s (hace %s)|Última ação: %s (há %s)|Последнее действие: %s (%s назад)|최근 동작: %s (%s 전)|上次操作：%s（%s前）|上次操作：%s（%s前）
