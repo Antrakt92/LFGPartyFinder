@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.0 - 25-Dec-2026 — Party roles, new matches and favorite dungeons
+
+- On **Players**, a row of five icons shows your party's assigned roles and open slots for standard dungeons. Turn on **Missing** to see only players who can fill a gray slot. This works with your role filters and remembers your choice per character. It starts off and pauses if WoW cannot confirm your party's roles.
+- With **Fits me** on, groups that need just one more player in one of your roles come first. Groups with unconfirmed openings appear last with a question mark. Full groups stay out of the list.
+- Filter **Groups** by Learning, Relaxed, Competitive or Expert without changing the playstyle on your own listing.
+- Repeat a search with the same dungeons and search languages to see new players and groups marked in green for 15 seconds. Enable **New match sound** in Settings for one alert per refresh on the tab you're viewing. The first search and incomplete results stay silent.
+- The **+** button gets a check mark after an invite, a suggestion to your leader, a join request or a join message. Hover for the last action and its age. Clicking again too soon explains the two-second wait.
+- Right-click a player or group to hide the card. The arrow beside the results count brings hidden cards back. Hiding and contact marks survive searches and clear on UI reload or logout.
+- A chat icon marks listings with a comment. Hover over the card to read it.
+- Star dungeons to move them to the top the next time you open the list. Favorites are saved per character and leave your selection and automatic recommendation unchanged.
+- After a complete search, the dungeon menu shows filtered player and group counts beside each selected dungeon. Opening the menu uses the results you already have.
+- Added translations for the new controls and tooltips across all supported interface languages.
+- Menu labels now fit the multilingual font after a language change. Long translations have more room beside the listing indicator and role icons.
+- Fixed a packaging difference that could produce different ZIP files from the same source on Windows and Linux.
+
 ## 1.6.9 - 20-Dec-2026 — Search, listing comments and language previews
 
 - An empty opening search now checks for late results without sending a second protected request from a timer. If another search is still running, wait for the prompt and click **Search** to refresh.

@@ -76,17 +76,34 @@ when Antrakt Fonts is absent or disabled.
 
 ## Features
 
+- **Dungeons.** Star a dungeon to pin it within the current level range the next
+  time you open the menu. Pins are saved per character and never change which
+  dungeons you search. After a complete search, each selected dungeon shows its
+  player and group counts with your filters applied.
 - **Players.** Browse by class and role. Players in or near the selected dungeon
   appear first in each class column. Click the nearby count to show just those
   players. Hover for the full name, location, activities, and specialization when
   the game supplies it.
-- **Groups.** See the playstyle, class colors, and open roles when available. In a
+- **Your party.** On **Players**, turn on **Missing** to find players for the gray
+  slots in your party. With three damage dealers, for example, you'll see tanks
+  and healers. This optional filter remembers your choice per character, works
+  alongside manual role filters and pauses when the party's roles are unclear.
+- **Groups.** Filter by playstyle without changing your own listing. In a
   standard dungeon lineup, slots appear in tank, healer, and damage order. Gray
-  icons show open slots. **Fits me** starts enabled and shows groups with an opening
-  for any selected role. Click it to see other groups that match your filters. The
-  setting is saved per character. The card shows the leader's zone and a flag for
-  listings that welcome new players. Hover to see the roster and listing comment.
+  icons show open slots and colored bars show classes. **Fits me** starts enabled
+  and puts groups you can complete first. A question mark at the end of the list
+  means WoW couldn't confirm an opening for your roles. Turn the filter off to
+  see other groups. The setting is saved per character. The card shows the
+  leader's zone and a flag for listings that welcome new players.
+- **New matches.** Repeat a search with the same dungeons and languages. A green
+  line marks new listings for 15 seconds. **New match sound** in Settings is off
+  by default. Turn it on for one sound when new matches appear on the current tab.
   The results status shows how long ago the last complete search finished.
+- **Cards.** Hover over a card with a chat icon to read the comment. A check mark
+  on **+** indicates a previous action. Hover to see what you did and when.
+  Right-click a card to **Hide until reload**. Click the arrow beside the results
+  count to bring back hidden cards. Both the history and hidden list clear when
+  you reload the UI or log out.
 - **Listing.** Choose one or more roles and use **List Me** or **List Party**. The flag
   marks a listing as **New Player Friendly**. Listing options include playstyle and
   voice chat. To publish with a comment, type in the WoW field in Settings and use
