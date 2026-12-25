@@ -828,7 +828,9 @@ local function CollectResults(query, snapshot)
                 if not leader and not addon.HasVisibleText(name) then name = nil end
                 local own = read(result.hasSelf, "boolean")
                 -- A genuinely absent GUID is allowed. A restricted one cannot prove identity.
-                local target = not selectionUncertain and activities and own == false and delisted == false
+                -- A temporary loss of the activity catalog disables actions, but
+                -- the displayed row still belongs to the same hidden/contacted listing.
+                local listingLeader = activities and own == false and delisted == false
                     and canaccessvalue(result.partyGUID) and leader or nil
                 local listedDungeons, seen = {}, {}
                 for _, activityID in ipairs(activities or {}) do
@@ -848,7 +850,8 @@ local function CollectResults(query, snapshot)
                 local comment = read(result.comment, "string")
                 local class = member and read(member.classFilename, "string")
                 local entry = { id = id, name = name or (count == 1 and "Unnamed player" or "Unnamed group"), nameMissing = not name,
-                    target = target, partyGUID = read(result.partyGUID, "string"), count = count, own = own,
+                    listingLeader = listingLeader, target = not selectionUncertain and listingLeader or nil,
+                    partyGUID = read(result.partyGUID, "string"), count = count, own = own,
                     class = class, specName = ListingSpecialization(member, class),
                     area = area, activity = listedDungeons[1], listedDungeons = listedDungeons,
                     comment = addon.HasVisibleText(comment) and comment or nil }

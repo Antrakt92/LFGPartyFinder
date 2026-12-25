@@ -57,4 +57,25 @@ assert(sounds == 2 and not find("FontString", "G").parent.fresh:IsVisible())
 find("Button", "Settings").scripts.OnClick()
 receive(8)
 assert(sounds == 2, "do not play a result sound outside the browser")
+find("Button", "Groups (0)").scripts.OnClick()
+addon.db.listingRoles = {dps=true}
+C_LFGList.GetSearchResultInfo = function(id)
+    return {leaderName=names[id], activityIDs={1}, numMembers=4, partyGUID="p"..id, hasSelf=false, isDelisted=false}
+end
+C_LFGList.GetSearchResultLeaderInfo = function() return {classFilename="MAGE"} end
+C_LFGList.GetSearchResultMemberCounts = function(id)
+    if id ~= 1 then return {DAMAGER_REMAINING=1} end
+end
+receive(1)
+assert(sounds == 2 and find("Button", "Groups (1)"), "an unconfirmed vacancy stays visible without a match sound")
+addon.HideListing({count=4, target="B", partyGUID="p2"})
+addon.RecordContact({count=4, target="C", partyGUID="p3"}, "request", now)
+receive(1,2,3)
+assert(sounds == 2 and find("Button", "Groups (2)"), "hidden and previously contacted groups stay silent")
+receive(1,2,3,5,6)
+assert(sounds == 3 and find("Button", "Groups (4)"), "two new group matches play one sound")
+names[5] = "Changed leader"
+receive(1,2,3,5,6)
+assert(sounds == 3 and not find("FontString", "Changed leader").parent.fresh:IsVisible(),
+    "the same party with a new leader is not a new listing")
 print("Passed query-scoped new cards, expiration, sound, partial searches and filters")

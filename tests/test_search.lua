@@ -1328,14 +1328,21 @@ assert(addon.searchResultState == "complete" and addon.SearchReceivedAt() == rec
     "a recovered complete snapshot retains the time of its original reply")
 canaccessvalue = accessibleValue
 local visibleActivities = C_LFGList.GetAvailableActivities
+addon.HideListing(addon.players[1])
+assert(addon.IsHidden(addon.players[1]))
 C_LFGList.GetAvailableActivities = function() end
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(addon.SearchReceivedAt() == nil, "uncertain activity selections do not claim current search age")
+assert(not addon.players[1].target and addon.IsHidden(addon.players[1]),
+    "disabling actions during a catalog refresh must not unhide a player")
 C_LFGList.GetAvailableActivities = visibleActivities
 fire("LFG_LIST_AVAILABILITY_UPDATE")
 assert(addon.SearchReceivedAt() == receivedAt)
 C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
 assert(addon.SearchReceivedAt() == nil and #addon.players == 1, "previous results never claim current search age")
+assert(not addon.players[1].target and addon.IsHidden(addon.players[1]),
+    "stale rows retain their display identity without allowing actions")
+addon.RestoreHidden()
 receive(301)
 
 level = 33

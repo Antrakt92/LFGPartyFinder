@@ -121,9 +121,10 @@ end
 local hidden, contacts = {}, {}
 
 function addon.ListingKey(entry)
-    if not entry.target or entry.own then return end
-    if entry.count == 1 then return "player:" .. entry.target end
-    return entry.partyGUID and "party:" .. entry.partyGUID or "leader:" .. entry.target
+    local leader = entry.listingLeader or entry.target
+    if not leader or entry.own then return end
+    if entry.count == 1 then return "player:" .. leader end
+    return entry.partyGUID and "party:" .. entry.partyGUID or "leader:" .. leader
 end
 
 function addon.ContactHistory(entry)
@@ -160,7 +161,7 @@ function addon.PlayerMatchesFilters(player, filters, excludedClasses, missing)
     if missing then
         local manual = next(filters) ~= nil
         for key in pairs(missing) do
-            if (not manual or filters[key]) and (not player.roles or player.roles[key] ~= false) then return true end
+            if (not manual or filters[key]) and player.roles and player.roles[key] == true then return true end
         end
         return false
     end

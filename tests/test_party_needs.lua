@@ -24,6 +24,11 @@ local toggle = assert(find("Missing"), "a grouped player can select missing role
 assert(find("Players (3)") and toggle.enabled)
 toggle.scripts.OnClick(toggle)
 assert(find("Players (2)") and find("TANK") and find("HEALER") and not find("DAMAGER"))
+addon.players[3].roles = {dps=true}
+update()
+assert(find("Players (2)") and not find("DAMAGER"), "sparse DPS data cannot fill a healer or tank vacancy")
+assert(not addon.PlayerMatchesFilters(addon.players[1], {healer=true}, nil, {tank=true, healer=true}))
+assert(addon.PlayerMatchesFilters(addon.players[2], {healer=true}, nil, {tank=true, healer=true}))
 addon.InitializeSettings()
 assert(addon.db.missingRoles)
 roles.party1 = "HEALER"
