@@ -48,6 +48,22 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(packed)
 
+    def test_windows_checkout_produces_the_same_archive(self):
+        def compare_builds(source):
+            script = source / "scripts/package.py"
+            for newline, folder in ((b"\n", "lf"), (b"\r\n", "crlf")):
+                for path in source.iterdir():
+                    if path.is_file():
+                        path.write_bytes(path.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", newline))
+                subprocess.run([sys.executable, str(script), "--out", folder], cwd=source, check=True, capture_output=True)
+            lf, = (source / "lf").glob("*.zip")
+            windows, = (source / "crlf").glob("*.zip")
+            self.assertTrue(lf.read_bytes() == windows.read_bytes(), "checkout line endings changed the ZIP")
+            return ["--verify-archive", str(lf)]
+
+        result, _ = self.run_package_with_changes(compare_builds)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_rejects_conflicting_toc_metadata(self):
         for extra in ("## Version: invalid", "## Version: 9.9.9", "## Interface: 99999"):
             with self.subTest(extra=extra):
@@ -163,7 +179,7 @@ class PackageTests(unittest.TestCase):
             archive, = Path(directory).glob("*.zip")
             with ZipFile(archive) as zipped:
                 for path, expected in metadata.items():
-                    self.assertEqual(zipped.read(f"PartyFinderForever/{path.name}"), expected)
+                    self.assertEqual(zipped.read(f"PartyFinderForever/{path.name}"), expected.replace(b"\r\n", b"\n"))
 
     def test_preserves_existing_versioned_archive(self):
         toc = (ROOT / "PartyFinderForever.toc").read_text(encoding="utf-8")

@@ -85,7 +85,9 @@ def main():
     parser.add_argument("--previous-changelog", type=Path, help="changelog from the previous release tag")
     args = parser.parse_args()
 
-    payload = {name: (ROOT / name).read_bytes() for name in FILES}
+    # All packaged files are text. Match Git's LF checkout before validation
+    # so a Windows working copy produces the same bytes as a tagged tree.
+    payload = {name: (ROOT / name).read_bytes().replace(b"\r\n", b"\n") for name in FILES}
     toc_lines = payload[TOC].decode("utf-8").splitlines()
     versions = []
     interfaces = []
