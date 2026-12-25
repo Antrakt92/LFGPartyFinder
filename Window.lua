@@ -1370,6 +1370,36 @@ local function BuildSettings(parent)
         end
         addOption(L("Automatic"))
         local baseline = addon.BaselineFont()
+        local provider = read(rawget(_G, "AntraktFonts"), "table")
+        local open = provider and read(rawget(provider, "OpenPicker"), "function")
+        if open and (#choices > 0 or baseline) then
+            LocalMenuText(menu:CreateButton("Antrakt Fonts...", function()
+                if not pane:IsVisible() or InCombatLockdown() then return end
+                local locale, db = addon.InterfaceLanguage(), addon.db
+                local allowed, items = {}, {}
+                for _, face in ipairs(choices) do
+                    items[#items + 1], allowed[face.id] = face.id, face
+                end
+                if baseline then items[#items + 1], allowed[baseline.id] = baseline.id, baseline end
+                local active
+                local ok, opened = pcall(open, {
+                    owner = pane, locale = locale, selected = db.interfaceFont, choices = items,
+                    onSelect = function(path, id)
+                        if not active or not pane:IsVisible() or InCombatLockdown() or db ~= addon.db
+                            or locale ~= addon.InterfaceLanguage() or choices ~= addon.FontChoices()
+                            or rawget(_G, "AntraktFonts") ~= provider or rawget(provider, "OpenPicker") ~= open then
+                            return false
+                        end
+                        local choice = allowed[read(id, "string")]
+                        if not choice or read(path, "string") ~= choice.path then return false end
+                        active = false
+                        selectFont(choice)
+                        return true
+                    end,
+                })
+                active = ok and canaccessvalue(opened) and opened == true
+            end))
+        end
         if baseline then addOption(baseline.name, baseline) end
         if #choices == 0 then
             LocalMenuText(menu:CreateTitle(L("Install or enable Antrakt Fonts for more choices.")))

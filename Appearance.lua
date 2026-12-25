@@ -42,6 +42,12 @@ local function supports(font, code)
             return false
         end
     end
+    local provider = rawget(_G, "AntraktFonts")
+    local test = read(provider, "table") and read(rawget(provider, "SupportsLocale"), "function")
+    if test then
+        local ok, supported = pcall(test, font.id, code)
+        if ok and canaccessvalue(supported) and type(supported) == "boolean" then return supported end
+    end
     local script = regional[code]
     if script then return font[script] == true end
     return font.latin == true or type(font.latinLocales) == "table" and font.latinLocales[code] == true

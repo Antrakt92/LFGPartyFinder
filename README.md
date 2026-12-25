@@ -123,6 +123,8 @@ when Antrakt Fonts is absent or disabled.
   language needs a different script and Antrakt Fonts supplies the shared face.
   Hover over a compatible font to preview it across the addon.
   Move away to restore your saved font, or click to keep the previewed font.
+  If **Antrakt Fonts...** appears in the menu, open it to search and compare
+  two fonts. **Apply** selects font B. **Close** leaves your choice alone.
   Antrakt Fonts includes the [font's license notices and source recipe](https://github.com/Antrakt92/AntraktFonts/tree/3bcd777c20a2b0d01ec7631fb58a1cd578a73124/baseline).
 
 ## Help and feedback

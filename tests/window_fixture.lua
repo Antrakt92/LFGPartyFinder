@@ -179,6 +179,7 @@ function methods:OpenMenu()
     end
     self.generator(self, {
         CreateTitle = function(_, label) options[#options + 1] = { label = label, title = true } end,
+        CreateButton = function(menu, label, action) return addOption(menu, label, nil, action) end,
         CreateCheckbox = addOption,
         CreateRadio = addOption,
         CreateDivider = function() self.dividerAfter = #options end,

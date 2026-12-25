@@ -70,6 +70,22 @@ assert(addon.SelectedFont().path == baseline.path and inviteEdit:GetFont() == ba
     "an existing saved universal font switches to the provider when it loads")
 addon.db.interfaceFont = nil
 addon.RefreshAppearance()
+local gallery, calls
+calls = 0
+AntraktFonts.OpenPicker = function(options) gallery = options; return true end
+AntraktFonts.SupportsLocale = function(id, code) calls = calls+1; return id == cjk.id and code == "zhCN" end
+addon.RefreshAppearance()
+font:OpenMenu()
+choose(font, "Antrakt Fonts...")
+assert(calls > 0 and gallery.locale == "zhCN" and #gallery.choices == 2)
+assert(not gallery.onSelect(roman.path, roman.id) and not gallery.onSelect(cjk.path, roman.id))
+assert(addon.db.interfaceFont == nil)
+assert(gallery.onSelect(cjk.path, cjk.id) and addon.db.interfaceFont == cjk.id)
+tick()
+assert(not gallery.onSelect(baseline.path, baseline.id))
+AntraktFonts.OpenPicker, AntraktFonts.SupportsLocale = nil, nil
+addon.db.interfaceFont = nil
+addon.RefreshAppearance()
 font:OpenMenu()
 assert(#font.options == 3 and font.options[3].label == cjk.name)
 font.options[3].enter()
