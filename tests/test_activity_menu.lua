@@ -173,3 +173,42 @@ dropdown:OpenMenu()
 assert(dropdown.options[2].title and dropdown.options[2].label == "No dungeons for this level",
     "an empty loaded catalog is distinct from loading")
 print("Passed activity menu order, in-place dungeon checks, level changes and cancellation")
+UnitLevel = function() return 32 end
+C_LFGList.GetAvailableActivities = function() return {1,2,3} end
+PartyFinderForeverDB = { favorites = { [2]=true, [0]=true, bad=true, [3]="yes" } }
+addon.InitializeSettings()
+addon.Refresh()
+dropdown:CloseMenu()
+dropdown:OpenMenu()
+assertOrder({2,1,3})
+assert(not addon.db.favorites[0] and not addon.db.favorites.bad and not addon.db.favorites[3])
+assert(addon.SelectedActivities()[1].id == 1, "pinning must not change the default dungeon")
+local function render(option)
+    local row = CreateFrame("Button", nil, dropdown)
+    row.fontString = row:CreateFontString()
+    row.AttachTexture = row.CreateTexture
+    row.AttachFontString = row.CreateFontString
+    option.GetData = function(self) return self.id end
+    option.initializer(row, option)
+    for _, frame in ipairs(frames) do
+        if frame.kind == "Button" and frame.parent == row then return frame, row end
+    end
+    error("no pin control")
+end
+local star, row = render(dropdown.options[2])
+star.scripts.OnClick(star)
+assert(not addon.db.favorites[2] and dropdown:IsMenuOpen())
+assertOrder({2,1,3})
+dropdown.options[2].resetter(row)
+assert(not star:IsShown(), "a recycled menu row cannot keep a star")
+dropdown:CloseMenu()
+dropdown:OpenMenu()
+assertOrder({1,2,3})
+star = render(dropdown.options[4])
+star.scripts.OnClick(star)
+addon.InitializeSettings()
+dropdown:CloseMenu()
+dropdown:OpenMenu()
+assertOrder({3,1,2})
+assert(not addon.db.manualDungeonSelection and not next(addon.db.activities))
+print("Passed persistent pins, recycled menu rows and stable search order")

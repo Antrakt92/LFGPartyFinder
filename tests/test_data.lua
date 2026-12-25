@@ -119,3 +119,17 @@ assert(not next(nearby) and not next(others) and total == 0 and nearbyCount == 0
 assert(addon.Read(restricted, "table") == nil and addon.Read(0 / 0, "number") == nil)
 assert(addon.Read(math.huge, "number") == nil and addon.Read(false, "boolean") == false)
 print("Passed faction-specific proximity, multiple activities, class ordering and restricted values")
+
+local a, b, c = {id=1}, {id=2}, {id=3}
+local multi = {count=1, target="One", rank=1, class="MAGE", roles={dps=true, tank=false}, listedDungeons={a,b}}
+local other = {count=1, target="Two", class="DRUID", roles={tank=true}, listedDungeons={a}}
+local function totals(near, missing, excluded)
+    return addon.DungeonCounts({a,b,c}, {multi,other}, {{listedDungeons={b}}}, {}, excluded, near, missing)
+end
+local all = totals(false)
+assert(all[1].players == 2 and all[2].players == 1 and all[2].groups == 1 and all[3].players == 0)
+assert(totals(true)[1].players == 1 and totals(false, {tank=true})[2].players == 0)
+assert(totals(false, nil, {MAGE=true})[2].players == 0)
+addon.HideListing(multi)
+assert(totals(true)[1].players == 0)
+print("Passed per-dungeon totals for shared listings, hidden players and active filters")

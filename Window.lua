@@ -221,7 +221,7 @@ local function StyleMenuFont(option, useBaseline)
     end)
 end
 
-local function StyleSearchOption(option, selected, name, range, useBaseline)
+local function StyleSearchOption(option, selected, name, range, useBaseline, rightInset)
     StyleMenuFont(option, useBaseline or addon.DefaultFont() or addon.NeedsContentFont(name))
     option:AddInitializer(function(frame, description)
         local font = frame.fontString
@@ -232,7 +232,7 @@ local function StyleSearchOption(option, selected, name, range, useBaseline)
             highlight:SetDrawLayer("BACKGROUND", -1)
             highlight:SetColorTexture(0.22, 0.16, 0.096, 1)
         end
-        local extra = 0
+        local extra = rightInset or 0
         if range then
             font:SetTextToFit(name)
             local levels = frame:AttachFontString()
@@ -240,8 +240,8 @@ local function StyleSearchOption(option, selected, name, range, useBaseline)
             levels:SetTextColor(0.76, 0.70, 0.61)
             levels:SetHeight(20)
             levels:SetTextToFit(range)
-            levels:SetPoint("RIGHT", -4, 0)
-            extra = (read(levels:GetUnboundedStringWidth(), "number") or 44) + 16
+            levels:SetPoint("RIGHT", -4 - extra, 0)
+            extra = extra + (read(levels:GetUnboundedStringWidth(), "number") or 44) + 16
         end
         return 31 + (read(font:GetUnboundedStringWidth(), "number") or 155) + extra, 22
     end)
@@ -282,6 +282,85 @@ end
 
 local function CardCanAct(entry)
     return entry ~= nil and not entry.own and entry.target ~= nil
+end
+
+local function PaintDungeonTotal(label, id)
+    local totals = parts.dungeonTotals
+    local total = totals and totals[id]
+    if id == 0 then
+        label:SetText(totals and (L("Players") .. " / " .. L("Groups")) or "")
+    else
+        label:SetText(total and (total.players .. " / " .. total.groups) or "")
+    end
+end
+
+local function UpdateDungeonTotals()
+    if not parts.dungeonRows then return end
+    parts.dungeonTotals = parts.selectedActivities and addon.SearchReceivedAt()
+        and addon.DungeonCounts(parts.selectedActivities, addon.players, parts.visibleGroups, roleFilters,
+            addon.db.excludedClasses, addon.db.nearbyOnly, parts.missing)
+    for label, id in pairs(parts.dungeonRows) do PaintDungeonTotal(label, id) end
+end
+
+local function CountLabel(frame, id)
+    local label = frame:AttachFontString()
+    label:SetFontObject(id == 0 and addon.DefaultFont() and menuFont or GameFontHighlightSmall)
+    label:SetPoint("RIGHT", -25, 0)
+    label:SetJustifyH("RIGHT")
+    label:SetWidth(id == 0 and 136 or 57)
+    label:SetWordWrap(false)
+    label:SetTextColor(unpack(detailColor))
+    parts.dungeonRows[label] = id
+    return label
+end
+
+-- Menu rows are pooled. Reuse one button per frame and release its dungeon
+-- before Blizzard lends that row to another dropdown.
+local pinButtons = setmetatable({}, { __mode = "k" })
+local function AttachPin(frame, id)
+    local pin = pinButtons[frame]
+    if not pin then
+        pin = CreateFrame("Button", nil, frame)
+        pin:SetSize(21, 21)
+        pin:SetPoint("RIGHT", -1, 0)
+        pin.star = pin:CreateTexture(nil, "ARTWORK")
+        pin.star:SetAtlas("PetJournal-FavoritesIcon", false)
+        pin.star:SetSize(20, 20)
+        pin.star:SetPoint("CENTER")
+        pin:SetHighlightTexture(white)
+        pin:GetHighlightTexture():SetVertexColor(1, 0.8, 0.3, 0.16)
+        function pin:Paint()
+            local pinned = addon.db.favorites[self.dungeonID] == true
+            self.star:SetDesaturated(not pinned)
+            self.star:SetAlpha(pinned and 1 or 0.6)
+        end
+        hover(pin, "Pin or unpin", "Pinned dungeons appear first the next time you open this list.")
+        pin:SetScript("OnClick", function(self)
+            local key = self.dungeonID
+            if not key or not parts.activity:IsMenuOpen() then return end
+            addon.db.favorites[key] = not addon.db.favorites[key] or nil
+            self:Paint()
+        end)
+        pinButtons[frame] = pin
+    end
+    pin.dungeonID = id
+    pin:Paint()
+    pin:Show()
+end
+
+local function StyleDungeonRow(option, id)
+    local labelsByFrame = {}
+    option:AddInitializer(function(frame)
+        if id ~= 0 then AttachPin(frame, id) end
+        labelsByFrame[frame] = CountLabel(frame, id)
+        PaintDungeonTotal(labelsByFrame[frame], id)
+    end)
+    option:AddResetter(function(frame)
+        local pin = pinButtons[frame]
+        if pin then pin.dungeonID = nil; pin:Hide() end
+        local label = labelsByFrame[frame]
+        if label then parts.dungeonRows[label], labelsByFrame[frame] = nil, nil end
+    end)
 end
 
 local function SameCardEntry(previous, current)
@@ -957,6 +1036,7 @@ function addon.Refresh()
     local party = addon.PartyNeeds(grouped, activities)
     PaintPartyNeeds(party)
     local missing = addon.db.missingRoles and party and party.missing
+    parts.selectedActivities, parts.missing = activities, missing
     local listedSolo = grouped == false and active == true
     local roles
     if listedSolo then
@@ -985,6 +1065,7 @@ function addon.Refresh()
     parts.styleFilter:OverrideText(L(styleID and filterStyle[2] or "All styles"))
     parts.visibleGroups, parts.uncertainGroups = addon.FilterGroups(addon.groups or {}, groupRoleFilters,
         fitsMe and roles or nil, excludedClasses, styleID)
+    if parts.activity:IsMenuOpen() then UpdateDungeonTotals() end
     local completeResults = addon.searchResultState == "complete"
     local playerCount, nearbyCount
     if currentView == "players" then
@@ -1517,6 +1598,9 @@ local function BuildContents()
     local activity = SearchDropdown(toolbar, "Choose dungeons", 216)
     activity:SetPoint("LEFT", toolbar, "TOPLEFT", 12, -48 - toolbarButtonHeight / 2)
     activity:SetupMenu(function(dropdown, menu)
+        parts.dungeonRows = {}
+        UpdateDungeonTotals()
+        menu:SetMinimumWidth(316)
         local function showAllLevels() return addon.db.showAllLevels end
         local allLevels = menu:CreateCheckbox(L("Show all levels"), showAllLevels, function()
             local before = addon.SelectedActivities()
@@ -1543,7 +1627,8 @@ local function BuildContents()
                 end
             end)
         end)
-        StyleSearchOption(allLevels, showAllLevels)
+        StyleSearchOption(allLevels, showAllLevels, nil, nil, nil, 156)
+        StyleDungeonRow(allLevels, 0)
         allLevels:SetSelectionIgnored()
         allLevels:SetResponse(MenuResponse.Close)
         menu:CreateDivider()
@@ -1559,7 +1644,13 @@ local function BuildContents()
             if addon.db.manualDungeonSelection or not automatic then return addon.db.activities[id] == true end
             return selectedActivities[1] ~= nil and id == selectedActivities[1].id
         end
+        local ordered, others = {}, {}
         for _, entry in ipairs(entries) do
+            local bucket = addon.db.favorites[entry.id] and ordered or others
+            bucket[#bucket + 1] = entry
+        end
+        for _, entry in ipairs(others) do ordered[#ordered + 1] = entry end
+        for _, entry in ipairs(ordered) do
             local range = entry.min > 0 and (entry.min .. "–" .. entry.max) or nil
             local label = range and (entry.name .. "  (" .. range .. ")") or entry.name
             local option = menu:CreateCheckbox(label, selected,
@@ -1567,7 +1658,8 @@ local function BuildContents()
                     ResetResultsPosition()
                     addon.ToggleActivity(id)
                 end, entry.id)
-            StyleSearchOption(option, selected, entry.name, range)
+            StyleSearchOption(option, selected, entry.name, range, nil, 87)
+            StyleDungeonRow(option, entry.id)
         end
     end)
     parts.activity = activity

@@ -244,6 +244,25 @@ function addon.CountPlayers(players, filters, excludedClasses, missing)
     return CollectPlayers(players, filters, excludedClasses, nil, nil, missing)
 end
 
+function addon.DungeonCounts(activities, players, groups, filters, excludedClasses, nearbyOnly, missing)
+    local totals = {}
+    for _, dungeon in ipairs(activities) do totals[dungeon.id] = {players=0, groups=0} end
+    local function count(entry, kind)
+        -- listedDungeons is already deduplicated when building the search snapshot.
+        for _, dungeon in ipairs(entry.listedDungeons or {}) do
+            local total = totals[dungeon.id]
+            if total then total[kind] = total[kind] + 1 end
+        end
+    end
+    for _, player in ipairs(players) do
+        if (not nearbyOnly or player.rank) and addon.PlayerMatchesFilters(player, filters, excludedClasses, missing) then
+            count(player, "players")
+        end
+    end
+    for _, group in ipairs(groups) do count(group, "groups") end
+    return totals
+end
+
 function addon.GroupPlayers(players, filters, excludedClasses, nearbyOnly, missing)
     local nearby, others = {}, {}
     local total, nearbyCount = CollectPlayers(players, filters, excludedClasses, nearby, not nearbyOnly and others or nil, missing)

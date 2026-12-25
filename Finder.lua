@@ -15,6 +15,7 @@ local cardAttempt
 addon.defaults = {
     inviteWhisper = true,
     activities = {},
+    favorites = {},
     excludedClasses = {},
     searchLanguages = {},
     showAllLevels = false,
@@ -77,9 +78,11 @@ function addon.InitializeSettings()
     end
     addon.db.listingRoles = hasSavedRole and roles or nil
     if type(addon.db.manualDungeonSelection) ~= "boolean" then addon.db.manualDungeonSelection = nil end
-    for id, selected in pairs(addon.db.activities) do
-        if type(id) ~= "number" or id <= 0 or id == math.huge or id % 1 ~= 0 or selected ~= true then
-            addon.db.activities[id] = nil
+    for _, ids in ipairs({addon.db.activities, addon.db.favorites}) do
+        for id, selected in pairs(ids) do
+            if type(id) ~= "number" or id <= 0 or id == math.huge or id % 1 ~= 0 or selected ~= true then
+                ids[id] = nil
+            end
         end
     end
     for class, excluded in pairs(addon.db.excludedClasses) do

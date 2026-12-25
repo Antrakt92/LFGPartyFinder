@@ -19,6 +19,8 @@ local function add(rows)
 end
 
 add([=[
+Pin or unpin|Anheften oder lösen|Épingler ou détacher|Fissa o rimuovi|Fijar o desfijar|Fixar ou desafixar|Закрепить или открепить|고정 또는 해제|置顶或取消置顶|置頂或取消置頂
+Pinned dungeons appear first the next time you open this list.|Angeheftete Dungeons stehen beim nächsten Öffnen oben.|Les donjons épinglés seront en tête à la prochaine ouverture.|I sotterranei fissati saranno in cima alla prossima apertura.|Las mazmorras fijadas aparecerán arriba al volver a abrir la lista.|Na próxima vez, as masmorras fixadas aparecerão no topo.|При следующем открытии закреплённые подземелья будут в начале списка.|다음에 목록을 열면 고정한 던전이 위에 표시됩니다.|下次打开列表时，置顶的地下城会排在最前。|下次打開清單時，置頂的地城會排在最前。
 New listing|Neuer Eintrag|Nouvelle annonce|Nuovo annuncio|Nuevo anuncio|Novo anúncio|Новое объявление|새 등록|新登记|新登記
 New match sound|Ton bei Treffern|Son des résultats|Suono nuovi risultati|Sonido de resultados|Som de resultados|Звук новых результатов|새 결과 알림음|新结果提示音|新結果提示音
 Play once for new matches on this tab after a refresh.|Ein Ton bei neuen Treffern im aktuellen Tab nach dem Aktualisieren.|Un son si de nouveaux résultats apparaissent dans cet onglet après actualisation.|Un suono per i nuovi risultati di questa scheda dopo un aggiornamento.|Suena una vez al actualizar si hay nuevos resultados en esta pestaña.|Toca uma vez se houver novos resultados nesta aba ao atualizar.|Один сигнал, если после обновления на открытой вкладке появились новые совпадения.|새로 고침 후 이 탭에 새 결과가 있으면 한 번 울립니다.|刷新后当前标签页有新匹配时响一次。|重新整理後目前頁籤有新配對時響一次。
