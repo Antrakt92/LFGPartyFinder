@@ -19,6 +19,7 @@ addon.defaults = {
     searchLanguages = {},
     showAllLevels = false,
     nearbyOnly = false,
+    missingRoles = false,
     fitsMe = true,
     listingPlaystyle = "FunRelaxed",
     listingVoice = "None",
@@ -655,6 +656,40 @@ end
 
 local standardPartySize = 5
 local standardRoleLimits = { TANK = 1, HEALER = 1, DAMAGER = 3 }
+
+local function PartyAssignments(size, raid)
+    local totals, units = { TANK = 0, HEALER = 0, DAMAGER = 0 }, {}
+    local reliable = true
+    for i = 1, size do
+        local unit = raid and "raid" .. i or i == 1 and "player" or "party" .. (i - 1)
+        local token = read(UnitGroupRolesAssigned(unit), "string")
+        units[i] = { unit = unit, token = token }
+        if totals[token] then totals[token] = totals[token] + 1 end
+        if not totals[token] or totals[token] > standardRoleLimits[token] then reliable = false end
+    end
+    return totals, units, reliable
+end
+
+function addon.PartyNeeds(grouped, activities)
+    if not grouped or not GetNumGroupMembers or not IsInRaid or not UnitGroupRolesAssigned
+        or read(IsInRaid(LE_PARTY_CATEGORY_HOME), "boolean") ~= false then return end
+    local size = ReadPositiveInteger(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
+    if not size or size > standardPartySize then return end
+    for _, activity in ipairs(activities) do
+        if activity.capacity ~= standardPartySize then return end
+    end
+    local assigned, _, reliable = PartyAssignments(size, false)
+    if not reliable then return { size = size } end
+    local slots, missing = {}, {}
+    for index, role in ipairs(addon.roles) do
+        for i = 1, standardRoleLimits[role.token] do
+            local vacant = i > assigned[role.token]
+            slots[#slots + 1] = { role = index, vacant = vacant }
+            if vacant then missing[role.key] = true end
+        end
+    end
+    return { size = size, slots = slots, missing = missing }
+end
 
 local function StandardRoster(members, count, activity, counts)
     if not counts or not activity or activity.capacity ~= standardPartySize or count > standardPartySize then return end
@@ -1347,11 +1382,12 @@ local function defaultRoster(capacity, count)
     local _, talent = addon.PreferredRole()
     local roles = { TANK = L("Tank"), HEALER = L("Healer"), DAMAGER = L("Damage") }
     if addon.InterfaceLanguage() == "enUS" then roles = { TANK = "tank", HEALER = "healer", DAMAGER = "DPS" } end
-    local assigned = { TANK = 0, HEALER = 0, DAMAGER = 0 }
-    for i = 1, math.min(size, 4) do
-        local unit = raid and "raid" .. i or i == 1 and "player" or "party" .. (i - 1)
+    local assigned, units = { TANK = 0, HEALER = 0, DAMAGER = 0 }, { { unit = "player" } }
+    if count > 0 then assigned, units = PartyAssignments(math.min(size, 4), raid) end
+    for _, member in ipairs(units) do
+        local unit = member.unit
         local class = read(UnitClass(unit), "string")
-        local role
+        local role = member.token
         if count == 0 and unit == "player" then
             local active = read(C_LFGList.HasActiveEntryInfo(), "boolean")
             local chosen
@@ -1365,8 +1401,7 @@ local function defaultRoster(capacity, count)
                     end
                 end
             end
-        else
-            role = read(UnitGroupRolesAssigned(unit), "string")
+            if role then assigned[role] = 1 end
         end
         if class then
             local tag = unit == "player" and talent
@@ -1374,8 +1409,6 @@ local function defaultRoster(capacity, count)
             if not tag and roles[role] then class = class .. " (" .. roles[role] .. ")" end
             roster[#roster + 1] = class
         end
-        local roleCount = role and assigned[role]
-        if role and roleCount then assigned[role] = roleCount + 1 end
     end
     if #roster > 0 and #roster < size then roster[#roster + 1] = L("+%d more", size - #roster) end
     local missing = capacity and capacity - size or 0
@@ -1538,6 +1571,7 @@ events:RegisterEvent("INVITE_TO_PARTY_CONFIRMATION")
 events:RegisterEvent("INVITE_TRAVEL_PASS_CONFIRMATION")
 events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
+events:RegisterEvent("PLAYER_ROLES_ASSIGNED")
 events:RegisterEvent("PARTY_LEADER_CHANGED")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_LOGOUT")

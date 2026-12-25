@@ -853,6 +853,26 @@ local function SameActivityMenuEntries(previous, current)
     return true
 end
 
+local function PaintPartyNeeds(party)
+    local control = parts.partyNeeds
+    control:SetShown(currentView == "players" and party ~= nil)
+    if not party then return end
+    local ready = party.slots ~= nil
+    control:SetEnabled(ready)
+    paintButton(control, ready and addon.db.missingRoles)
+    control.tick:SetShown(ready and addon.db.missingRoles)
+    control.summary:SetText(ready and "" or party.size .. " / 5  ·  ?")
+    for i, icon in ipairs(control.slots) do
+        icon:SetShown(ready)
+        if ready then
+            local slot = party.slots[i]
+            icon:SetAtlas(addon.roles[slot.role].icon, false)
+            icon:SetDesaturated(slot.vacant)
+            icon:SetAlpha(slot.vacant and 0.62 or 1)
+        end
+    end
+end
+
 function addon.Refresh()
     if not InCombatLockdown() then listingForm.RestorePendingForm() end
     listingForm.RefreshNativeButtons()
@@ -871,6 +891,11 @@ function addon.Refresh()
 
     local playerSuffix, groupSuffix = "", ""
     local grouped, active, waiting = addon.ListingState()
+    local available, complete = addon.Activities()
+    local activities, automatic = addon.SelectedActivities(available, complete)
+    local party = addon.PartyNeeds(grouped, activities)
+    PaintPartyNeeds(party)
+    local missing = addon.db.missingRoles and party and party.missing
     local listedSolo = grouped == false and active == true
     local roles
     if listedSolo then
@@ -899,13 +924,13 @@ function addon.Refresh()
     local playerCount, nearbyCount
     if currentView == "players" then
         parts.nearbyPlayers, parts.otherPlayers, playerCount, nearbyCount =
-            addon.GroupPlayers(addon.players or {}, roleFilters, excludedClasses, addon.db.nearbyOnly)
+            addon.GroupPlayers(addon.players or {}, roleFilters, excludedClasses, addon.db.nearbyOnly, missing)
     else
         parts.nearbyPlayers, parts.otherPlayers = nil, nil
     end
     if addon.players and (completeResults or #addon.players > 0) then
         if currentView ~= "players" then
-            playerCount, nearbyCount = addon.CountPlayers(addon.players, roleFilters, excludedClasses)
+            playerCount, nearbyCount = addon.CountPlayers(addon.players, roleFilters, excludedClasses, missing)
         end
         if addon.db.nearbyOnly then playerCount = nearbyCount end
         if completeResults or playerCount > 0 then playerSuffix = " (" .. playerCount .. ")" end
@@ -923,8 +948,6 @@ function addon.Refresh()
     parts.tabs.players:SetText(L("Players") .. playerSuffix)
     parts.tabs.groups:SetText(L("Groups") .. groupSuffix)
 
-    local available, complete = addon.Activities()
-    local activities, automatic = addon.SelectedActivities(available, complete)
     local menuEntries = parts.activityMenuEntries
     if menuEntries and parts.activity:IsMenuOpen()
         and (parts.activityMenuComplete ~= complete or not SameActivityMenuEntries(menuEntries, available)) then
@@ -1497,6 +1520,38 @@ local function BuildContents()
     parts.nearbyFilter = nearby
     parts.roleFilter = roleFilter
 
+    -- In a party the solo listing role picker is unused on Players.
+    local needs = button(roleFilter, "Missing", 66, function()
+        addon.db.missingRoles = not addon.db.missingRoles
+        ResetResultsPosition()
+        addon.Refresh()
+    end, 22)
+    needs:SetPoint("RIGHT", header, "TOPRIGHT", -friendlyInset - 29 - 80, -90)
+    needs:SetMotionScriptsWhileDisabled(true)
+    needs:SetHitRectInsets(0, -80, 0, 0)
+    needs.tick = needs:CreateTexture(nil, "ARTWORK")
+    needs.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+    needs.tick:SetSize(13, 13)
+    needs.tick:SetPoint("LEFT", 1, 0)
+    local needsCaption = needs:GetFontString()
+    if needsCaption then
+        needsCaption:ClearAllPoints()
+        needsCaption:SetPoint("LEFT", 14, 0)
+        needsCaption:SetPoint("RIGHT", -2, 0)
+        needsCaption:SetWordWrap(false)
+    end
+    needs.summary = text(needs, "", "GameFontHighlightSmall")
+    needs.summary:SetPoint("LEFT", needs, "RIGHT", 12, 0)
+    needs.slots = {}
+    for i = 1, 5 do
+        local icon = needs:CreateTexture(nil, "ARTWORK")
+        icon:SetSize(16, 16)
+        icon:SetPoint("LEFT", needs, "RIGHT", 2 + (i - 1) * 16, 0)
+        needs.slots[i] = icon
+    end
+    hover(needs, "Missing roles", "Only show players for gray slots. Paused when party roles are unknown.")
+    parts.partyNeeds = needs
+
     local groupFilter = CreateFrame("Frame", nil, header)
     groupFilter:SetSize(253, 27)
     groupFilter:SetPoint("LEFT", header, "TOPLEFT", roleInset, -90)
@@ -1661,6 +1716,7 @@ local function BuildContents()
         if currentView == "players" then
             roleFilters = {}
             addon.db.nearbyOnly = false
+            if parts.partyNeeds:IsVisible() then addon.db.missingRoles = false end
         elseif currentView == "groups" then
             groupRoleFilters = {}
             addon.db.fitsMe = false

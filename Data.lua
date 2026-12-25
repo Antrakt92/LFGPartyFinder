@@ -117,8 +117,15 @@ function addon.Proximity(activityIDs, area, selected)
     return best, matches, complete and sawActivity
 end
 
-function addon.PlayerMatchesFilters(player, filters, excludedClasses)
+function addon.PlayerMatchesFilters(player, filters, excludedClasses, missing)
     if excludedClasses and excludedClasses[player.class] then return false end
+    if missing then
+        local manual = next(filters) ~= nil
+        for key in pairs(missing) do
+            if (not manual or filters[key]) and (not player.roles or player.roles[key] ~= false) then return true end
+        end
+        return false
+    end
     if not player.roles or not next(filters) then return true end
     for key in pairs(filters) do
         if player.roles[key] ~= false then return true end
@@ -155,10 +162,10 @@ function addon.FilterGroups(groups, wantedRoles, myRoles, excludedClasses)
     return visible
 end
 
-local function CollectPlayers(players, filters, excludedClasses, nearby, others)
+local function CollectPlayers(players, filters, excludedClasses, nearby, others, missing)
     local total, nearbyCount = 0, 0
     for _, player in ipairs(players) do
-        if addon.PlayerMatchesFilters(player, filters, excludedClasses) then
+        if addon.PlayerMatchesFilters(player, filters, excludedClasses, missing) then
             total = total + 1
             if player.rank then nearbyCount = nearbyCount + 1 end
 
@@ -184,13 +191,13 @@ local function SortPlayerBuckets(buckets)
     end
 end
 
-function addon.CountPlayers(players, filters, excludedClasses)
-    return CollectPlayers(players, filters, excludedClasses)
+function addon.CountPlayers(players, filters, excludedClasses, missing)
+    return CollectPlayers(players, filters, excludedClasses, nil, nil, missing)
 end
 
-function addon.GroupPlayers(players, filters, excludedClasses, nearbyOnly)
+function addon.GroupPlayers(players, filters, excludedClasses, nearbyOnly, missing)
     local nearby, others = {}, {}
-    local total, nearbyCount = CollectPlayers(players, filters, excludedClasses, nearby, not nearbyOnly and others or nil)
+    local total, nearbyCount = CollectPlayers(players, filters, excludedClasses, nearby, not nearbyOnly and others or nil, missing)
     SortPlayerBuckets(nearby)
     SortPlayerBuckets(others)
     return nearby, others, total, nearbyCount

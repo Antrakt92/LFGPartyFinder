@@ -19,6 +19,9 @@ local function add(rows)
 end
 
 add([=[
+Missing|Fehlt|Manque|Manca|Faltan|Faltam|Нужны|부족|缺少|缺少
+Missing roles|Fehlende Rollen|Rôles manquants|Ruoli mancanti|Roles que faltan|Funções em falta|Недостающие роли|부족한 역할|缺少的职责|缺少的角色
+Only show players for gray slots. Paused when party roles are unknown.|Nur Spieler für graue Plätze anzeigen. Pausiert bei unbekannten Rollen.|Afficher les joueurs pour les places grises. Filtre suspendu si les rôles sont inconnus.|Mostra solo giocatori per i posti grigi. Filtro sospeso se i ruoli non sono noti.|Solo jugadores para huecos grises. Se pausa si se desconocen los roles.|Só jogadores para vagas em cinza. Pausa se as funções forem desconhecidas.|Показывать только игроков на серые места. Если роли группы неизвестны, фильтр приостановлен.|회색 칸에 맞는 플레이어만 표시합니다. 파티 역할을 알 수 없으면 필터가 일시 중지됩니다.|仅显示符合灰色空位的玩家。队伍职责未知时暂停筛选。|僅顯示符合灰色空位的玩家。隊伍角色未知時暫停篩選。
 Hey! Invited you for %dungeon%. %party% %needed%|Hi! Einladung für %dungeon%. %party% %needed%|Salut ! Je t’ai invité pour %dungeon%. %party% %needed%|Ciao! Ti ho invitato per %dungeon%. %party% %needed%|¡Hola! Te invité para %dungeon%. %party% %needed%|Oi! Convidei você para %dungeon%. %party% %needed%|Привет! Приглашаю в %dungeon%. %party% %needed%|안녕하세요! %dungeon%에 초대했어요. %party% %needed%|你好！邀请你参加 %dungeon%。%party% %needed%|你好！邀請你參加 %dungeon%。%party% %needed%
 Hey! Got room for a level %level% %talents% %class%?|Hi! Noch Platz für %talents% %class% auf Stufe %level%?|Salut ! Une place pour %talents% %class% niveau %level% ?|Ciao! C’è posto per %talents% %class% di livello %level%?|¡Hola! ¿Hay sitio para %talents% %class% de nivel %level%?|Oi! Tem vaga para %talents% %class% de nível %level%?|Привет! Есть место для %talents% %class% %level%-го уровня?|안녕하세요! %level% 레벨 %talents% %class% 자리 있나요?|你好！还有 %level% 级 %talents% %class% 的位置吗？|你好！還有 %level% 級 %talents% %class% 的位置嗎？
 I'm %s.|Ich bin %s.|Je suis %s.|Sono %s.|Soy %s.|Sou %s.|Я %s.|저는 %s입니다.|我是%s。|我是%s。
