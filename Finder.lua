@@ -20,6 +20,7 @@ addon.defaults = {
     showAllLevels = false,
     nearbyOnly = false,
     missingRoles = false,
+    matchSound = false,
     fitsMe = true,
     listingPlaystyle = "FunRelaxed",
     listingVoice = "None",
@@ -507,11 +508,17 @@ function addon.Search(isViewOpen, onInterrupted)
         return false
     end
 
-    local request = { activities = activities, isViewOpen = isViewOpen, onInterrupted = onInterrupted }
+    local languages = SearchLanguageFilter()
+    local scope = { table.concat(ids, ",") }
+    for _, locale in ipairs(addon.searchLocales) do
+        if languages[locale[1]] then scope[#scope + 1] = locale[1] end
+    end
+    local request = { activities = activities, isViewOpen = isViewOpen, onInterrupted = onInterrupted,
+        scope = table.concat(scope, "/") }
     possibleInlineReply = nil
     ResetSearchResults("Searching…")
     pending, callingSearch = request, request
-    local ok, result = pcall(C_LFGList.Search, category, 0, 0, SearchLanguageFilter(), false, nil, ids)
+    local ok, result = pcall(C_LFGList.Search, category, 0, 0, languages, false, nil, ids)
     callingSearch = nil
     if request.blocked then
         pending = nil
@@ -877,11 +884,40 @@ local function StoreResults(players, groups, unavailable)
     addon.searchResultState = unavailable and "unavailable" or "complete"
 end
 
+-- Compare only complete searches. A repaint, member update or change to a
+-- local filter must never start another alert.
+local previousScope, previousKeys, freshKeys
+local function TrackListings(request, players, groups, unavailable)
+    freshKeys = nil
+    if unavailable or request.keepStatus or selectionUncertain then return end
+    local current = {}
+    for _, list in ipairs({players, groups}) do
+        for _, entry in ipairs(list) do
+            local key = addon.ListingKey(entry)
+            if key then
+                current[key] = true
+                if previousScope == request.scope and not previousKeys[key] then
+                    freshKeys = freshKeys or {}
+                    freshKeys[key] = true
+                end
+            end
+        end
+    end
+    previousScope, previousKeys = request.scope, current
+end
+
+function addon.IsNewListing(entry)
+    local received = addon.SearchReceivedAt()
+    return received and freshKeys and GetTime() - received < 15 and freshKeys[addon.ListingKey(entry)] == true
+end
+
 local function ShowResults(request, players, groups, unavailable)
     StoreResults(players, groups, unavailable)
     searchReceivedAt = request.receivedAt
     if not request.keepStatus then addon.status = selectionUncertain and catalogLoadingStatus or nil end
+    TrackListings(request, players, groups, unavailable)
     changed()
+    if freshKeys and addon.db.matchSound and addon.NotifyNewMatch then addon.NotifyNewMatch() end
 end
 
 local function RebuildOwnedResults()

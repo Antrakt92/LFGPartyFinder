@@ -19,6 +19,9 @@ local function add(rows)
 end
 
 add([=[
+New listing|Neuer Eintrag|Nouvelle annonce|Nuovo annuncio|Nuevo anuncio|Novo anúncio|Новое объявление|새 등록|新登记|新登記
+New match sound|Ton bei Treffern|Son des résultats|Suono nuovi risultati|Sonido de resultados|Som de resultados|Звук новых результатов|새 결과 알림음|新结果提示音|新結果提示音
+Play once for new matches on this tab after a refresh.|Ein Ton bei neuen Treffern im aktuellen Tab nach dem Aktualisieren.|Un son si de nouveaux résultats apparaissent dans cet onglet après actualisation.|Un suono per i nuovi risultati di questa scheda dopo un aggiornamento.|Suena una vez al actualizar si hay nuevos resultados en esta pestaña.|Toca uma vez se houver novos resultados nesta aba ao atualizar.|Один сигнал, если после обновления на открытой вкладке появились новые совпадения.|새로 고침 후 이 탭에 새 결과가 있으면 한 번 울립니다.|刷新后当前标签页有新匹配时响一次。|重新整理後目前頁籤有新配對時響一次。
 All styles|Alle Spielstile|Tous les styles|Tutti gli stili|Todos los estilos|Todos os estilos|Все стили|모든 스타일|所有风格|所有風格
 Open roles unknown|Offene Rollen unbekannt|Rôles libres inconnus|Ruoli disponibili sconosciuti|Roles libres desconocidos|Vagas desconhecidas|Свободные роли неизвестны|빈 역할을 알 수 없음|空缺职责未知|空缺角色未知
 Hide until reload|Bis zum Neuladen ausblenden|Masquer jusqu’au rechargement|Nascondi fino alla ricarica|Ocultar hasta recargar|Ocultar até recarregar|Скрыть до перезагрузки интерфейса|UI 재시작까지 숨기기|隐藏至重载界面|隱藏至重載介面

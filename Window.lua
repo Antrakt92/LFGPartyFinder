@@ -429,6 +429,7 @@ local function SetCardTooltip(control, card, action)
             details[#details + 1] = entry.count > 1 and L("Leader: %s", entry.specName) or entry.specName
         end
         if #details > 0 then AddTooltipLine(table.concat(details, " · "), detailColor) end
+        if addon.IsNewListing(entry) then AddTooltipLine(L("New listing"), playstyleColor) end
         if parts.uncertainGroups[entry] then AddTooltipLine(L("Open roles unknown"), dungeonColor) end
 
         local dungeons = entry.listedDungeons or {}
@@ -487,6 +488,11 @@ local function BuildCard(parent, width, group)
     local height = group and groupCardHeight or cardHeight
     card:SetSize(width, height)
     card:SetBackdrop({ bgFile = white, edgeFile = white, edgeSize = 1 })
+    card.fresh = card:CreateTexture(nil, "OVERLAY")
+    card.fresh:SetPoint("TOPLEFT", 2, -1)
+    card.fresh:SetPoint("TOPRIGHT", -actionWidth - 2, -1)
+    card.fresh:SetHeight(2)
+    card.fresh:SetColorTexture(0.35, 1, 0.6, 0.95)
     card:EnableMouse(true)
     CaptureCardPress(card, card)
     card:SetScript("OnMouseUp", function(self, mouseButton, upInside)
@@ -591,6 +597,8 @@ end
 
 local function PaintCard(card, entry, index, fontPadding)
     card.entry = entry
+    card.fresh:SetShown(not not addon.IsNewListing(entry))
+    if card.fresh:IsShown() then parts.freshCards[#parts.freshCards + 1] = card end
     local color = NameColor(entry)
     card.name:SetTextColor(color.r, color.g, color.b)
     SetContentText(card.name, DisplayName(entry))
@@ -731,10 +739,19 @@ local function TickResultStatus(hover, elapsed)
     hover.elapsed = hover.elapsed + elapsed
     if hover.elapsed < 1 then return end
     hover.elapsed = hover.elapsed % 1
+    if #parts.freshCards > 0 and GetTime() - hover.receivedAt >= 15 then
+        for _, card in ipairs(parts.freshCards) do
+            card.fresh:Hide()
+            local owner = Tooltip():GetOwner()
+            if owner == card or owner == card.action then owner:ShowTooltip() end
+        end
+        parts.freshCards = {}
+    end
     UpdateResultStatusText(hover)
 end
 
 local function RenderResults()
+    parts.freshCards = {}
     local count, height = 0, 0
     local columnsShown = 0
     local fontHeight = GameFontHighlightSmall and select(2, GameFontHighlightSmall:GetFont())
@@ -1050,6 +1067,28 @@ local function IsResultsViewVisible()
     return window and window:IsVisible() and (currentView == "players" or currentView == "groups")
 end
 
+function addon.NotifyNewMatch()
+    if not IsResultsViewVisible() or not PlaySound or not SOUNDKIT then return end
+    local sound = SOUNDKIT.MAP_PING or SOUNDKIT.TELL_MESSAGE or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
+    if not sound then return end
+    local function hasNew(entries)
+        for _, entry in ipairs(entries) do
+            if addon.IsNewListing(entry) and not parts.uncertainGroups[entry] and not addon.ContactHistory(entry) then
+                return true
+            end
+        end
+    end
+    if currentView == "groups" then
+        if hasNew(parts.visibleGroups) then pcall(PlaySound, sound) end
+    else
+        for _, buckets in ipairs({parts.nearbyPlayers, parts.otherPlayers}) do
+            for _, entries in pairs(buckets) do
+                if hasNew(entries) then pcall(PlaySound, sound); return end
+            end
+        end
+    end
+end
+
 local function ContinueOpeningSearch()
     if IsResultsViewVisible() then return true end
     addon.openedBefore = nil
@@ -1260,15 +1299,16 @@ local function BuildSettings(parent)
     paintAppearanceChoices()
     paintSample()
 
-    local function checkbox(y, label, detail, click)
+    local function checkbox(y, label, detail, click, column)
         local check = CreateFrame("CheckButton", nil, pane, "UICheckButtonTemplate")
         check:SetSize(25, 25)
-        check:SetPoint("TOPLEFT", 14, -y)
+        check:SetPoint("TOPLEFT", column == 2 and 219 or 14, -y)
         local caption = text(check, label, "GameFontHighlight")
         caption:SetPoint("LEFT", check, "RIGHT", 4, 0)
-        caption:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
+        if column then caption:SetWidth(169)
+        else caption:SetPoint("RIGHT", pane, "RIGHT", -14, 0) end
         caption:SetMaxLines(2)
-        check:SetHitRectInsets(0, -305, 0, 0)
+        check:SetHitRectInsets(0, column and -170 or -305, 0, 0)
         check:SetScript("OnClick", function(self) click(self:GetChecked() == true) end)
         hover(check, label, detail)
         return check
@@ -1279,8 +1319,11 @@ local function BuildSettings(parent)
     selectionHint:SetPoint("TOPLEFT", 44, -144)
     selectionHint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
     local whisper = checkbox(161, "Whisper on invite", "Send the message when you click + on a player.",
-        function(enabled) addon.db.inviteWhisper = enabled end)
+        function(enabled) addon.db.inviteWhisper = enabled end, 1)
     whisper:SetChecked(addon.db.inviteWhisper)
+    local sound = checkbox(161, "New match sound", "Play once for new matches on this tab after a refresh.",
+        function(enabled) addon.db.matchSound = enabled end, 2)
+    sound:SetChecked(addon.db.matchSound)
     local function template(y, key, label, tokens)
         local caption = text(pane, label)
         caption:SetPoint("TOPLEFT", 12, -y)
