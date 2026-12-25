@@ -102,8 +102,9 @@ when Antrakt Fonts is absent or disabled.
 - **Cards.** Hover over a card with a chat icon to read the comment. A check mark
   on **+** indicates a previous action. Hover to see what you did and when.
   Right-click a card to **Hide until reload**. Click the arrow beside the results
-  count to bring back hidden cards. Both the history and hidden list clear when
-  you reload the UI or log out.
+  count to bring back hidden cards. A group can be recognized by its party ID or
+  its leader. Solo listings are tracked separately. Both the history and hidden
+  list clear when you reload the UI or log out.
 - **Listing.** Choose one or more roles and use **List Me** or **List Party**. The flag
   marks a listing as **New Player Friendly**. Listing options include playstyle and
   voice chat. To publish with a comment, type in the WoW field in Settings and use

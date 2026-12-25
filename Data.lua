@@ -117,46 +117,58 @@ function addon.Proximity(activityIDs, area, selected)
     return best, matches, complete and sawActivity
 end
 
--- Search result IDs can be recycled. Never persist character or party identifiers.
-local hidden, contacts = {}, {}
+-- Display history only. A party can change leaders or be listed again with a
+-- different GUID. Never use these aliases to authorize an action or save them.
+local hidden, hiddenCount, contacts = {}, 0, {}
 
-function addon.ListingKey(entry)
+local function ListingKeys(entry)
     local leader = entry.listingLeader or entry.target
     if not leader or entry.own then return end
     if entry.count == 1 then return "player:" .. leader end
-    return entry.partyGUID and "party:" .. entry.partyGUID or "leader:" .. leader
+    return "leader:" .. leader, entry.partyGUID and "party:" .. entry.partyGUID
+end
+
+function addon.LookupListing(index, entry)
+    local key, party = ListingKeys(entry)
+    return key and (index[key] or (party and index[party]))
+end
+
+function addon.RememberListing(index, entry, value)
+    local key, party = ListingKeys(entry)
+    if not key then return false end
+    index[key] = value
+    if party then index[party] = value end
+    return true
 end
 
 function addon.ContactHistory(entry)
-    return contacts[addon.ListingKey(entry)]
+    return addon.LookupListing(contacts, entry)
 end
 
 function addon.RecordContact(entry, action, now)
-    local key = addon.ListingKey(entry)
-    if key then contacts[key] = { action = action, time = now } end
+    addon.RememberListing(contacts, entry, { action = action, time = now })
 end
 
 function addon.IsHidden(entry)
-    return hidden[addon.ListingKey(entry)]
+    return addon.LookupListing(hidden, entry)
 end
 
 function addon.HideListing(entry)
-    local key = addon.ListingKey(entry)
-    if key then hidden[key] = true end
+    if not addon.IsHidden(entry) and addon.RememberListing(hidden, entry, true) then
+        hiddenCount = hiddenCount + 1
+    end
 end
 
 function addon.RestoreHidden()
-    hidden = {}
+    hidden, hiddenCount = {}, 0
 end
 
 function addon.HiddenCount()
-    local count = 0
-    for _ in pairs(hidden) do count = count + 1 end
-    return count
+    return hiddenCount
 end
 
 function addon.PlayerMatchesFilters(player, filters, excludedClasses, missing)
-    if next(hidden) and addon.IsHidden(player) then return false end
+    if hiddenCount > 0 and addon.IsHidden(player) then return false end
     if excludedClasses and excludedClasses[player.class] then return false end
     if missing then
         local manual = next(filters) ~= nil

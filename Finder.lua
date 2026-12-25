@@ -899,13 +899,10 @@ local function TrackListings(request, players, groups, unavailable)
     local current = {}
     for _, list in ipairs({players, groups}) do
         for _, entry in ipairs(list) do
-            local key = addon.ListingKey(entry)
-            if key then
-                current[key] = true
-                if previousScope == request.scope and not previousKeys[key] then
-                    freshKeys = freshKeys or {}
-                    freshKeys[key] = true
-                end
+            if addon.RememberListing(current, entry, true) and previousScope == request.scope
+                and not addon.LookupListing(previousKeys, entry) then
+                freshKeys = freshKeys or {}
+                addon.RememberListing(freshKeys, entry, true)
             end
         end
     end
@@ -914,7 +911,7 @@ end
 
 function addon.IsNewListing(entry)
     local received = addon.SearchReceivedAt()
-    return received and freshKeys and GetTime() - received < 15 and freshKeys[addon.ListingKey(entry)] == true
+    return received and freshKeys and GetTime() - received < 15 and addon.LookupListing(freshKeys, entry) == true
 end
 
 local function ShowResults(request, players, groups, unavailable)
