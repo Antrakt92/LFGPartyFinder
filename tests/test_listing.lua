@@ -1,4 +1,5 @@
 -- Run with Lua 5.1 and pass the addon directory as the first argument.
+GameFontHighlightSmall = { GetFont = function() return "Small.ttf", 10, "" end }
 local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
 local addon, frames, deferred, finderEvents, search, loader = assert(loadfile(fixturePath))(arg[1] or ".")
 
@@ -142,6 +143,22 @@ for _, frame in ipairs(frames) do
 end
 assert(light and pulse and light.mask.texture == "Interface\\CharacterFrame\\TempPortraitAlphaMask")
 assert(light.width == light.height and light.LEFT[2] == 0)
+local caption = assert(submit:GetFontString())
+assert(type(caption.LEFT) == "table" and caption.LEFT[1] >= light.LEFT[1] + light.width + 2,
+    "long translated captions leave room for the status dot")
+local dungeonPicker = assert(find("DropdownButton", "Scarlet Graveyard +1"))
+local rowWidth = searchButton.width + submit.width + dungeonPicker.width
+local partyMeasure
+for _, frame in ipairs(frames) do
+    if frame.kind == "FontString" and frame.label == "List Party" and not frame:IsShown() then partyMeasure = frame end
+end
+assert(partyMeasure)
+function partyMeasure:GetUnboundedStringWidth() return 90 end
+addon.Refresh()
+assert(submit.width >= 90 + 18 and submit.width == searchButton.width)
+assert(submit.width + searchButton.width + dungeonPicker.width == rowWidth)
+partyMeasure.GetUnboundedStringWidth = nil
+addon.Refresh()
 local function redStatus()
     return light:IsVisible() and light.vertexColor[1] > light.vertexColor[2] and not pulse:IsPlaying()
 end

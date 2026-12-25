@@ -188,7 +188,6 @@ local function render(option)
     row.fontString = row:CreateFontString()
     row.AttachTexture = row.CreateTexture
     row.AttachFontString = row.CreateFontString
-    option.GetData = function(self) return self.id end
     option.initializer(row, option)
     for _, frame in ipairs(frames) do
         if frame.kind == "Button" and frame.parent == row then return frame, row end

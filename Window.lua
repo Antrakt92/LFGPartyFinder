@@ -213,6 +213,10 @@ local function StyleMenuFont(option, useBaseline)
         if not label then return end
         originals[frame] = label:GetFontObject()
         label:SetFontObject(menuFont)
+        -- Blizzard measured this row using its original font. The replacement
+        -- can have wider glyphs even when there is plenty of space in the menu.
+        local value = read(label:GetText(), "string")
+        if value then label:SetTextToFit(value) end
     end)
     option:AddResetter(function(frame)
         local original = originals[frame]
@@ -1109,7 +1113,7 @@ function addon.Refresh()
     parts.listingControls:SetShown(showListing)
     parts.myRoles:SetShown(currentView == "groups" or (showListing and grouped == false))
     parts.myRolesLabel:SetText(L(listedSolo and "Listed" or "My roles"))
-    parts.layoutRoleFilters()
+    parts.layoutToolbar()
     for _, role in ipairs(addon.roles) do
         local check = parts.roleChoices[role.key]
         check:SetChecked(roles ~= nil and roles[role.key] == true)
@@ -1460,6 +1464,13 @@ local function BuildListingControls(parent)
         if not ok then listingForm.ShowError(reason) end
     end, toolbarButtonHeight)
     submit:SetPoint("RIGHT", options, "LEFT", -6, 0)
+    local caption = submit:GetFontString()
+    if caption then
+        caption:ClearAllPoints()
+        caption:SetPoint("LEFT", 15, 0)
+        caption:SetPoint("RIGHT", -4, 0)
+        caption:SetWordWrap(false)
+    end
     paintButton(submit, true)
     parts.createListing = submit
     submit:SetMotionScriptsWhileDisabled(true)
@@ -1542,7 +1553,7 @@ local function BuildListingControls(parent)
     end)
 
     local myRoles = CreateFrame("Frame", nil, parent)
-    myRoles:SetSize(144, 27)
+    myRoles:SetSize(148, 27)
     local friendly = iconCheck(controls, { icon = friendlyFlagAtlas }, "New Player Friendly", function(self)
         addon.db.listingNewPlayerFriendly = self:GetChecked() == true
     end, "Welcome players who are new to the dungeon.")
@@ -1551,13 +1562,13 @@ local function BuildListingControls(parent)
     myRoles:SetPoint("RIGHT", friendly, "LEFT", -roleGap, 0)
     parts.myRolesLabel = text(myRoles, "My roles", "GameFontHighlightSmall")
     parts.myRolesLabel:SetPoint("LEFT")
-    parts.myRolesLabel:SetWidth(54)
+    parts.myRolesLabel:SetWidth(62)
     parts.myRolesLabel:SetWordWrap(false)
     for index, role in ipairs(addon.roles) do
         local check = iconCheck(myRoles, role, role.label, function(self)
             addon.SetListingRole(role.key, self:GetChecked() == true)
         end, "Used by Fits me and when listing solo. While listed solo, the checked icons show your current listing roles.")
-        check:SetPoint("LEFT", 56 + (index - 1) * 30, 0)
+        check:SetPoint("LEFT", 64 + (index - 1) * 28, 0)
         parts.roleChoices[role.key] = check
     end
     parts.myRoles = myRoles
@@ -1595,7 +1606,8 @@ local function BuildContents()
     local toolbar = CreateFrame("Frame", nil, header)
     toolbar:SetAllPoints()
     parts.toolbar = toolbar
-    local activity = SearchDropdown(toolbar, "Choose dungeons", 216)
+    local dungeonWidth = 216
+    local activity = SearchDropdown(toolbar, "Choose dungeons", dungeonWidth)
     activity:SetPoint("LEFT", toolbar, "TOPLEFT", 12, -48 - toolbarButtonHeight / 2)
     activity:SetupMenu(function(dropdown, menu)
         parts.dungeonRows = {}
@@ -1669,6 +1681,10 @@ local function BuildContents()
         if accepted or requiresAnotherClick then addon.openedBefore = true end
     end, toolbarButtonHeight)
     paintButton(search, true)
+    -- Reserve the longer label even when solo or already listed. Switching
+    -- party state should not move Search out from under the pointer.
+    local partyCaption = text(toolbar, "List Party", "GameFontHighlightSmall")
+    partyCaption:Hide()
 
     local roleFilter = CreateFrame("Frame", nil, header)
     roleFilter:SetSize(150, 27)
@@ -1784,7 +1800,14 @@ local function BuildContents()
     end)
     parts.styleFilter = styleFilter
     parts.groupFilter = groupFilter
-    parts.layoutRoleFilters = function()
+    parts.layoutToolbar = function()
+        local buttonWidth = math.min(112, math.max(toolbarButtonWidth,
+            math.ceil(MeasuredTextWidth(partyCaption, 0)) + 20))
+        if search:GetWidth() ~= buttonWidth then
+            search:SetWidth(buttonWidth)
+            parts.createListing:SetWidth(buttonWidth)
+            activity:SetWidth(dungeonWidth - 2 * (buttonWidth - toolbarButtonWidth))
+        end
         local width = read(window:GetWidth(), "number")
         local available = (width and width > 0 and width or 454) - roleInset - friendlyInset
             - parts.myRoles:GetWidth() - parts.newPlayerFriendly:GetWidth() - 2 * roleGap
@@ -1988,7 +2011,7 @@ local function BuildContents()
     search:SetPoint("RIGHT", parts.createListing, "LEFT", -8, 0)
     window:HookScript("OnSizeChanged", function()
         LayoutTabs()
-        parts.layoutRoleFilters()
+        parts.layoutToolbar()
         if scroll:IsVisible() then RenderResults() end
     end)
 end

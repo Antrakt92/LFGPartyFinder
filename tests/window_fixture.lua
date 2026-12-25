@@ -156,13 +156,21 @@ function methods:OpenMenu()
     assert(not self:IsMenuOpen(), "never replace an open menu")
     if openMenu then openMenu:CloseMenu() end
     local options = {}
+    local function append(previous, nextHook)
+        if not previous then return nextHook end
+        return function(...)
+            previous(...)
+            return nextHook(...)
+        end
+    end
     local function addOption(_, label, selected, click, data)
         local option = {
             label = label, selected = selected, click = click, id = data,
             SetSelectionIgnored = function(self) self.ignored = true end,
             SetResponse = function(self, response) self.response = response end,
-            AddInitializer = function(self, initializer) self.initializer = initializer end,
-            AddResetter = function(self, resetter) self.resetter = resetter end,
+            AddInitializer = function(self, initializer) self.initializer = append(self.initializer, initializer) end,
+            AddResetter = function(self, resetter) self.resetter = append(self.resetter, resetter) end,
+            GetData = function(self) return self.id end,
             SetOnEnter = function(self, callback) self.enter = callback end,
             SetOnLeave = function(self, callback) self.leave = callback end,
         }

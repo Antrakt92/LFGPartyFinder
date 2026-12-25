@@ -181,6 +181,18 @@ for _, option in ipairs(language.options) do
     if option.label == "Русский" then russian = option; break end
 end
 assert(russian)
+local russianRow = CreateFrame("Frame")
+russianRow.fontString = russianRow:CreateFontString()
+russianRow.fontString:SetText(russian.label)
+function russianRow.fontString:SetFontObject(font) self.activeFace = font end
+function russianRow.fontString:SetTextToFit(value)
+    assert(value == russian.label)
+    self.sizedFace = self.activeFace
+end
+russian.initializer(russianRow, russian)
+assert(russianRow.fontString.sizedFace and russianRow.fontString.sizedFace == russianRow.fontString.activeFace,
+    "measure the menu text after switching to the multilingual face")
+russian.resetter(russianRow)
 local savedMessage = addon.ListingMessage("inviteText")
 russian.enter()
 assert(addon.Translate("Settings") == "设置")
