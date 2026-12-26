@@ -127,31 +127,34 @@ function addon.CreateListingForm(ui)
         RestoreDeferredComposer()
     end
 
-    local function NativeDraftMatches(listing, data, allowUnreadable)
+    local function NativeDraftMatches(listing, data, allowUnreadable, partialCount)
         local complete = true
         local function differs(actual, expected)
             if actual == nil then complete = false end
             return actual ~= expected and (not allowUnreadable or actual ~= nil)
         end
-        local view = listing.ActivityView
-        local friendly = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
-        local friendlyEnabled
-        if friendly then friendlyEnabled = read(friendly:GetChecked(), "boolean") end
+        local count = partialCount or #data.activityIDs
         if differs(read(listing:GetCategorySelection(), "number"), addon.dungeonCategory)
-            or differs(read(view.generalPlaystyle, "number"), data.generalPlaystyle)
-            or differs(read(listing.voiceMode, "number"), data.voiceMode)
-            or differs(read(listing.selectedActivities, "number"), #data.activityIDs)
-            or differs(friendlyEnabled, data.newPlayerFriendly) then return false end
-        for _, id in ipairs(data.activityIDs) do
-            if differs(read(listing:IsActivitySelected(id), "boolean"), true) then return false end
+            or differs(read(listing.selectedActivities, "number"), count) then return false end
+        if not partialCount then
+            local view = listing.ActivityView
+            local friendly = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
+            local friendlyEnabled
+            if friendly then friendlyEnabled = read(friendly:GetChecked(), "boolean") end
+            if differs(read(view.generalPlaystyle, "number"), data.generalPlaystyle)
+                or differs(read(listing.voiceMode, "number"), data.voiceMode)
+                or differs(friendlyEnabled, data.newPlayerFriendly) then return false end
+        end
+        for i = 1, count do
+            if differs(read(listing:IsActivitySelected(data.activityIDs[i]), "boolean"), true) then return false end
         end
         if allowUnreadable then
             for key, selected in pairs(read(listing.activities, "table") or {}) do
                 local id = read(key, "number")
                 if id and read(selected, "boolean") == true then
                     local expected = false
-                    for _, draftID in ipairs(data.activityIDs) do
-                        if id == draftID then expected = true; break end
+                    for i = 1, count do
+                        if id == data.activityIDs[i] then expected = true; break end
                     end
                     if not expected then return false end
                 end
@@ -191,12 +194,20 @@ function addon.CreateListingForm(ui)
             and draft.listing.PostButton == composer.frames[2].frame
     end
 
+    local function NativeDraftContextMatches(draft)
+        local grouped, active = addon.ListingState()
+        local matches, readable = NativeDraftMatches(draft.listing, draft.data, true)
+        local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
+        if not matches or not rolesMatch or active == true or (grouped ~= nil and grouped ~= draft.grouped) then
+            return false
+        end
+        if grouped == draft.grouped and active == false and readable and rolesReadable
+            and addon.CanCreateListing(draft.activities, true) then return true end
+    end
+
     local function RecoverNativeDraftComment(draft)
         if not draft or not draft.unreadableUserEdit or draft.postAttempted then return end
-        if not IsCurrentEditor(draft.listing, draft.edit) then return end
-        local grouped = addon.ListingState()
-        if grouped ~= draft.grouped or not addon.CanCreateListing(draft.activities, true)
-            or not NativeDraftMatches(draft.listing, draft.data) or not NativeDraftRolesMatch(draft.roles) then return end
+        if not IsCurrentEditor(draft.listing, draft.edit) or not NativeDraftContextMatches(draft) then return end
         local value = addon.NativeListingComment()
         if value == nil then return end
         draft.unreadableUserEdit = nil
@@ -205,32 +216,26 @@ function addon.CreateListingForm(ui)
         return value
     end
 
-    local function RestoreNativeDraftOptions(listing, before, applied)
-        local view = listing.ActivityView
-        if not applied or read(view.generalPlaystyle, "number") == applied.generalPlaystyle then
-            LFGListingActivityView_OnPlayStyleSelectedInternal(view, before.playstyle)
-            if view.PlayStyleDropdown then view.PlayStyleDropdown:GenerateMenu() end
-        end
-        if not applied or read(listing.voiceMode, "number") == applied.voiceMode then
-            listing.voiceMode = before.voice
-            if view.VoiceChatDropdown then view.VoiceChatDropdown:GenerateMenu() end
-        end
-        local friendly = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
-        if friendly and before.friendly ~= nil
-            and (not applied or read(friendly:GetChecked(), "boolean") == applied.newPlayerFriendly) then
-            friendly:SetChecked(before.friendly)
-        end
-    end
-
+    -- A different draft (nil) ends cleanup. Incomplete reads (false) defer it.
     local function ReadNativeDraftRestoreState(draft)
         local listing = draft.listing
-        if not IsCurrentEditor(listing, draft.edit) then return end
+        if not IsCurrentEditor(listing, draft.edit) or (nativeDraft and nativeDraft ~= draft) then return end
+        if InCombatLockdown() then return false end
         local grouped, active, waiting = addon.ListingState()
         -- A newer accepted post owns the native form even before its active entry arrives.
         if waiting or active == true or (grouped ~= nil and grouped ~= draft.grouped) then return end
         local complete = active ~= nil and grouped ~= nil and not addon.HasUnreadableListingRoleDraft(draft.roleChange)
         local rawCategory = listing:GetCategorySelection()
         local category = read(rawCategory, "number")
+        if draft.emptyForm then
+            local selected = read(listing:IsAnyActivitySelected(), "boolean")
+            local comment = addon.NativeListingComment()
+            local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
+            if not rolesMatch or selected or (comment and comment ~= "")
+                or (canaccessvalue(rawCategory) and rawCategory ~= draft.emptyForm.category) then return end
+            return complete and rolesReadable and canaccessvalue(rawCategory) and selected == false and comment == "",
+                category, comment
+        end
         if category and category ~= addon.dungeonCategory then return end
         local clearedCategory = canaccessvalue(rawCategory) and rawCategory == nil
         if clearedCategory then
@@ -242,11 +247,15 @@ function addon.CreateListingForm(ui)
         elseif not category then
             complete = false
         end
-        if draft.prepared and category then
-            local matches, optionsReadable = NativeDraftMatches(listing, draft.data, true)
-            local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
-            if not matches or not rolesMatch then return end
-            complete = complete and optionsReadable and rolesReadable
+        if (draft.prepared or draft.partialCount) and category then
+            local matches, optionsReadable = NativeDraftMatches(listing, draft.data, true, draft.partialCount)
+            if not matches then return end
+            complete = complete and optionsReadable
+            if draft.prepared then
+                local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
+                if not rolesMatch then return end
+                complete = complete and rolesReadable
+            end
         end
         local comment = addon.NativeListingComment()
         if comment ~= nil and comment ~= draft.text
@@ -257,36 +266,79 @@ function addon.CreateListingForm(ui)
         return complete and comment ~= nil, category, comment
     end
 
+    local function RestoreNativeDraftOptions(draft)
+        local listing, before, empty = draft.listing, draft.original, draft.emptyForm
+        local ready = ReadNativeDraftRestoreState(draft)
+        if not ready then return ready == nil end
+        if empty.category and before.category ~= empty.category then
+            empty.category = before.category
+            if before.category then listing:SetCategorySelection(before.category) else listing:ClearCategorySelection() end
+            ready = ReadNativeDraftRestoreState(draft)
+            if not ready then return ready == nil end
+        end
+        local view, applied = listing.ActivityView, empty.applied
+        if not applied or read(view.generalPlaystyle, "number") == applied.generalPlaystyle then
+            LFGListingActivityView_OnPlayStyleSelectedInternal(view, before.playstyle)
+            if view.PlayStyleDropdown then view.PlayStyleDropdown:GenerateMenu() end
+            ready = ReadNativeDraftRestoreState(draft)
+            if not ready then return ready == nil end
+        end
+        if not applied or read(listing.voiceMode, "number") == applied.voiceMode then
+            listing.voiceMode = before.voice
+            if view.VoiceChatDropdown then
+                view.VoiceChatDropdown:GenerateMenu()
+                ready = ReadNativeDraftRestoreState(draft)
+                if not ready then return ready == nil end
+            end
+        end
+        local friendly = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
+        if friendly and before.friendly ~= nil
+            and (not applied or read(friendly:GetChecked(), "boolean") == applied.newPlayerFriendly) then
+            friendly:SetChecked(before.friendly)
+        end
+        return true
+    end
+
     local function RestoreNativeDraft(draft, category, comment)
         local listing, before = draft.listing, draft.original
+        if draft.emptyForm then return RestoreNativeDraftOptions(draft) end
+        -- Native setters can synchronously load a different draft before the next write.
+        local ready
         if comment ~= "" then
             -- A clear can affect the edit box even if the operation refuses or the readback is delayed.
             draft.clearAttempted = true
             local cleared, result = pcall(C_LFGList.ClearCreationTextFields)
             if not cleared or read(result, "boolean") == false or addon.NativeListingComment() ~= "" then return false end
+            draft.text = ""
+            ready, category = ReadNativeDraftRestoreState(draft)
+            if not ready then return ready == nil end
         end
-        local restored, unreadable = addon.RestoreListingRoleDraft(draft.roleChange)
-        if restored == false or unreadable then return false end
+        if draft.roleChange then
+            local restored, unreadable = addon.RestoreListingRoleDraft(draft.roleChange)
+            if restored == false or unreadable then return false end
+            if restored then draft.roles = draft.roleChange.prior end
+            draft.roleChange = nil
+            ready, category = ReadNativeDraftRestoreState(draft)
+            if not ready then return ready == nil end
+        end
         if not category then
             -- Blizzard can discard the selection table without releasing its count.
             if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then
                 listing.selectedActivities = before.count
                 listing:SetDirty(false)
-                RestoreNativeDraftOptions(listing, before, draft.data)
+                draft.emptyForm = { applied = draft.data }
+                return RestoreNativeDraftOptions(draft)
             end
             return true
         end
         -- Stock checks each selected activity while dirty, even when we are
         -- removing an activity that has just disappeared from the catalog.
         listing:SetDirty(false)
+        ready, category = ReadNativeDraftRestoreState(draft)
+        if not ready or not category then return ready == nil end
         listing:SetAllActivities(false)
-        if before.category and before.category ~= category then
-            listing:SetCategorySelection(before.category)
-        elseif not before.category then
-            listing:ClearCategorySelection()
-        end
-        RestoreNativeDraftOptions(listing, before)
-        return true
+        draft.emptyForm = { category = category }
+        return RestoreNativeDraftOptions(draft)
     end
 
     local function AvailableNativeCategoryActivities(category, group)
@@ -337,6 +389,8 @@ function addon.CreateListingForm(ui)
             if complete and (not category or CanRestoreNativeCategory(draft.original.category))
                 and RestoreNativeDraft(draft, category, comment) then return end
         end
+        -- After a gap restore only options that still have our values.
+        if draft.emptyForm then draft.emptyForm.applied = draft.data end
         deferredNativeDraft = draft
     end
 
@@ -475,6 +529,19 @@ function addon.CreateListingForm(ui)
                 local value = addon.NativeListingComment()
                 addon.ObserveNativeListingComment(self, true, value)
                 if not draft or draft.listing ~= current or not current.ActivityView:IsVisible() then return end
+                if inlineComposer and not NativeDraftMatches(current, draft.data, true) then
+                    RefreshCommentEditor()
+                    return
+                end
+                -- After handoff WoW can reuse this field for an unrelated listing.
+                if not inlineComposer then
+                    local matches = NativeDraftContextMatches(draft)
+                    if not matches then
+                        draft.unreadableUserEdit = nil
+                        if matches == false then nativeDraft = nil end
+                        return
+                    end
+                end
                 local _, active = addon.ListingState()
                 if active ~= false then addon.EndNativeDraft(); return end
                 draft.unreadableUserEdit = value == nil or nil
@@ -611,25 +678,62 @@ function addon.CreateListingForm(ui)
             if conflictingDraft() then return end
             draft.original = nil
         else
+            -- A stock callback can replace the listing between any two writes.
+            -- Only the prefix of activities already set by this attempt is ours.
+            draft.roles = nil -- The original roles are still in effect until SetRoles succeeds.
+            local placed, attempting = 0, nil
+            local function ownedSelectionCount()
+                local count = read(listing.selectedActivities, "number")
+                if count and (count == placed or count == attempting) and not controlsChanged()
+                    and addon.NativeListingComment() == "" and NativeDraftMatches(listing, data, false, count) then
+                    return count
+                end
+            end
+            local function canContinue()
+                return ownedSelectionCount() ~= nil and addon.ListingState() == grouped and addon.CanCreateListing(activities, true)
+            end
             local ok, prepared = pcall(function()
                 listing:SetCategorySelection(addon.dungeonCategory)
+                if not canContinue() then return false end
                 if grouped == false then
                     local rolesApplied
                     rolesApplied, draft.roleChange = addon.ApplyListingRoleDraft(roles, true)
                     if not rolesApplied then return false end
+                    draft.roles = roles
+                    if not canContinue() then return false end
                     listing:LoadSoloRoles()
+                    if not canContinue() then return false end
                 end
                 listing:SetAllActivities(false)
-                for _, id in ipairs(data.activityIDs) do listing:SetActivity(id, true, true, true) end
+                if not canContinue() then return false end
+                for i, id in ipairs(data.activityIDs) do
+                    -- The native setter updates the selection before refreshing the
+                    -- Post button. A late catalog failure can interrupt that refresh.
+                    attempting = i
+                    listing:SetActivity(id, true, true, true)
+                    placed, attempting = i, nil
+                    if not canContinue() then return false end
+                end
                 LFGListingActivityView_OnPlayStyleSelectedInternal(view, data.generalPlaystyle)
-                if view.PlayStyleDropdown then view.PlayStyleDropdown:GenerateMenu() end
+                if not canContinue() then return false end
+                if view.PlayStyleDropdown then
+                    view.PlayStyleDropdown:GenerateMenu()
+                    if not canContinue() then return false end
+                end
                 listing.voiceMode = data.voiceMode
-                if friendlyButton then friendlyButton:SetChecked(data.newPlayerFriendly) end
+                if friendlyButton then
+                    friendlyButton:SetChecked(data.newPlayerFriendly)
+                    if not canContinue() then return false end
+                end
                 if view.VoiceChatDropdown then view.VoiceChatDropdown:GenerateMenu() end
-                return NativeDraftMatches(listing, data) and NativeDraftRolesMatch(draft.roles)
+                return canContinue() and NativeDraftMatches(listing, data) and NativeDraftRolesMatch(draft.roles)
             end)
             if not ok or not prepared then
-                pcall(ReleaseNativeDraft, draft)
+                local readable, count = pcall(ownedSelectionCount)
+                if readable and count then
+                    draft.partialCount = count
+                    pcall(ReleaseNativeDraft, draft)
+                end
                 SetCommentHint("WoW could not prepare the listing form.")
                 parts.commentFallback:Show()
                 return

@@ -7,7 +7,7 @@ local backgroundSearchBlocked, possibleInlineReply
 local ProcessSearchCompletion, searchEvents, searchReceivedAt, deferredOwnedCompletions
 -- The live service can return successful dungeon searches well after six seconds.
 local searchTimeout, searchDrainGrace = 30, 1
-local listingPending, uncertainCreate, deferredQuickRoleRestore
+local listingPending, preparingListing, uncertainCreate, deferredQuickRoleRestore
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
 local listingRoleRevision, listingFailureRevision = 0, 0
 local cardAttempt
@@ -1413,6 +1413,7 @@ if type(C_LFGList.RemoveListing) == "function" then
 end
 
 function addon.CreateListing()
+    if preparingListing then return false, "A listing is already active or being created." end
     local activities, _, catalogComplete = addon.SelectedActivities()
     local allowed, reason, detail = addon.CanCreateListing(activities, catalogComplete)
     if not allowed then return false, detail and L(reason, detail) or reason end
@@ -1424,8 +1425,8 @@ function addon.CreateListing()
     local listing = LFGListingFrame
     local edit = NativeListingEdit()
     local draft = addon.NativeListingComment()
-    if edit and draft ~= "" then
-        local reviewDraft = "Review the open Blizzard listing draft before listing."
+    local reviewDraft = "Review the open Blizzard listing draft before listing."
+    if listing and draft ~= "" then
         if draft == nil then return false, reviewDraft end
         -- Stock can recompute dirty on reopening, and still show posted text after Unlist.
         local source = nativeCommentOwner == edit and nativeCommentSource
@@ -1438,20 +1439,56 @@ function addon.CreateListing()
         end
     end
     local data = addon.ListingData(activities)
+    local selection = ActivitySetKey(activities)
     local grouped = addon.ListingState()
+    local roles = not grouped and addon.ListingRoles()
+    -- Both native writes may synchronously run callbacks that change the draft,
+    -- the selected dungeons or who is allowed to list the party.
+    local function conflict(expected)
+        if listing ~= LFGListingFrame or edit ~= NativeListingEdit()
+            or addon.NativeListingComment() ~= expected then return reviewDraft end
+        local changedSelection = "Listing selections changed."
+        if grouped ~= addon.ListingState() then return changedSelection end
+        if roles then
+            local native = addon.NativeListingRoles()
+            if (native and not addon.ListingRolesMatch(native, roles))
+                or not addon.ListingRolesMatch(roles, addon.ListingRoles()) then return changedSelection end
+        end
+        local current, _, complete = addon.SelectedActivities()
+        local ready, message, value = addon.CanCreateListing(current, complete)
+        if not ready then return value and L(message, value) or message end
+        local options = addon.ListingData(current)
+        if ActivitySetKey(current) ~= selection or options.generalPlaystyle ~= data.generalPlaystyle
+            or options.voiceMode ~= data.voiceMode or options.newPlayerFriendly ~= data.newPlayerFriendly then
+            return changedSelection
+        end
+    end
     local roleChange
-    if grouped == false then
+    if roles then
         local applied
-        applied, roleChange = addon.ApplyListingRoleDraft(addon.ListingRoles())
+        preparingListing = {}
+        applied, roleChange = addon.ApplyListingRoleDraft(roles)
+        local refused = preparingListing.blocked
+        preparingListing = nil
         if not applied then
             return false, "Choose at least one role the game accepts."
         end
+        local issue = refused and listingRefusedMessage or conflict(draft)
+        if issue then
+            RestoreQuickListingRoles(roleChange)
+            return false, issue
+        end
     end
+    preparingListing = {}
     local cleared, result = pcall(clear)
-    local comment = cleared and addon.NativeListingComment()
-    if not cleared or read(result, "boolean") == false or (edit and comment ~= "") then
+    local refused = preparingListing.blocked
+    preparingListing = nil
+    local clearFailed = refused or not cleared or read(result, "boolean") == false
+    local issue = clearFailed and "WoW could not clear the listing text. Open the comment form to review it."
+        or conflict(edit and "" or nil)
+    if issue then
         RestoreQuickListingRoles(roleChange)
-        return false, "WoW could not clear the listing text. Open the comment form to review it."
+        return false, issue
     end
     if not RequestListingChange("create", create, roleChange, data) then
         return false, listingRefusedMessage
@@ -1672,6 +1709,10 @@ events:SetScript("OnEvent", function(_, event, ...)
         if read((...), "string") ~= addonName then return end
         if cardAttempt then
             cardAttempt.blocked = true
+        elseif preparingListing then
+            preparingListing.blocked = true
+        elseif listingPending and listingPending.dispatching then
+            listingPending.failed = true
         elseif callingSearch then
             callingSearch.blocked = true
             backgroundSearchBlocked = true

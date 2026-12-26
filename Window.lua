@@ -1484,9 +1484,12 @@ local function BuildListingControls(parent)
     options:SetSize(28, toolbarButtonHeight)
     options.Icon:SetSize(16, 16)
     options.Icon:SetPoint("CENTER")
+    local pressed
     local submit = button(controls, "List Me", toolbarButtonWidth, function()
-        local _, active, waiting = addon.ListingState()
-        if waiting then return end
+        local intent = pressed
+        pressed = nil
+        local grouped, active, waiting = addon.ListingState()
+        if waiting or (intent and (intent.waiting or intent.active ~= active or intent.grouped ~= grouped)) then return end
         if active == true then
             local ok, reason = addon.RemoveListing()
             if not ok then listingForm.ShowError(reason) end
@@ -1495,6 +1498,11 @@ local function BuildListingControls(parent)
         local ok, reason = addon.CreateListing()
         if not ok then listingForm.ShowError(reason) end
     end, toolbarButtonHeight)
+    submit:SetScript("OnMouseDown", function(_, key)
+        if key ~= "LeftButton" then return end
+        local grouped, active, waiting = addon.ListingState()
+        pressed = { grouped = grouped, active = active, waiting = waiting }
+    end)
     submit:SetPoint("RIGHT", options, "LEFT", -6, 0)
     local caption = submit:GetFontString()
     if caption then

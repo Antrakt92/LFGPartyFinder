@@ -466,6 +466,18 @@ assert(select(3, addon.ListingState()), "an unowned inactive update does not rel
 C_LFGList.CreateListing = publish
 active = true
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+do
+    local remove = C_LFGList.removeListingMock
+    for _, event in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+        C_LFGList.removeListingMock = function()
+            finderEvents.scripts.OnEvent(finderEvents, event, "PartyFinderForever", "C_LFGList.RemoveListing()")
+        end
+        local ok, reason = addon.RemoveListing()
+        assert(ok == false and reason and not select(3, addon.ListingState()) and submit.enabled and greenStatus(),
+            "an in-call protection refusal must not start a removal wait: " .. event)
+    end
+    C_LFGList.removeListingMock = remove
+end
 rejectRemoval = true
 submit.scripts.OnClick(submit)
 assert(listingError and removals == 1 and submit.enabled and greenStatus())
@@ -910,6 +922,15 @@ LFGListingFrame:SetDirty(false)
 cleared = false
 assert(not addon.CreateListing() and not cleared and nativeComment == "Unrelated Blizzard draft",
     "reopening the stock form preserves newly typed comments even when its dirty flag resets")
+do
+    local writes = roleWrites
+    nativeView.Comment = {}
+    local accepted, reason = addon.CreateListing()
+    nativeView.Comment = actualComment
+    assert(accepted == false and reason and not cleared and roleWrites == writes and #publications == directPublications
+        and nativeComment == "Unrelated Blizzard draft",
+        "a temporarily missing native editor must not turn a typed comment into a blank quick listing")
+end
 assert(not addon.db.listingComment, "typing in the stock form does not replace the addon draft")
 LFGListingFrame:SetActivity(5, true)
 local writesBeforeSettings = roleWrites
@@ -941,6 +962,85 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assert(find("Button", "Open comment field"), "the comment form becomes available when the catalog recovers")
 find("Button", "Players").scripts.OnClick()
 
+do
+    local before = removals
+    for _, state in ipairs({ true, false }) do
+        assert(submit.enabled and submit.label == (state and "List Me" or "Unlist"))
+        if submit.scripts.OnMouseDown then submit.scripts.OnMouseDown(submit, "LeftButton") end
+        active = state
+        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+        submit.scripts.OnClick(submit, "LeftButton")
+        assert(removals == before and #publications == directPublications and not select(3, addon.ListingState()),
+            "a held listing button cannot switch between publishing and unlisting on release")
+    end
+end
+
+do
+    local setRoles, clearFields = C_LFGListRoles.SetRoles, C_LFGList.ClearCreationTextFields
+    for _, stage in ipairs({ "roles", "clear" }) do
+        for _, change in ipairs({ "draft", "permissions", "active", "roles", "blocked", "preferences" }) do
+            local voice = addon.db.listingVoice
+            local function interrupt()
+                if change == "draft" then
+                    nativeComment = "New Blizzard draft"
+                    commentChanged(edit, true)
+                    LFGListingFrame:SetDirty(true)
+                elseif change == "permissions" then
+                    grouped, leader = true, false
+                    finderEvents.scripts.OnEvent(finderEvents, "GROUP_ROSTER_UPDATE")
+                elseif change == "roles" then
+                    setRoles({ tank = false, healer = false, dps = true }, false)
+                elseif change == "blocked" then
+                    finderEvents.scripts.OnEvent(finderEvents, "ADDON_ACTION_BLOCKED", "PartyFinderForever", "UNKNOWN()")
+                elseif change == "preferences" then
+                    addon.db.listingVoice = voice == "Custom" and "None" or "Custom"
+                else
+                    active = true
+                    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+                end
+            end
+            cleared = false
+            C_LFGListRoles.SetRoles = function(selection, limit)
+                local ok = setRoles(selection, limit)
+                if stage == "roles" and selection.tank then interrupt() end
+                return ok
+            end
+            C_LFGList.ClearCreationTextFields = function()
+                clearFields()
+                if stage == "clear" then interrupt() end
+            end
+            local accepted, reason = addon.CreateListing()
+            assert(accepted == false and reason and #publications == directPublications and not select(3, addon.ListingState()),
+                "quick listing must recheck " .. change .. " after " .. stage)
+            assert(cleared == (stage == "clear"), "a superseded role change must not clear the stock fields")
+            if change == "draft" then assert(nativeComment == "New Blizzard draft") end
+            if change == "roles" then assert(nativeRoles.dps, "a more recent role choice survives") end
+            addon.db.listingVoice = voice
+            C_LFGListRoles.SetRoles, C_LFGList.ClearCreationTextFields = setRoles, clearFields
+            active, grouped, leader, nativeComment = false, false, true, ""
+            LFGListingFrame:SetDirty(false)
+            setRoles({ tank = false, healer = true, dps = false }, false)
+        end
+    end
+end
+
+do
+    local clear, publish = C_LFGList.ClearCreationTextFields, C_LFGList.CreateListing
+    local first = C_LFGList.GetActivityInfoTable(1)
+    local oldOrder, sent = first.orderIndex
+    C_LFGList.ClearCreationTextFields = function()
+        clear()
+        first.orderIndex = 1
+        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+        assert(addon.SelectedActivities()[1].id == 3)
+    end
+    C_LFGList.CreateListing = function(data) sent = data.activityIDs; return false end
+    addon.CreateListing()
+    assert(sent and #sent == 2 and sent[1] == 1 and sent[2] == 3,
+        "resorting the same dungeons must not cancel a valid submit or change the outgoing order")
+    first.orderIndex = oldOrder
+    C_LFGList.ClearCreationTextFields, C_LFGList.CreateListing = clear, publish
+end
 for _, missing in ipairs({ "view", "comment", "edit", "incomplete edit", "edit hook", "post hook", "post" }) do
     local writes = roleWrites
     if missing == "view" then LFGListingFrame.ActivityView = nil
@@ -1152,6 +1252,52 @@ assert(nativeRoles.healer and not nativeRoles.tank and style == nil
 
 grouped, leader, enforceStockActivityReads = true, true, true
 local getAvailable = C_LFGList.GetAvailableActivities
+for _, replace in ipairs({ true, false }) do
+    local original = LFGListingFrame.SetActivity
+    LFGListingFrame.SetActivity = function(self, ...)
+        LFGListingFrame.SetActivity = original
+        original(self, ...)
+        active = nil
+    end
+    settings.scripts.OnClick()
+    assertRestored()
+    if replace then
+        LFGListingFrame:SetAllActivities(false)
+        LFGListingFrame:SetActivity(2, true)
+    end
+    active = false
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    find("Button", "Players").scripts.OnClick()
+    if replace then
+        assert(nativeCategory == addon.dungeonCategory and #nativeActivities == 1 and nativeActivities[1] == 2
+            and LFGListingFrame.dirty, "a deferred partial rollback must recognize a different selection of the same size")
+        LFGListingFrame:SetAllActivities(false)
+        LFGListingFrame:ClearCategorySelection()
+        LFGListingFrame:SetDirty(false)
+    else
+        assert(nativeCategory == nil and LFGListingFrame.selectedActivities == 0,
+            "a deferred partial rollback still releases an unchanged selection")
+    end
+end
+do
+    local original = LFGListingFrame.SetActivity
+    LFGListingFrame.SetActivity = function(self, id, ...)
+        if id == 3 then partialDungeons = true end
+        return original(self, id, ...)
+    end
+    settings.scripts.OnClick()
+    assertRestored()
+    partialDungeons = false
+    LFGListingFrame.SetActivity = original
+    find("Button", "Players").scripts.OnClick()
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assert(nativeCategory == nil and LFGListingFrame.selectedActivities == 0 and not LFGListingFrame.dirty,
+        "a setter can update its selection before failing to read the new dungeon")
+    settings.scripts.OnClick()
+    assertInline()
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+end
 for _, withdrawn in ipairs({ false, true }) do
     settings.scripts.OnClick()
     assertInline()
@@ -1734,6 +1880,149 @@ do
     finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
     assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank,
         "a later event retries role restoration before releasing the borrowed category")
+end
+-- Native callbacks can load a different selection at any point in setup,
+-- even when the borrowed field is still empty and the category is unchanged.
+do
+    local original = C_LFGListRoles.SetRoles
+    C_LFGListRoles.SetRoles = function() return false end
+    settings.scripts.OnClick()
+    assertRestored()
+    C_LFGListRoles.SetRoles = original
+    find("Button", "Players").scripts.OnClick()
+    assert(nativeCategory == nil and nativeRoles.healer and not nativeRoles.tank,
+        "a denied role change must release the borrowed category without expecting the declined roles")
+end
+for _, step in ipairs({
+    { LFGListingFrame, "SetCategorySelection" }, { C_LFGListRoles, "SetRoles" },
+    { LFGListingFrame, "LoadSoloRoles" }, { LFGListingFrame, "SetAllActivities" },
+    { LFGListingFrame, "SetActivity" }, { _G, "LFGListingActivityView_OnPlayStyleSelectedInternal" },
+    { LFGListingFrame.NewPlayerFriendlyButton.CheckButton, "SetChecked" },
+}) do
+    local owner, method = unpack(step)
+    local original = owner[method]
+    local oldVoice, oldFriendly = LFGListingFrame.voiceMode, nativeView.friendly
+    owner[method] = function(...)
+        owner[method] = original
+        local result = original(...)
+        LFGListingFrame:SetAllActivities(false)
+        LFGListingFrame:SetActivity(5, true)
+        LFGListingFrame.voiceMode = Enum.LFGEntryVoiceMode.Custom
+        nativeView.friendly = true
+        return result
+    end
+    settings.scripts.OnClick()
+    assertRestored()
+    find("Button", "Players").scripts.OnClick()
+    assert(nativeCategory == addon.dungeonCategory and #nativeActivities == 1 and nativeActivities[1] == 5
+        and LFGListingFrame.dirty and nativeView.friendly and LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Custom,
+        "preparation must leave the new stock draft intact after " .. method)
+    LFGListingFrame.voiceMode, nativeView.friendly = oldVoice, oldFriendly
+    resetDraftAfterRefresh()
+end
+for _, step in ipairs({
+    { C_LFGList, "ClearCreationTextFields" }, { C_LFGListRoles, "SetRoles" },
+    { LFGListingFrame, "SetDirty" }, { LFGListingFrame, "SetAllActivities" },
+    { LFGListingFrame, "ClearCategorySelection" }, { _G, "LFGListingActivityView_OnPlayStyleSelectedInternal" },
+}) do
+    local oldVoice, oldFriendly = LFGListingFrame.voiceMode, nativeView.friendly
+    settings.scripts.OnClick()
+    assertInline()
+    nativeComment = "Draft before a stock refresh"
+    commentChanged(edit, true)
+    local owner, method = unpack(step)
+    local original = owner[method]
+    local newCategory = (method == "ClearCategorySelection" or owner == _G) and 9 or addon.dungeonCategory
+    owner[method] = function(...)
+        owner[method] = original
+        local result = original(...)
+        LFGListingFrame:SetAllActivities(false)
+        if newCategory ~= addon.dungeonCategory then
+            LFGListingFrame:SetCategorySelection(newCategory)
+            LFGListingFrame.voiceMode = Enum.LFGEntryVoiceMode.Custom
+            nativeView.friendly = true
+        end
+        LFGListingFrame:SetActivity(5, true)
+        if method ~= "ClearCreationTextFields" then
+            nativeComment = "New stock draft"
+            commentChanged(edit, true)
+        end
+        return result
+    end
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+    addon.Refresh()
+    assert(nativeCategory == newCategory and #nativeActivities == 1 and nativeActivities[1] == 5
+        and LFGListingFrame.dirty and addon.db.listingComment == "Draft before a stock refresh",
+        "restoration must leave a replacement stock selection intact after " .. method)
+    if method == "ClearCreationTextFields" then
+        assert(nativeRoles.tank, "a replacement draft owns the native roles before rollback")
+    else
+        assert(nativeComment == "New stock draft")
+    end
+    if newCategory == 9 then
+        assert(LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Custom and nativeView.friendly,
+            "restoration must not overwrite options on a different listing after " .. method)
+    end
+    nativeComment, LFGListingFrame.voiceMode, nativeView.friendly = "", oldVoice, oldFriendly
+    resetDraftAfterRefresh()
+end
+for _, method in ipairs({ "SetAllActivities", "ClearCategorySelection" }) do
+    local oldVoice, oldFriendly = LFGListingFrame.voiceMode, nativeView.friendly
+    LFGListingFrame.voiceMode, nativeView.friendly = Enum.LFGEntryVoiceMode.Custom, true
+    settings.scripts.OnClick()
+    assertInline()
+    nativeComment = "Draft before a delayed listing status"
+    commentChanged(edit, true)
+    local original, hasEntry = LFGListingFrame[method], C_LFGList.HasActiveEntryInfo
+    LFGListingFrame[method] = function(...)
+        LFGListingFrame[method] = original
+        original(...)
+        C_LFGList.HasActiveEntryInfo = function() end
+    end
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+    assert(not nativeView.friendly, "restoring options waits for the active listing status")
+    C_LFGList.HasActiveEntryInfo = hasEntry
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    addon.Refresh()
+    assert(not nativeCategory and LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Custom and nativeView.friendly,
+        "a late status read must finish the same restoration after " .. method)
+    LFGListingFrame.voiceMode, nativeView.friendly = oldVoice, oldFriendly
+end
+for _, replacement in ipairs({ "category", "activity", "inline category" }) do
+    local inline = replacement == "inline category"
+    settings.scripts.OnClick()
+    assertInline()
+    if not inline then find("Button", "Open Blizzard form").scripts.OnClick() end
+    nativeComment = "My dungeon listing"
+    commentChanged(edit, true)
+    assert(addon.db.listingComment == nativeComment)
+    if not inline then
+        local getRoles = C_LFGListRoles.GetRoles
+        if replacement == "category" then combat = true else C_LFGListRoles.GetRoles = function() end end
+        nativeComment = "Temporarily ambiguous edit"
+        commentChanged(edit, true)
+        assert(addon.db.listingComment == "My dungeon listing")
+        combat, C_LFGListRoles.GetRoles = false, getRoles
+        loader.scripts.OnEvent(loader, "PLAYER_REGEN_ENABLED")
+        nativeComment = "My revised dungeon listing"
+        commentChanged(edit, true)
+        assert(addon.db.listingComment == nativeComment, "temporary read restrictions do not end native observation")
+    end
+    local saved = nativeComment
+    LFGListingFrame:SetAllActivities(false)
+    if replacement ~= "activity" then LFGListingFrame:SetCategorySelection(9) end
+    if not inline then LFGListingFrame:SetActivity(5, true) end
+    nativeComment = "Unrelated Blizzard draft"
+    commentChanged(edit, true)
+    assert(addon.db.listingComment == saved and nativeComment == "Unrelated Blizzard draft",
+        "a new native " .. replacement .. " cannot overwrite the saved comment")
+    assertRestored()
+    nativeComment = ""
+    resetDraftAfterRefresh()
+    if not inline then SlashCmdList.PARTYFINDERFOREVER("") end
+    find("Button", "Players").scripts.OnClick()
 end
 do
     settings.scripts.OnClick()

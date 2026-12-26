@@ -121,13 +121,18 @@ assertAction("open", "Group leader")
 now = 11
 for _, mark in ipairs({ "\205\143", "\225\160\142", "\225\133\159", "\225\133\160", "\227\133\164", "\239\190\160",
     "\194\173", "\239\184\128", "\239\184\143", "\226\129\161", "\226\129\162",
-    "\226\129\163", "\226\129\164", "\243\160\132\128", "\243\160\135\175" }) do
+    "\226\129\163", "\226\129\164", "\243\160\132\128", "\243\160\135\175",
+    "\226\160\128", -- Braille pattern blank
+    "\239\191\185", "\239\191\186", "\239\191\187", -- interlinear annotation controls
+    "\240\157\133\179", "\240\157\133\186", -- musical formatting controls
+    "\1", "\31", "\127", "\194\128", "\194\159" }) do
     addon.db.askText = mark
     assert(addon.ResolveCardAction(group) == "request", "formatting alone must not trigger whispers")
     addon.SaveListingComment(mark)
     assert(addon.db.listingComment == nil)
     assert(addon.RenderTemplate("字" .. mark, {}) == "字" .. mark)
 end
+assert(addon.RenderTemplate("\226\160\129", {}) == "\226\160\129", "a raised Braille dot is visible")
 for _, blank in ipairs({ " ", "\194\160", "\227\128\128", "\226\128\137 \227\128\128", "\239\187\191\226\128\139" }) do
     addon.db.askText = blank
     assert(addon.ResolveCardAction(group) == "request", "visually blank templates must request entry")

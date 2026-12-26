@@ -48,7 +48,7 @@ local read = addon.Read
 
 -- Ignore formatting only for the blank check. Keep joiners in the original message.
 local invisibleChars = {
-    ["\194\133"] = true, ["\194\160"] = true, ["\225\154\128"] = true,
+    ["\194\160"] = true, ["\225\154\128"] = true, ["\226\160\128"] = true, -- includes Braille blank
     ["\216\156"] = true, -- Arabic letter mark
     ["\205\143"] = true, -- combining grapheme joiner
     ["\225\133\159"] = true, ["\225\133\160"] = true, -- Hangul fillers
@@ -56,6 +56,9 @@ local invisibleChars = {
     ["\226\129\159"] = true, ["\227\128\128"] = true,
     ["\194\173"] = true, ["\239\187\191"] = true, -- soft hyphen and BOM
 }
+for byte = 128, 159 do invisibleChars[string.char(194, byte)] = true end -- C1 controls
+for byte = 185, 187 do invisibleChars[string.char(239, 191, byte)] = true end -- interlinear annotations
+for byte = 179, 186 do invisibleChars[string.char(240, 157, 133, byte)] = true end -- musical format controls
 for byte = 139, 143 do invisibleChars[string.char(225, 160, byte)] = true end -- Mongolian selectors and vowel separator
 for byte = 128, 143 do invisibleChars[string.char(226, 128, byte)] = true end -- U+2000..200F spaces, joiners and marks
 for byte = 168, 175 do invisibleChars[string.char(226, 128, byte)] = true end -- U+2028..202F separators and bidi controls
@@ -70,7 +73,7 @@ function addon.HasVisibleText(value)
         if invisibleChars[char] or char:match("^\243\160[\128-\129\132-\134][\128-\191]$")
             or char:match("^\243\160\135[\128-\175]$") then return "" end
     end)
-    return visible:find("%S") ~= nil
+    return visible:find("[^%z\1-\32\127]") ~= nil
 end
 
 function addon.ActivityZones(activity, faction)
