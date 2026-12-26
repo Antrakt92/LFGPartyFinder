@@ -19,9 +19,16 @@
   <img src="https://img.shields.io/badge/WoW-Forever-3b82f6" alt="WoW: Forever">
 </p>
 
-Find dungeon players and groups from the regular Group Finder window. See who is
-near the dungeons you chose, compare group composition, and create your own
-listing from the same panel.
+Press **I** as usual. LFG Party Finder filters the dungeon listings in WoW
+Forever's built-in Group Finder. Other players don't need the addon to show up.
+
+- **Lost another `/roll` for that robe?** If you're playing a mage, switch off
+  Mage, Priest, and Warlock on **Groups** to hide parties with other cloth
+  wearers. Want a tank already in the group? Click the shield under **Has roles**.
+- **Three DPS and a dream?** On **Players**, turn on **Missing** and click the
+  nearby count. You'll see tanks and healers already in or near your dungeon.
+- **Healing tonight?** Pick only Healer under **My roles** and leave **Fits me**
+  on. Four-player groups that just need a healer go to the top.
 
 <p align="center">
   <a href="#installation">Install</a>
@@ -29,10 +36,6 @@ listing from the same panel.
   · <a href="#features">Features</a>
   · <a href="#help-and-feedback">Help</a>
 </p>
-
-| Players | Groups | Your listing |
-|---|---|---|
-| Class columns, role filters and nearby players first. | Group roles, class colors, and open slots that match your roles. | Pick your roles, list yourself or your party, and unlist with one click. |
 
 The screenshots use example listings.
 
