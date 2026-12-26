@@ -1,13 +1,17 @@
 local root = arg[1] or "."
 local clientLanguage = "zhCN"
 GetLocale = function() return clientLanguage end
-local menuFontCreations = 0
+local menuFontCreations, menuFontFault = 0, nil
 GameFontHighlight = { GetFont = function() return "Blizzard.ttf", 11, "" end }
 function CreateFont()
     menuFontCreations = menuFontCreations + 1
     local path, size, flags
     return {
-        SetFont = function(_, file, height, style) path, size, flags = file, height, style end,
+        SetFont = function(_, file, height, style)
+            path, size, flags = file, height, style
+            if menuFontFault == "height" then size = height + 1 end
+            if menuFontFault == "effects" then flags = "OUTLINE" end
+        end,
         GetFont = function() return path, size, flags end,
     }
 end
@@ -49,6 +53,7 @@ local language = find("DropdownButton", "游戏语言")
 local font = find("DropdownButton", "自动")
 local sample = find("FontString", "字体预览 - 123")
 local inviteEdit = find("EditBox", addon.ListingMessage("inviteText"))
+local askEdit = find("EditBox", "")
 font:OpenMenu()
 assert(#font.options == 2 and font.options[2].title and addon.BaselineFont() == nil)
 font:CloseMenu()
@@ -172,6 +177,69 @@ assert(numeric:GetFont() == addon.BaselineFont().path, "failed native restore re
 rejectedTestFont = nil
 addon.PaintContentFont(numeric, "Mage")
 assert(numeric:GetFont() == 44679, "a later repaint retries a failed automatic restore")
+do
+    local originalTime, now = GetTime, 10
+    GetTime = function() return now end
+    addon.PaintContentFont(numeric, "Дима")
+    rejectedTestFont = 44679
+    for i = 1, 2 do addon.PaintContentFont(numeric, "Mage") end
+    rejectedTestFont = nil
+    now = now + 2
+    addon.PaintContentFont(numeric, "Rogue")
+    assert(numeric:GetFont() == 44679, "temporary native failures cannot permanently pin the fallback")
+    local line = CreateFrame("FontString")
+    addon.TrackFont(line, true)
+    local get = line.GetFont
+    line.GetFont = function() return "cold", nil, "" end
+    for i = 1, 2 do addon.PaintContentFont(line, "龍") end
+    line.GetFont = get
+    now = now + 2
+    addon.PaintContentFont(line, "한국어")
+    assert(line:GetFont() == baseline.path, "a reused tooltip recovers after temporary unreadable metrics")
+    GetTime = originalTime
+end
+
+do
+    local edit = CreateFrame("EditBox")
+    local nativeSet = edit.SetFont
+    local style = "MONOCHROME, THICKOUTLINE"
+    edit:SetFont("Blizzard.ttf", 12, style)
+    addon.TrackFont(edit)
+    for _, wrong in ipairs({
+        { "Other.ttf", 12, style }, { baseline.path, 12.02, style }, { baseline.path, math.huge, style },
+        { baseline.path, 12, "THICKOUTLINE" }, { baseline.path, 12, style .. ", UNKNOWN" },
+        { baseline.path, 12, "THICKOUTLINE,,MONOCHROME" },
+    }) do
+        edit.SetFont = function(self, path, size, flags)
+            if path == baseline.path then return nativeSet(self, unpack(wrong)) end
+            return nativeSet(self, path, size, flags)
+        end
+        assert(not addon.PaintFont(edit, baseline), "a successful return cannot override a mismatched font readback")
+        local path, size, flags = edit:GetFont()
+        assert(path == "Blizzard.ttf" and size == 12 and flags == style, "restore the original after a partial change")
+    end
+    edit.SetFont = function(self, path, size)
+        nativeSet(self, path:upper():gsub("\\", "/"), size + 0.005, "OUTLINE,THICKOUTLINE, MONOCHROME")
+    end
+    assert(addon.PaintFont(edit, baseline), "effective face, height and effects matter even with a nil setter return")
+    edit.SetFont = nativeSet
+    assert(addon.PaintFont(edit, nil))
+
+    local attempts, timers = 0, #deferred
+    edit.SetFont = function(self, path, ...)
+        if path ~= baseline.path then return nativeSet(self, path, ...) end
+        attempts = attempts + 1
+        if attempts < 5 then addon.PaintContentFont(self, "龍") end
+        return true -- a cold file can leave the previous face in place
+    end
+    for _ = 1, 25 do addon.PaintContentFont(edit, "龍") end
+    assert(attempts == 2 and #deferred == timers and edit:GetFont() == "Blizzard.ttf",
+        "retry a missing file once on repaint without recursive attempts or timers")
+    edit.SetFont = nativeSet
+    addon.SetAppearancePreview(nil)
+    assert(edit:GetFont() == baseline.path, "a new appearance pass can recover a previously missing file")
+    addon.SetAppearancePreview(nil, false)
+end
 
 local inherited = CreateFrame("FontString")
 local inheritedFont = {}
@@ -190,6 +258,19 @@ assert(inherited:GetFont() == nil, "restores inherited FontString without touchi
 addon.SetAppearancePreview(nil)
 assert(mixed:GetFont() == addon.BaselineFont().path, "menu repaint preserves the safe font on Unicode")
 
+for _, fault in ipairs({ "height", "effects" }) do
+    menuFontFault = fault
+    addon.RefreshAppearance()
+    language:OpenMenu()
+    local option, row = language.options[2], CreateFrame("Frame")
+    row.fontString = row:CreateFontString()
+    function row.fontString:SetFontObject(face) self.activeFace = face end
+    option.initializer(row, option)
+    assert(not row.fontString.activeFace, "a menu font with the wrong " .. fault .. " must leave the native face intact")
+    language:CloseMenu()
+end
+menuFontFault = nil
+addon.RefreshAppearance()
 language:OpenMenu()
 assert(menuFontCreations == 1, "SimpleFont:SetFont succeeds without returning a value")
 local russian
@@ -250,7 +331,8 @@ assert(inviteEdit:GetText() == addon.ListingMessage("inviteText"))
 find("Button", "Настройки")
 assert(sample:GetFont() ~= cjk.path and addon.db.interfaceFont == cjk.id)
 assert(addon.db.searchLanguages.ruRU and addon.db.listingComment == "备注 — сохранён")
-assert(addon.ListingMessage("askText") == "")
+assert(askEdit:GetText() == "" and addon.db.askText == "" and addon.ListingMessage("askText") == "",
+    "an intentionally blank join message stays blank across migration and a language change")
 
 language:OpenMenu()
 local russianInvite = addon.ListingMessage("inviteText")
@@ -303,6 +385,14 @@ assert(inviteEdit:GetFont() == partial.path, "compatible language preview restor
 addon.db.interfaceLanguage = "itIT"
 addon.RefreshAppearance()
 assert(#addon.FontChoices() == 0 and not addon.SelectedFont())
+AntraktFonts.OpenPicker = function(options) gallery = options; return true end
+font:OpenMenu()
+for _, option in ipairs(font.options) do
+    assert(option.label ~= addon.Translate("Install or enable Antrakt Fonts for more choices."),
+        "the provider is already active even when only the shared face matches both languages")
+end
+choose(font, "Antrakt Fonts...")
+assert(gallery.locale == "itIT" and #gallery.choices == 1 and gallery.choices[1] == baseline.id)
 addon.SetAppearancePreview("auto")
 assert(inviteEdit:GetFont() == partial.path, "game language preview can restore a compatible saved font")
 addon.SetAppearancePreview(nil)
@@ -335,4 +425,19 @@ for _, locale in ipairs(addon.searchLocales) do
 end
 clientLanguage = "unsupported"
 assert(addon.InterfaceLanguage() == "enUS")
+
+addon.db.interfaceLanguage = "unsupported"
+addon.InitializeSettings()
+language:OpenMenu()
+local automatic = language.options[1]
+assert(automatic.selected(automatic.id), "an unsupported saved locale must show the game language as selected")
+language:CloseMenu()
+for _, invalid in ipairs({ false, true, 12, {} }) do
+    addon.db.inviteText, addon.db.askText = invalid, invalid
+    addon.InitializeSettings()
+    language:OpenMenu()
+    choose(language, addon.InterfaceLanguage() == "ruRU" and "English" or "Русский")
+    assert(inviteEdit:GetText() == addon.ListingMessage("inviteText") and askEdit:GetText() == addon.ListingMessage("askText"),
+        "invalid saved templates must show the actual outgoing defaults after switching languages")
+end
 print("Passed automatic locale, live language switch, template preservation, font hover, catalog filtering and fallback")

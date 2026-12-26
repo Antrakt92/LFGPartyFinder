@@ -49,13 +49,15 @@ function addon.InitializeSettings()
     if type(PartyFinderForeverDB) ~= "table" then PartyFinderForeverDB = {} end
     addon.db = PartyFinderForeverDB
     if not addon.HasVisibleText(addon.db.listingComment) then addon.db.listingComment = nil end
-    if addon.db.localizedMessageDefaults ~= true then
+    for key, legacyDefault in pairs(messageDefaults) do
         -- Earlier versions wrote the two English defaults into every profile.
-        for key, legacyDefault in pairs(messageDefaults) do
-            if addon.db[key] == legacyDefault then addon.db[key] = nil end
+        local value = addon.db[key]
+        if type(value) ~= "string" or (addon.db.localizedMessageDefaults ~= true and value == legacyDefault) then
+            addon.db[key] = nil
         end
-        addon.db.localizedMessageDefaults = true
     end
+    addon.db.localizedMessageDefaults = true
+    if addon.translations and not addon.translations[addon.db.interfaceLanguage] then addon.db.interfaceLanguage = nil end
     for key, value in pairs(addon.defaults) do
         if type(addon.db[key]) ~= type(value) then
             addon.db[key] = type(value) == "table" and {} or value

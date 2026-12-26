@@ -131,33 +131,86 @@ local function fontAsset(value)
     if id and id > 0 and id % 1 == 0 then return id end
 end
 
+local function fontEffects(flags)
+    if flags == nil then return 0 end
+    if type(flags) ~= "string" or #flags > 128 then return end
+    if flags:match("^%s*$") then return 0 end
+    local seen = {}
+    for part in (flags .. ","):gmatch("(.-),") do
+        local token = part:match("^%s*(%u+)%s*$")
+        if (token ~= "OUTLINE" and token ~= "THICKOUTLINE" and token ~= "MONOCHROME") or seen[token] then return end
+        seen[token] = true
+    end
+    -- The client can report both outline bits when only THICKOUTLINE was requested.
+    return (seen.THICKOUTLINE and 2 or seen.OUTLINE and 1 or 0) + (seen.MONOCHROME and 4 or 0)
+end
+
+local function readable(value)
+    return canaccessvalue(value) and (not issecretvalue or not issecretvalue(value))
+end
+
+local function readFont(control)
+    local ok, path, size, flags = pcall(control.GetFont, control)
+    if not ok or not readable(path) or not readable(size) or not readable(flags)
+        or not read(size, "number") or size <= 0 then return end
+    local effects = fontEffects(flags)
+    if effects then return size, fontAsset(path), effects, flags or "" end
+end
+
+local function matchesFont(control, original, target)
+    local size, asset, effects = readFont(control)
+    if not size or math.abs(size - original.size) > 0.01 or effects ~= original.effects then return false end
+    if not target then
+        local ok, object = pcall(control.GetFontObject, control)
+        return ok and readable(object) and object == original.fontObject and not asset
+    end
+    return asset == target or type(asset) == "string" and type(target) == "string"
+        and asset:gsub("/", "\\"):lower() == target:gsub("/", "\\"):lower()
+end
+
+local function applyFont(control, original, target)
+    if target == original.asset and matchesFont(control, original, target) then return true end
+    local ok, accepted
+    if target then
+        ok, accepted = pcall(control.SetFont, control, target, original.size, original.flags)
+    elseif original.fontObject then
+        ok = pcall(control.SetFontObject, control, original.fontObject)
+    end
+    -- A setter can leave the old face or only change part of the style.
+    return ok and readable(accepted) and accepted ~= false and matchesFont(control, original, target)
+end
+
+function addon.ApplyMenuFont(control, reference, path)
+    local size, _, effects, flags = readFont(reference)
+    if not size then return false end
+    -- SimpleFont:SetFont has no return value on Forever. Verify the resulting face before using it on a row.
+    return applyFont(control, { size = size, flags = flags, effects = effects }, path)
+end
+
 function addon.PaintFont(control, font)
     local original = fonts[control]
-    if not original then return end
-    local path, size, flags = control:GetFont()
-    local unchangedMetrics = read(size, "number") == original.size and (read(flags, "string") or "") == original.flags
-    local function apply(target)
-        if target == original.asset and unchangedMetrics and fontAsset(path) == target then return true end
-        local ok, applied = pcall(control.SetFont, control, target, original.size, original.flags)
-        return ok and applied
-    end
-    if font then
-        if apply(font.path) then return true end
+    if not original or original.painting then return false end
+    original.painting = true
+    local applied = applyFont(control, original, font and font.path or original.asset)
+    if font and not applied then
         local fallback = addon.DefaultFont()
-        if fallback and fallback ~= font and apply(fallback.path) then return false end
+        if not fallback or fallback.path == font.path or not applyFont(control, original, fallback.path) then
+            applyFont(control, original, original.asset)
+        end
     end
-    local restored
-    if original.asset then
-        restored = apply(original.asset)
-    elseif original.fontObject then
-        restored = pcall(control.SetFontObject, control, original.fontObject)
-    end
-    return font == nil and restored
+    original.painting = nil
+    return applied
 end
 
 local function ApplyTrackedFont(control, original, font)
+    if original.painting then return end
+    if original.contentFont ~= font then original.failures = 0 end
+    -- One immediate retry, then at most one per second on demand. A pooled
+    -- label can outlive a temporarily unavailable file or unreadable metrics.
+    if original.failures >= 2 and GetTime() < original.retryAfter then return end
     original.contentFont = font
-    original.fontApplied = addon.PaintFont(control, font)
+    original.failures = addon.PaintFont(control, font) and 0 or math.min(2, original.failures + 1)
+    if original.failures == 2 then original.retryAfter = GetTime() + 1 end
 end
 
 local function ContentFont(needsContentFont, selected)
@@ -167,30 +220,29 @@ end
 
 function addon.PaintContentFont(control, value)
     local original = fonts[control]
-    if not original then return end
+    if not original or original.painting then return end
     original.needsContentFont = addon.NeedsContentFont(value)
     local font = ContentFont(original.needsContentFont, addon.EffectiveFont())
     -- Tooltip lines can be reset by their owner between two uses of the same font.
-    if original.previewOnly or not original.fontApplied or original.contentFont ~= font then
+    if original.previewOnly or original.failures > 0 or original.contentFont ~= font then
         ApplyTrackedFont(control, original, font)
     end
 end
 
 function addon.TrackFont(control, previewOnly)
     if not control or fonts[control] or not control.GetFont or not control.SetFont then return end
-    local path, size, flags = control:GetFont()
-    if not read(size, "number") or size <= 0 then return end
-    local asset = fontAsset(path)
+    local size, asset, effects, flags = readFont(control)
+    if not size then return end
     local fontObject
     -- Some FontStrings inherit their face without a concrete asset. Edit boxes
     -- always restore via SetFont to avoid the Forever SetFontObject recursion.
     if not asset and control.IsObjectType and control:IsObjectType("FontString") and control.GetFontObject then
-        fontObject = control:GetFontObject()
-        if fontObject == control then fontObject = nil end
+        local ok, object = pcall(control.GetFontObject, control)
+        if ok and readable(object) and object ~= control then fontObject = object end
     end
     if not asset and not fontObject then return end
-    local original = { asset = asset, fontObject = fontObject, size = size, fontApplied = true,
-        flags = read(flags, "string") or "", previewOnly = previewOnly }
+    local original = { asset = asset, fontObject = fontObject, size = size, failures = 0,
+        flags = flags, effects = effects, previewOnly = previewOnly }
     fonts[control] = original
     if not previewOnly then
         local font = addon.EffectiveFont()
@@ -201,6 +253,7 @@ end
 local function ApplyFonts()
     local font = addon.EffectiveFont()
     for control, original in pairs(fonts) do
+        original.failures = 0
         if not original.previewOnly then
             local effective = ContentFont(original.needsContentFont, font)
             ApplyTrackedFont(control, original, effective)

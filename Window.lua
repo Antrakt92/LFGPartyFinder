@@ -199,12 +199,8 @@ local function StyleMenuFont(option, useBaseline)
     if not baseline then return end
     local path = baseline.path
     if menuFontPath ~= path then
-        local _, size, flags = GameFontHighlight:GetFont()
         menuFont = menuFont or CreateFont("LFGPartyFinderMenuFont")
-        local ok = pcall(menuFont.SetFont, menuFont, path, size, flags or "")
-        local actual = ok and read(menuFont:GetFont(), "string")
-        -- SimpleFont:SetFont has no return value on Forever.
-        if not actual or actual:gsub("/", "\\"):lower() ~= path:lower() then return end
+        if not addon.ApplyMenuFont(menuFont, GameFontHighlight, path) then return end
         menuFontPath = path
     end
     local originals = {}
@@ -1407,7 +1403,7 @@ local function BuildSettings(parent)
             end))
         end
         if baseline then addOption(baseline.name, baseline) end
-        if #choices == 0 then
+        if #choices == 0 and not baseline then
             LocalMenuText(menu:CreateTitle(L("Install or enable Antrakt Fonts for more choices.")))
         else
             menu:SetScrollMode(200)
