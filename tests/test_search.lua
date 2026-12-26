@@ -208,6 +208,15 @@ do
     receive(81)
     assert(addon.players[1].activity.fullName == preferred, "the nearest listed dungeon must be first")
     addon.ActivityZones, C_LFGList.GetSearchResultPlayerInfo = zones, zone
+
+    local oldOrder, firstID = activities[20].orderIndex, requests[#requests].ids[1]
+    activities[20].orderIndex = 1
+    fire("LFG_LIST_AVAILABILITY_UPDATE")
+    assert(addon.SearchFromClick() and requests[#requests].ids[1] ~= firstID)
+    receive(81, 1)
+    assert(not addon.IsNewListing(addon.players[1]) and addon.IsNewListing(addon.players[2]),
+        "reordering the same dungeons preserves the previous search for new listing alerts")
+    activities[20].orderIndex = oldOrder
     selectDungeons(20)
 end
 
@@ -726,6 +735,8 @@ assert(not addon.SearchFromClick() and #requests == before)
 level = 32
 fire("PLAYER_LEVEL_UP")
 assert(addon.SelectedActivities()[1].id == 10, "a newly recommended dungeon becomes the automatic choice")
+assert(addon.status == "Click Search to refresh." and #requests == before,
+    "the hint updates when a recommendation becomes available without starting a search")
 level = 10
 addon.ToggleActivity(20)
 assert(addon.db.manualDungeonSelection and addon.SelectedActivities()[1].id == 20,
@@ -1385,6 +1396,81 @@ advance(0.25)
 assert(#addon.players == 1 and addon.players[1].id == 301 and addon.SearchReceivedAt() == firstEmptyAt,
     "passive changes to the result cache do not become a fresh receipt")
 
+do
+    local languages = addon.db.searchLanguages
+    for _, scenario in ipairs({ "same search", "changed language", "no late reply" }) do
+        addon.db.searchLanguages = { enUS = true }
+        addon.SelectionChanged()
+        assert(addon.Search(canContinueAutomaticSearch))
+        receive()
+        advance(0.25)
+        if scenario ~= "same search" then
+            addon.db.searchLanguages = { ruRU = true }
+            addon.SelectionChanged()
+        end
+        local sent = #requests
+        addon.SearchFromClick()
+        assert(#requests == sent, "a click cannot overlap the opening search's settling period: " .. scenario)
+        if scenario ~= "no late reply" then receive(1) end
+        advance(0.75)
+        if scenario == "same search" then
+            assert(#addon.players == 1 and addon.players[1].id == 1, "the original search can finish normally")
+        else
+            assert(#addon.players == 0 and not addon.SearchReceivedAt(), "old-language results stay discarded")
+        end
+        assert(addon.SearchFromClick() and #requests == sent + 1, "the original settling deadline bounds the wait")
+        assert(requests[#requests].languages.ruRU == (scenario ~= "same search"))
+        receive(301)
+        assert(#addon.players == 1 and addon.players[1].id == 301)
+    end
+    addon.db.searchLanguages = languages
+    addon.SelectionChanged()
+end
+
+for _, switchLanguage in ipairs({ false, true }) do
+    local languages = addon.db.searchLanguages
+    assert(addon.Search(canContinueAutomaticSearch))
+    receive()
+    advance(0.25)
+    if switchLanguage then
+        addon.db.searchLanguages = { deDE = true }
+        addon.SelectionChanged()
+    end
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    local sent = #requests
+    advance(0.25)
+    receive(1) -- Could still be the late opening reply.
+    local accepted, retry = addon.SearchFromClick()
+    assert(not accepted and retry and #requests == sent,
+        "a native call cannot shorten the opening search's settling period")
+    receive(3)
+    advance(0.5)
+    assert(#addon.players == 0 and not addon.SearchReceivedAt(), "neither interrupted reply is current")
+    resumeWithClick(sent)
+    receive(301)
+    assert(#addon.players == 1 and addon.players[1].id == 301)
+    addon.db.searchLanguages = languages
+    addon.SelectionChanged()
+end
+
+for _, event in ipairs({ "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED" }) do
+    assert(addon.Search(canContinueAutomaticSearch))
+    receive()
+    advance(0.25)
+    addon.SelectionChanged()
+    visibleIDs = { 1 }
+    fire(event)
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    local sent = #requests
+    advance(0.75)
+    assert(not addon.SearchFromClick() and #requests == sent,
+        "a cancelled opening reply cannot retire a later native request: " .. event)
+    receive(3)
+    resumeWithClick(sent)
+    receive(301)
+    assert(#addon.players == 1 and addon.players[1].id == 301)
+end
+
 for _, replaceSelection in ipairs({ false, true }) do
     assert(addon.Search(function() return true end))
     receive()
@@ -1586,6 +1672,29 @@ for _, event in ipairs({ "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FA
     assert(#requests == before + 1 and #addon.players == 0)
     receive(301)
     assert(#addon.players == 1)
+end
+
+for _, inline in ipairs({ false, true }) do
+    result(302, "Earlier player", 10)
+    result(303, "Native player", 10)
+    assert(addon.SearchFromClick())
+    searchFailed()
+    fire("LFG_LIST_SEARCH_FAILED") -- A duplicate observed before either new call.
+    visibleIDs, searchReceivedInline = { 302 }, inline
+    assert(addon.SearchFromClick())
+    searchReceivedInline = false
+    C_LFGList.Search(2, 0, 0, nil, false, nil, { 10 })
+    before = #requests
+    advance(0)
+    if not inline then receive(302) end
+    local accepted, retry = addon.SearchFromClick()
+    assert(not accepted and retry and #requests == before,
+        "an older failure cannot release a native search across an intervening addon call")
+    receive(303)
+    resumeWithClick(before)
+    assert(#addon.players == 0 and not addon.SearchReceivedAt())
+    receive(301)
+    assert(#addon.players == 1 and addon.players[1].id == 301, "only the fresh reply populates the new search")
 end
 
 for _, blockedBy in ipairs({ "native search", "timeout drain", "discarded selection" }) do

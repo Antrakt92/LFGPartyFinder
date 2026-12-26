@@ -925,6 +925,12 @@ local function RenderResults()
         parts.pageLabel:Hide()
     end
     parts.content:SetHeight(math.max(1, height))
+    -- The template may deliver its range event after the first wheel input.
+    local range = read(parts.results:GetVerticalScrollRange(), "number")
+    if range and range ~= parts.lastRange then
+        parts.lastRange = range
+        ScrollFrame_OnScrollRangeChanged(parts.results, 0, range)
+    end
     local status = L(addon.status)
     local source = addon.groups
     if currentView == "players" then source = addon.players end

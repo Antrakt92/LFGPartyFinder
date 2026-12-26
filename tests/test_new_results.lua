@@ -92,4 +92,25 @@ names[2], groupPrefix = "New party", "next-"
 receive(1,2,3,5,6)
 assert(sounds == 4 and find("FontString", "New party").parent.fresh:IsVisible(),
     "a different party with a different leader still triggers one sound")
+do
+    local info = C_LFGList.GetSearchResultInfo
+    for _, field in ipairs({"leaderName", "hasSelf", "isDelisted"}) do
+        receive(1,2,3,5,6)
+        local before = sounds
+        C_LFGList.GetSearchResultInfo = function(id)
+            local data = info(id)
+            if id == 2 then data[field] = nil end
+            return data
+        end
+        receive(7,1,2,3,5,6)
+        assert(sounds == before and not addon.IsNewListing(addon.groups[1]),
+            "an incomplete identity must not produce partial alerts: " .. field)
+        C_LFGList.GetSearchResultInfo = info
+        receive(1,2,3,5,6)
+        assert(sounds == before and not addon.IsNewListing(addon.groups[2]),
+            "recovering an existing identity must not announce it as new: " .. field)
+        receive(1,2,3,5,6,7)
+        assert(sounds == before + 1 and addon.IsNewListing(addon.groups[6]))
+    end
+end
 print("Passed query-scoped new cards, expiration, sound, partial searches and filters")

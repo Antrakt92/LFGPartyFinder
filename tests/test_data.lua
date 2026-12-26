@@ -130,6 +130,20 @@ local all = totals(false)
 assert(all[1].players == 2 and all[2].players == 1 and all[2].groups == 1 and all[3].players == 0)
 assert(totals(true)[1].players == 1 and totals(false, {tank=true})[2].players == 0)
 assert(totals(false, nil, {MAGE=true})[2].players == 0)
+multi.area, a.zones, b.zones = "Lake", { Lake=1 }, { Forest=1 }
+local nearLake = totals(true)
+assert(nearLake[1].players == 1 and nearLake[2].players == 0 and nearLake[2].groups == 1,
+    "a player nearby for one selected dungeon is not nearby for every dungeon they listed")
+assert(totals(false)[2].players == 1)
 addon.HideListing(multi)
 assert(totals(true)[1].players == 0)
 print("Passed per-dungeon totals for shared listings, hidden players and active filters")
+
+local old = {count=3, target="First", partyGUID="abc"}
+local new = {count=3, target="Second", partyGUID="abc"}
+addon.RecordContact(old, "request", 10)
+addon.RecordContact(new, "joinMessage", 15)
+assert(addon.ContactHistory(old).time == 15 and addon.ContactHistory(old).action == "joinMessage",
+    "returning the lead must not bring back an obsolete action")
+addon.RecordContact({count=3, target="First", partyGUID="def"}, "request", 20)
+assert(addon.ContactHistory(old).time == 20, "relisting with a new party id can also be the latest contact")

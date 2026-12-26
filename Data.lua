@@ -142,7 +142,10 @@ function addon.RememberListing(index, entry, value)
 end
 
 function addon.ContactHistory(entry)
-    return addon.LookupListing(contacts, entry)
+    local key, party = ListingKeys(entry)
+    local byName, byParty = contacts[key], contacts[party]
+    if byParty and (not byName or byParty.time > byName.time) then return byParty end
+    return byName
 end
 
 function addon.RecordContact(entry, action, now)
@@ -264,7 +267,9 @@ function addon.DungeonCounts(activities, players, groups, filters, excludedClass
         -- listedDungeons is already deduplicated when building the search snapshot.
         for _, dungeon in ipairs(entry.listedDungeons or {}) do
             local total = totals[dungeon.id]
-            if total then total[kind] = total[kind] + 1 end
+            if total and (not nearbyOnly or kind ~= "players" or not dungeon.zones or dungeon.zones[entry.area]) then
+                total[kind] = total[kind] + 1
+            end
         end
     end
     for _, player in ipairs(players) do

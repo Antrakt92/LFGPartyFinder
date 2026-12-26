@@ -272,6 +272,15 @@ function addon.ToggleActivity(id)
     addon.SelectionChanged()
 end
 
+-- Display order can change as the catalog refreshes. Compare selections
+-- independently of that order and preserve it in calls to Blizzard.
+local function ActivitySetKey(entries)
+    local ids = {}
+    for i, entry in ipairs(entries) do ids[i] = entry.id end
+    table.sort(ids)
+    return table.concat(ids, ",")
+end
+
 local function QuerySnapshot(entries)
     local ids, activities = {}, {}
     local faction = read(UnitFactionGroup("player"), "string")
@@ -324,7 +333,8 @@ end
 
 local function ResetSearchResults(status)
     selectionUncertain = nil
-    settlingSearch, searchWait = nil, nil
+    if settlingSearch then settlingSearch.discard = true end
+    searchWait = nil
     activeQuery, activeResults = {}, {}
     addon.players, addon.groups = {}, {}
     addon.searchResultState = nil
@@ -339,6 +349,7 @@ end
 
 local function SearchBusy()
     return (foreignSearch and not foreignSearch.manualRetry) or drainingSearch or (pending and pending.discard)
+        or (settlingSearch and settlingSearch.discard)
 end
 
 function addon.SelectionChanged()
@@ -374,7 +385,8 @@ end
 local function ReconcileQuerySelection(refreshMetadata)
     local query = pending and not pending.discard and pending.activities or activeQuery
     local hasQuery = next(query) ~= nil
-    if not hasQuery and addon.status ~= catalogLoadingStatus then return true end
+    local awaitingChoice = addon.status == "Choose a dungeon to search."
+    if not hasQuery and addon.status ~= catalogLoadingStatus and not awaitingChoice then return true end
     local available, complete = addon.Activities()
     if not complete then
         MarkSelectionUncertain()
@@ -385,6 +397,7 @@ local function ReconcileQuerySelection(refreshMetadata)
     local recovered = selectionUncertain == true
     selectionUncertain = nil
     if not hasQuery then
+        if awaitingChoice and #addon.SelectedActivities(available, complete) == 0 then return true end
         addon.status = PreviousResultsStatus()
         return true
     end
@@ -479,7 +492,8 @@ function addon.Search(isViewOpen, onInterrupted)
     end
     -- Retire replies already observed for this native call before a retry
     -- can transfer their reservations to a later, unrelated search.
-    if not background and foreignSearch and foreignSearch.manualRetry then FlushSearchEvents() end
+    if not pending and not drainingSearch and not settlingSearch
+        and (not foreignSearch or (not background and foreignSearch.manualRetry)) then FlushSearchEvents() end
     -- Keep native ownership through catalog checks and synchronous refusals.
     local manualRetry = not background and foreignSearch and foreignSearch.manualRetry and foreignSearch
     if (foreignSearch and not manualRetry) or drainingSearch or pending then
@@ -499,7 +513,7 @@ function addon.Search(isViewOpen, onInterrupted)
     local ids, activities
     if complete then ids, activities = QuerySnapshot(selected) end
     if not ids or #ids ~= #selected then
-        if not background then settlingSearch = nil end
+        if not background and settlingSearch then settlingSearch.discard = true end
         MarkSelectionUncertain()
         addon.status = catalogLoadingStatus
         changed()
@@ -511,8 +525,16 @@ function addon.Search(isViewOpen, onInterrupted)
         return false
     end
 
+    -- A second reply may still follow an empty opening response. Keep its original
+    -- deadline even when the user changes languages during this short window.
+    if settlingSearch then
+        if not settlingSearch.discard then return true end
+        WaitForSearch(onInterrupted)
+        changed()
+        return background, true
+    end
     local languages = SearchLanguageFilter()
-    local scope = { table.concat(ids, ",") }
+    local scope = { ActivitySetKey(selected) }
     for _, locale in ipairs(addon.searchLocales) do
         if languages[locale[1]] then scope[#scope + 1] = locale[1] end
     end
@@ -561,6 +583,8 @@ end
 if type(C_LFGList.Search) == "function" then
     hooksecurefunc(C_LFGList, "Search", function()
         if callingSearch then return end
+        local keepGrace = settlingSearch and not settlingSearch.settledReply
+            and not (deferredOwnedCompletions and deferredOwnedCompletions[settlingSearch])
         local outstanding = pending and 1 or 0
         if deferredOwnedCompletions then
             for request, count in pairs(deferredOwnedCompletions) do
@@ -579,12 +603,16 @@ if type(C_LFGList.Search) == "function" then
         possibleInlineReply = nil
         foreignSearch = token
         if pending or settlingSearch or next(activeQuery) then
-            local interrupted = pending and not pending.discard and pending or settlingSearch
-            pending, settlingSearch = nil, nil
+            local interrupted = pending or settlingSearch
+            local notify = interrupted and not interrupted.discard and interrupted.onInterrupted
+            pending = nil
+            -- A foreign call cannot shorten the opening grace period. Do not
+            -- reserve an additional reply, as a second result is optional.
+            if keepGrace then settlingSearch.discard = true else settlingSearch = nil end
             activeResults = {}
             ClearResultTargets()
             if not searchWait then WaitForSearch(nil, PreviousResultsStatus()) end
-            if interrupted and interrupted.onInterrupted then interrupted.onInterrupted() end
+            if notify then notify() end
             C_Timer.After(0, changed)
         end
         C_Timer.After(searchTimeout, function()
@@ -896,16 +924,20 @@ local previousScope, previousKeys, freshKeys
 local function TrackListings(request, players, groups, unavailable)
     freshKeys = nil
     if unavailable or request.keepStatus or selectionUncertain then return end
-    local current = {}
+    local current, additions = {}, nil
     for _, list in ipairs({players, groups}) do
         for _, entry in ipairs(list) do
-            if addon.RememberListing(current, entry, true) and previousScope == request.scope
-                and not addon.LookupListing(previousKeys, entry) then
-                freshKeys = freshKeys or {}
-                addon.RememberListing(freshKeys, entry, true)
+            if not addon.RememberListing(current, entry, true) then
+                -- Own listings are never comparable. A temporarily unreadable
+                -- identity must not drop a known row from the comparison set.
+                if not entry.own then return end
+            elseif previousScope == request.scope and not addon.LookupListing(previousKeys, entry) then
+                additions = additions or {}
+                addon.RememberListing(additions, entry, true)
             end
         end
     end
+    freshKeys = additions
     previousScope, previousKeys = request.scope, current
 end
 
@@ -976,6 +1008,7 @@ local function FinishSearch(request, snapshot)
         FlushSearchEvents()
         if settlingSearch ~= request then return end
         settlingSearch = nil
+        if request.discard then FinishSearchWait(); return end
         local updated = ResultSnapshot()
         local updatedPlayers, updatedGroups, unavailable, unrelatedActivities = CollectResults(request.activities, updated)
         if unrelatedActivities then
@@ -1029,7 +1062,7 @@ local function ObserveSearchCompletion(received)
         if received then callingSearch.received = ResultSnapshot(GetTime()) else callingSearch.failed = true end
         return
     end
-    local request = pending or settlingSearch
+    local request = pending or (not foreignSearch and settlingSearch or nil)
     -- Discarded requests never become current again. Only an owned, current response needs its IDs.
     local snapshot = received and request and not request.discard and ResultSnapshot(GetTime())
     local deferred
