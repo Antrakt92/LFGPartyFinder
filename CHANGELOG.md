@@ -1,19 +1,42 @@
 # Changelog
 
-## 1.7.0 - 25-Dec-2026 — Party roles, new matches and favorite dungeons
+## 1.7.0 - 26-Dec-2026 — Missing roles, new matches and favorite dungeons
 
-- On **Players**, a row of five icons shows your party's assigned roles and open slots for standard dungeons. Turn on **Missing** to see only players who can fill a gray slot. This works with your role filters and remembers your choice per character. It starts off and pauses if WoW cannot confirm your party's roles.
-- With **Fits me** on, groups that need just one more player in one of your roles come first. Groups with unconfirmed openings appear last with a question mark. Full groups stay out of the list.
-- Filter **Groups** by Learning, Relaxed, Competitive or Expert without changing the playstyle on your own listing.
-- Repeat a search with the same dungeons and search languages to see new players and groups marked in green for 15 seconds. Enable **New match sound** in Settings for one alert per refresh on the tab you're viewing. The first search and incomplete results stay silent.
-- The **+** button gets a check mark after an invite, a suggestion to your leader, a join request or a join message. Hover for the last action and its age. Clicking again too soon explains the two-second wait.
-- Right-click a player or group to hide the card. The arrow beside the results count brings hidden cards back. Hiding and contact marks survive searches and clear on UI reload or logout.
+### Finding players and groups
+
+- **Players** now shows your party's five slots in tank, healer and damage order for standard dungeons. Gray icons show which roles you still need.
+- Turn on **Missing** to see players who can fill a gray slot. If your party already has three damage dealers, you'll see tanks and healers. Your manual role filters still apply. The setting starts off, is saved per character and pauses when WoW can't confirm the party's roles.
+- **Fits me** puts groups you can complete with one of your roles first. Groups with unconfirmed openings appear last with a question mark. Full groups stay hidden while the filter is on.
+- Filter **Groups** by Learning, Relaxed, Competitive or Expert without changing the playstyle on your own listing. **Reset filters** also clears the new filter for the current tab.
+- Star a dungeon to pin it within your level range the next time you open the menu. Favorites are saved per character. Pinning leaves your selection and automatic recommendation alone.
+- After a complete search, the menu shows filtered player and group counts for each selected dungeon without running another search. **Nearby only** checks each dungeon separately, so a player near one entrance no longer counts as nearby for every dungeon they selected.
+
+### New matches and contact history
+
+- Repeat a search with the same dungeons and search languages to see a green line on new listings for 15 seconds. Changing the order of the same dungeons keeps the comparison intact.
+- Enable **New match sound** in Settings for one alert per refresh on the current tab. It's off by default. The first search, incomplete results, filter changes, previously contacted listings and groups with uncertain openings stay silent.
 - A chat icon marks listings with a comment. Hover over the card to read it.
-- Star dungeons to move them to the top the next time you open the list. Favorites are saved per character and leave your selection and automatic recommendation unchanged.
-- After a complete search, the dungeon menu shows filtered player and group counts beside each selected dungeon. Opening the menu uses the results you already have.
-- Added translations for the new controls and tooltips across all supported interface languages.
-- Menu labels now fit the multilingual font after a language change. Long translations have more room beside the listing indicator and role icons.
-- Fixed a packaging difference that could produce different ZIP files from the same source on Windows and Linux.
+- A check mark on **+** shows that you invited the player, suggested them to your leader, requested an invite or sent a join message. Hover to see your last action and how long ago it happened. Clicking again too soon explains the two-second wait.
+- Right-click a card to **Hide until reload**. The arrow beside the results count brings hidden cards back. Hidden cards stay hidden through refreshes.
+- A party can be recognized by its group ID or its leader, so changing leaders or relisting can preserve the hidden state and the latest contact mark. Solo listings are tracked separately. Both lists clear on UI reload or logout.
+
+### Search and listing fixes
+
+- If the first search comes back empty and you change languages, a late reply can no longer fill the new search with the previous results. Duplicate error messages from an earlier search no longer interrupt a new search in Blizzard's browser.
+- A temporarily missing player or group identity no longer causes false new-match alerts when the details return. The search prompt also updates when leveling makes a recommended dungeon available.
+- Long result lists now respond to the mouse wheel as soon as the scroll range changes. The scrollbar clears when the results fit again.
+- If your party or listing status changes while you hold the listing button, releasing it cancels the click. **List Me** can no longer turn into an unintended **Unlist** on that click.
+- The addon rechecks your permissions, roles, dungeons and listing options before posting. If WoW blocks a request to unlist, the button recovers without waiting for a timeout.
+- Opening and closing the comment editor preserves newer changes in Blizzard's form, even when dungeon or role information arrives late or WoW refuses part of the selection. Switching to a different listing in Blizzard's form no longer replaces your saved comment with the other listing's text.
+- More invisible characters are treated as blank in comments and join messages. An empty join message requests an invite directly. Invalid saved templates revert to translated defaults, and deliberately empty templates stay empty.
+
+### Fonts, languages and layout
+
+- When available, choose **Antrakt Fonts...** in the font menu to search and compare two fonts side by side. **Apply** selects font B. **Close** keeps your current choice. The addon still works with Blizzard fonts if Antrakt Fonts is disabled.
+- Font previews and menus now check that WoW applied the requested face, size and style. Text can recover from a temporary font failure. The menu no longer asks you to install Antrakt Fonts when its base font is already available.
+- Added translations for the new controls and tooltips in all supported interface languages. An unsupported saved language falls back to the game language.
+- Adjusted menu labels, role controls and listing buttons to fit longer translations. Shortened two Russian settings labels to prevent clipping. **Search** stays in place when you join a party.
+- Fixed a difference in line endings that could produce different ZIP files from the same source on Windows and Linux.
 
 ## 1.6.9 - 20-Dec-2026 — Search, listing comments and language previews
 
