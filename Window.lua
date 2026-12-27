@@ -375,6 +375,7 @@ local function ReportActionFailure(ok, reason)
 end
 
 local cardActionLabels = {
+    unavailable = "You cannot invite players right now.",
     invite = "Invite to Party",
     suggest = "Suggest Invite",
     request = "Request Invite",

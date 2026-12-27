@@ -1666,15 +1666,19 @@ function addon.OpenWhisper(entry)
     end
 end
 
-local function ShouldSuggestInvite()
-    return read(IsInGroup(LE_PARTY_CATEGORY_HOME), "boolean") == true
-        and read(UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME), "boolean") == false
-        and read(UnitIsGroupAssistant("player"), "boolean") == false
-end
-
 function addon.ResolveCardAction(entry)
     if entry.count == 1 then
-        return ShouldSuggestInvite() and "suggest" or "invite"
+        local grouped = read(IsInGroup(LE_PARTY_CATEGORY_HOME), "boolean")
+        if grouped == false then return "invite", nil, false end
+        if grouped then
+            local leader = read(UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME), "boolean")
+            if leader then return "invite", nil, true end
+            if leader == false then
+                local assistant = read(UnitIsGroupAssistant("player"), "boolean")
+                if assistant ~= nil then return assistant and "invite" or "suggest", nil, true end
+            end
+        end
+        return "unavailable"
     end
     local _, talent = addon.PreferredRole()
     local level = read(UnitLevel("player"), "number")
@@ -1688,7 +1692,8 @@ function addon.Act(entry, expectedAction)
     local now = GetTime()
     local target = ActionTarget(entry)
     if not target then return false, addon.staleListingMessage end
-    local action, message = addon.ResolveCardAction(entry)
+    local action, message, inParty = addon.ResolveCardAction(entry)
+    if action == "unavailable" then return false, "You cannot invite players right now." end
     if expectedAction and action ~= expectedAction then
         return false, "The listing action changed. Try again."
     end
@@ -1702,7 +1707,14 @@ function addon.Act(entry, expectedAction)
             return false, "You cannot invite players right now."
         end
         local full = read(C_PartyInfo.IsPartyFull(LE_PARTY_CATEGORY_HOME), "boolean")
-        if count == nil or full == nil then return false, "Could not verify an open slot in your party." end
+        if count == nil or full == nil or (count > 0) ~= inParty then
+            return false, "Could not verify an open slot in your party."
+        end
+        if inParty and not capacity then
+            local info = read(C_LFGList.GetActivityInfoTable(entry.activity.id), "table")
+            capacity = info and ReadCount(info.maxNumPlayers)
+            if not capacity then return false, "Could not verify an open slot in your party." end
+        end
         if full or (capacity and capacity > 0 and count >= capacity) then
             return false, "Your party has no room for this dungeon."
         end

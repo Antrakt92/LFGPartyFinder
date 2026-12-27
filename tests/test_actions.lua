@@ -77,10 +77,42 @@ local function assertAction(kind, target, pattern)
     if pattern then assert(call[3]:find(pattern, 1, true)) end
 end
 
-partyCount = 5
+do
+    local function expectNoInvite()
+        local ok, reason = addon.Act(solo)
+        assert(ok == false and reason and #calls == 0 and not addon.ContactHistory(solo),
+            "incomplete party information cannot authorize an invite, suggestion or whisper")
+    end
+    grouped, leader, partyCount = true, true, 0
+    expectNoInvite()
+    grouped, partyCount = false, 3
+    expectNoInvite()
+    grouped = nil
+    expectNoInvite()
+    grouped, leader = true, nil
+    expectNoInvite()
+    leader, assistant = false, nil
+    expectNoInvite()
+    leader, assistant = true, false
+    local activityInfo = C_LFGList.GetActivityInfoTable
+    C_LFGList.GetActivityInfoTable = function(id)
+        local info = activityInfo(id)
+        if info then info.maxNumPlayers = nil end
+        return info
+    end
+    completeSearch()
+    solo = assert(addon.players[1])
+    expectNoInvite()
+    leader = false
+    expectNoInvite()
+    C_LFGList.GetActivityInfoTable = activityInfo
+    completeSearch()
+    solo, group = assert(addon.players[1]), assert(addon.groups[1])
+end
+grouped, leader, partyCount = true, true, 5
 local blocked, reason = addon.Act(solo)
 assert(blocked == false and reason and #calls == 0, "a full dungeon party neither invites nor whispers")
-partyCount, canInvite = 0, false
+grouped, leader, partyCount, canInvite = false, false, 0, false
 assert(addon.Act(solo) == false and #calls == 0, "native invite permission cannot be skipped")
 canInvite, combat = true, true
 for _, entry in ipairs({ solo, group }) do
@@ -278,7 +310,7 @@ assert(addon.Act(group, "request") == false and #calls == 0, "a stale request ca
 addon.Act(group, "joinMessage")
 assertAction("send", "Group leader", "Ready to join")
 
-now, grouped, leader, canInvite = 39, true, false, false
+now, grouped, leader, canInvite, partyCount = 39, true, false, false, 3
 assert(addon.Act(solo, "invite") == false and #calls == 0, "a stale invite cannot turn into a suggestion")
 addon.Act(solo, "suggest")
 assertAction("invite", "Solo")
@@ -307,7 +339,7 @@ local nativeInvite, nativeSend = C_PartyInfo.InviteUnit, C_ChatInfo.SendChatMess
 local function blockedCall()
     events.scripts.OnEvent(events, "ADDON_ACTION_BLOCKED", "PartyFinderForever", "UNKNOWN()")
 end
-now, grouped, canInvite = 43, false, true
+now, grouped, canInvite, partyCount = 43, false, true, 0
 C_PartyInfo.InviteUnit = blockedCall
 assert(addon.Act(solo, "invite") == false and #calls == 0, "a blocked invite must not whisper success")
 now, addon.db.askText = 45, ""
