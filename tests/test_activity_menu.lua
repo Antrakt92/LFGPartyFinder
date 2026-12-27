@@ -216,6 +216,18 @@ local function render(option)
     error("no pin control")
 end
 local star, row = render(dropdown.options[2])
+do
+    local _, selected = render(dropdown.options[3])
+    local highlights = 0
+    for _, child in ipairs(frames) do
+        if child.kind == "Texture" and child.textureColor then
+            assert(child.parent ~= row, "a pinned dungeon isn't automatically selected")
+            if child.parent == selected then highlights = highlights + 1 end
+        end
+    end
+    assert(highlights == 1, "only the selected dungeon gets a row highlight")
+    dropdown.options[3].resetter(selected)
+end
 star.scripts.OnClick(star)
 assert(not addon.db.favorites[2] and dropdown:IsMenuOpen())
 assertOrder({2,1,3})

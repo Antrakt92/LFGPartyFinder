@@ -241,6 +241,27 @@ do
     addon.SetAppearancePreview(nil, false)
 end
 
+do
+    for _, kind in ipairs({ "FontString", "EditBox" }) do
+        local control = CreateFrame(kind)
+        local get = control.GetFont
+        control.GetFont = function() return "cold", nil, "" end
+        addon.TrackFont(control)
+        addon.PaintContentFont(control, "Игрок 龍")
+        assert(get(control) == "Blizzard.ttf", "wait for the original metrics before setting any face")
+        control.GetFont = get
+        if kind == "FontString" then
+            addon.PaintContentFont(control, "Игрок 龍")
+        else
+            addon.SetAppearancePreview(nil, cjk)
+        end
+        assert(control:GetFont() == baseline.path, "cold " .. kind .. " must recover on repaint or preview")
+        addon.SetAppearancePreview(nil, false)
+        addon.PaintContentFont(control, "Mage")
+        assert(control:GetFont() == "Blizzard.ttf", "restore the original face after a cold start")
+    end
+end
+
 local inherited = CreateFrame("FontString")
 local inheritedFont = {}
 inherited.IsObjectType = function(_, kind) return kind == "FontString" end
@@ -258,6 +279,24 @@ assert(inherited:GetFont() == nil, "restores inherited FontString without touchi
 addon.SetAppearancePreview(nil)
 assert(mixed:GetFont() == addon.BaselineFont().path, "menu repaint preserves the safe font on Unicode")
 
+local function dungeonHeaderFace()
+    local dropdown = find("DropdownButton", "Scarlet Graveyard")
+    addon.SetAppearancePreview("ruRU")
+    dropdown:OpenMenu()
+    local option, row = dropdown.options[1], CreateFrame("Button")
+    row.fontString = row:CreateFontString()
+    row.AttachTexture = row.CreateTexture
+    local header = row:CreateFontString()
+    function row:AttachFontString() return header end
+    function header:SetFontObject(face) self.activeFace = face end
+    option.initializer(row, option)
+    option.resetter(row)
+    dropdown:CloseMenu()
+    addon.SetAppearancePreview(nil)
+    return header.activeFace
+end
+local oldSmall = GameFontHighlightSmall
+GameFontHighlightSmall = GameFontHighlight
 for _, fault in ipairs({ "height", "effects" }) do
     menuFontFault = fault
     addon.RefreshAppearance()
@@ -268,9 +307,12 @@ for _, fault in ipairs({ "height", "effects" }) do
     option.initializer(row, option)
     assert(not row.fontString.activeFace, "a menu font with the wrong " .. fault .. " must leave the native face intact")
     language:CloseMenu()
+    assert(dungeonHeaderFace() == GameFontHighlightSmall, "a rejected font cannot be used for dungeon counts")
 end
 menuFontFault = nil
 addon.RefreshAppearance()
+assert(dungeonHeaderFace():GetFont() == baseline.path, "a validated multilingual face can show dungeon counts")
+GameFontHighlightSmall = oldSmall
 language:OpenMenu()
 assert(menuFontCreations == 1, "SimpleFont:SetFont succeeds without returning a value")
 local russian
@@ -317,7 +359,47 @@ for _, tab in ipairs({ "Players", "Groups" }) do
     target.scripts.OnClick()
     tick()
     assert(addon.Translate("Settings") == "设置")
-    if tab == "Players" then find("Button", addon.Translate("Nearby only")) end
+    if tab == "Players" then
+        find("Button", addon.Translate("Nearby only"))
+        -- The client creates a separate named tooltip with reusable text regions.
+        local nativeCreate = CreateFrame
+        local tooltip, options
+        for _, frame in ipairs(frames) do
+            if frame.template == "LFGOptionsButton" and frame:IsVisible() then options = frame end
+        end
+        function GameTooltip:GetName() return "GameTooltip" end
+        function CreateFrame(kind, name, ...)
+            local frame = nativeCreate(kind, name, ...)
+            if kind == "GameTooltip" then
+                assert(not tooltip and name == "LFGPartyFinderTooltip")
+                tooltip = frame
+                function frame:SetOwner(owner) self.owner = owner end
+                function frame:GetOwner() return self.owner end
+                function frame:NumLines() return self.lines end
+                function frame:AddLine(text)
+                    self.lines = self.lines + 1
+                    local key = name .. "TextLeft" .. self.lines
+                    _G[key] = _G[key] or self:CreateFontString()
+                    _G[key]:SetText(text)
+                end
+                function frame:SetText(text) self.lines = 0; self:AddLine(text) end
+            end
+            return frame
+        end
+        local saved = addon.db.listingComment
+        addon.db.listingComment = "龍 | Игрок"
+        options.scripts.OnEnter(options)
+        local line = LFGPartyFinderTooltipTextLeft2
+        assert(tooltip:GetOwner() == options and line:GetText() == "龍 || Игрок" and line:GetFont() == baseline.path)
+        options.scripts.OnLeave(options)
+        assert(not tooltip:IsShown())
+        addon.db.listingComment = "Hello"
+        options.scripts.OnEnter(options)
+        assert(line:GetText() == "Hello" and line:GetFont() == cjk.path, "a pooled line returns to the selected font")
+        options.scripts.OnLeave(options)
+        addon.db.listingComment = saved
+        CreateFrame = nativeCreate
+    end
     find("FontString", addon.Translate("My roles"))
     find("Button", "设置").scripts.OnClick()
     tick()

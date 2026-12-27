@@ -151,7 +151,7 @@ statusHover.scripts.OnMouseWheel(statusHover, -1)
 assert(findLabel("FontString", "2 / 2") and findLabel("FontString", "Player 5"),
     "the status hover forwards the header's horizontal class paging")
 statusHover.scripts.OnMouseWheel(statusHover, 1)
-assert(findLabel("FontString", "1 / 2"))
+assert(status.TOPRIGHT[1] < findLabel("FontString", "1 / 2").TOPRIGHT[1], "reserve space for a visible page counter")
 addon.players = savedPlayers
 addon.Refresh()
 local owner, message

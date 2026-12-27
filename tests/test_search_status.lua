@@ -74,6 +74,7 @@ assert(search() and not statusHover.scripts.OnUpdate)
 now, resultIDs = 162, {}
 receive()
 assert(status:GetText():find("^No players found") and statusHover.scripts.OnUpdate)
+assert(status.TOPRIGHT[1] == -status.TOPLEFT[1], "empty results can use the space of the hidden page counter")
 statusHover.scripts.OnEnter(statusHover)
 assert(owner == statusHover and tooltip:find("Updated 0s ago", 1, true))
 now = 165

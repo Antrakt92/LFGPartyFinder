@@ -304,7 +304,8 @@ end
 
 local function CountLabel(frame, id)
     local label = frame:AttachFontString()
-    label:SetFontObject(id == 0 and addon.DefaultFont() and menuFont or GameFontHighlightSmall)
+    local face = id == 0 and addon.DefaultFont()
+    label:SetFontObject(face and face.path == menuFontPath and menuFont or GameFontHighlightSmall)
     label:SetPoint("RIGHT", -25, 0)
     label:SetJustifyH("RIGHT")
     label:SetWidth(id == 0 and 136 or 57)
@@ -949,7 +950,7 @@ local function RenderResults()
             elseif canResetFilters then
                 status = addon.db.nearbyOnly and L("No nearby players match your filters.") or L("No players match your filters.")
             else
-                status = L("No players found for the selected dungeons. Try Search again or choose another dungeon.")
+                status = L("No players found. Search again or try another dungeon.")
             end
         else
             if count > 0 then
@@ -968,7 +969,7 @@ local function RenderResults()
     if count == 0 and not canResetFilters and not addon.status and source and #source > 0 then
         status = L("Show hidden listings")
     end
-    local right = currentView == "groups" and 139 or 65
+    local right = currentView == "groups" and parts.styleFilter:GetWidth() + 19 or (classPageCount > 1 and 65 or 12)
     parts.restore:SetPoint("RIGHT", parts.header, "TOPRIGHT", -right, -147)
     parts.resetFilters:SetPoint("RIGHT", parts.header, "TOPRIGHT", -right - (hidden > 0 and 42 or 0), -147)
     if canResetFilters then
@@ -1829,7 +1830,8 @@ local function BuildContents()
     room.tick:SetPoint("LEFT", 4, 0)
     hover(room, "Fits me", "Shows groups with an opening for any of your selected roles. Select at least one role to use this filter.")
     parts.roomFilter = room
-    local styleFilter = SearchDropdown(header, "All styles", 120)
+    local styleWidth = 120
+    local styleFilter = SearchDropdown(header, "All styles", styleWidth)
     styleFilter:SetHeight(20)
     styleFilter:SetPoint("RIGHT", header, "TOPRIGHT", -12, -147)
     styleFilter:SetupMenu(function(_, menu)
@@ -1846,6 +1848,11 @@ local function BuildContents()
     parts.styleFilter = styleFilter
     parts.groupFilter = groupFilter
     parts.layoutToolbar = function()
+        if styleFilter:IsShown() and styleFilter.Text then
+            -- Leave room for the label insets and arrow, even in longer translations.
+            local width = math.ceil(MeasuredTextWidth(styleFilter.Text, 0)) + 30
+            styleFilter:SetWidth(math.max(styleWidth, math.min(154, width)))
+        end
         local buttonWidth = math.min(112, math.max(toolbarButtonWidth,
             math.ceil(MeasuredTextWidth(partyCaption, 0)) + 20))
         if search:GetWidth() ~= buttonWidth then

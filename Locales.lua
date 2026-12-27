@@ -51,18 +51,18 @@ Groups|Gruppen|Groupes|Gruppi|Grupos|Grupos|Группы|파티|队伍|隊伍
 Settings|Einstellungen|Paramètres|Impostazioni|Ajustes|Configurações|Настройки|설정|设置|設定
 Search|Suchen|Rechercher|Cerca|Buscar|Buscar|Поиск|검색|搜索|搜尋
 Choose dungeons|Dungeons wählen|Choisir des donjons|Scegli spedizioni|Elegir mazmorras|Escolher masmorras|Выбрать подземелья|던전 선택|选择地下城|選擇地城
-Find roles|Rollen|Rôles ciblés|Cerca ruoli|Buscar rol|Buscar função|Ищу роли|찾는 역할|查找职责|搜尋職責
-Has roles|Besetzt|Déjà là|Già presenti|Ya tiene|Já tem|Есть роли|포함 역할|已有职责|已有職責
-My roles|Meine Rollen|Mes rôles|I miei ruoli|Mis roles|Minhas funções|Мои роли|내 역할|我的职责|我的職責
+Find roles|Rollen|Je cherche|Cerca ruoli|Buscar rol|Procuro|Ищу роли|찾는 역할|查找职责|搜尋職責
+Has roles|Besetzt|Déjà là|Presenti|Ya tiene|Já tem|Есть роли|포함 역할|已有职责|已有職責
+My roles|Ich spiele|Mes rôles|I miei ruoli|Mis roles|Eu jogo|Мои роли|내 역할|我的职责|我的職責
 List Me|Eintragen|M’inscrire|Iscrivimi|Anotarme|Inscrever-me|В список|등록|登记自己|登記自己
 List Party|Gruppe melden|Inscrire groupe|Iscrivi gruppo|Anotar grupo|Inscrever grupo|Записать группу|파티 등록|登记队伍|登記隊伍
 Listed|Eingetragen|Inscrit|Iscritto|Anotado|Inscrito|В списке|등록됨|已登记|已登記
 Listing…|Eintragen…|Inscription…|Iscrizione…|Anotando…|Inscrevendo…|Запись…|등록 중…|登记中…|登記中…
 Unlist|Austragen|Retirer|Rimuovi|Retirar|Retirar|Снять|등록 취소|取消登记|取消登記
 Unlisting…|Austragen…|Retrait…|Rimozione…|Retirando…|Retirando…|Снятие…|취소 중…|取消中…|取消中…
-Fits me|Passt|Place libre|Posto per me|Hay sitio|Tem vaga|Есть место|내 자리 있음|有我的位置|有我的位置
+Fits me|Passt|Place libre|Per me|Hay sitio|Tem vaga|Есть место|내 자리 있음|有我的位置|有我的位置
 Nearby only|Nur in Nähe|À proximité|Solo vicini|Solo cerca|Só próximos|Только рядом|근처만|只看附近|只看附近
-%d nearby|%d in der Nähe|À proximité : %d|Nelle vicinanze: %d|Cerca: %d|Próximos: %d|Рядом: %d|근처 %d명|附近 %d 人|附近 %d 人
+%d nearby|Nah: %d|Proches : %d|Vicini: %d|Cerca: %d|Perto: %d|Рядом: %d|근처 %d명|附近 %d 人|附近 %d 人
 Search languages|Suchsprachen|Langues LFG|Lingue LFG|Idiomas LFG|Idiomas LFG|Языки поиска|검색 언어|搜索语言|搜尋語言
 All languages|Alle Sprachen|Toutes les langues|Tutte le lingue|Todos los idiomas|Todos os idiomas|Все языки|모든 언어|所有语言|所有語言
 %d selected|%d ausgewählt|Sélection : %d|Selezionate: %d|Selección: %d|Selecionados: %d|Выбрано: %d|%d개 선택|已选 %d 项|已選 %d 項
@@ -102,7 +102,7 @@ Updated %s ago|Vor %s aktualisiert|Mis à jour il y a %s|Aggiornato %s fa|Actual
 
 add([=[
 Reset|Zurücksetzen|Réinitialiser|Ripristina|Restablecer|Redefinir|Сбросить|초기화|重置|重設
-Reset filters|Filter zurücksetzen|Effacer filtres|Azzera filtri|Quitar filtros|Limpar filtros|Сбросить фильтры|필터 초기화|重置筛选|重設篩選
+Reset filters|Filter löschen|Effacer filtres|Azzera filtri|Quitar filtros|Limpar filtros|Сбросить|필터 초기화|重置筛选|重設篩選
 Automatically select the first recommended dungeon|Ersten empfohlenen Dungeon automatisch wählen|Choisir automatiquement le premier donjon recommandé|Seleziona automaticamente la prima spedizione consigliata|Seleccionar automáticamente la primera mazmorra recomendada|Selecionar automaticamente a primeira masmorra recomendada|Автовыбор первого подземелья по уровню|첫 번째 추천 던전 자동 선택|自动选择首个推荐地下城|自動選擇首個推薦地城
 Uses the first dungeon recommended for your level.|Wählt den ersten Dungeon für deine Stufe.|Choisit le premier donjon recommandé pour votre niveau.|Sceglie la prima spedizione consigliata per il tuo livello.|Elige la primera mazmorra recomendada para tu nivel.|Escolhe a primeira masmorra recomendada para seu nível.|Выбирает первое подземелье, рекомендованное для вашего уровня.|현재 레벨에 맞는 첫 추천 던전을 선택합니다.|选择适合你等级的首个推荐地下城。|選擇適合你等級的首個推薦地城。
 When off, only your manually picked dungeons stay selected.|Ausgeschaltet bleiben nur manuell gewählte Dungeons ausgewählt.|Si désactivé, seuls les donjons choisis manuellement restent cochés.|Se disattivata, restano selezionate solo le spedizioni scelte a mano.|Al desactivarlo, solo quedan las mazmorras elegidas a mano.|Desativado, mantém apenas as masmorras escolhidas manualmente.|Если выключено, сохраняется только ручной выбор.|끄면 직접 고른 던전만 선택됩니다.|关闭后只保留手动选择的地下城。|關閉後只保留手動選擇的地城。
@@ -164,7 +164,7 @@ Partial results|Teilergebnisse|Résultats partiels|Risultati parziali|Resultados
 Some listings are temporarily unavailable. Click Search to refresh.|Einige Einträge sind vorübergehend nicht verfügbar. Klicke auf Suchen.|Certaines annonces sont indisponibles. Cliquez sur Rechercher.|Alcuni annunci non sono disponibili. Premi Cerca.|Algunos anuncios no están disponibles. Pulsa Buscar.|Alguns anúncios estão indisponíveis. Clique em Buscar.|Часть объявлений временно недоступна. Нажмите «Поиск».|일부 등록을 볼 수 없습니다. 검색을 눌러 새로 고치세요.|部分登记暂不可用，点击搜索刷新。|部分登記暫時無法使用，點擊搜尋更新。
 No nearby players match your filters.|Keine Spieler in der Nähe entsprechen den Filtern.|Aucun joueur proche ne correspond aux filtres.|Nessun giocatore vicino corrisponde ai filtri.|No hay jugadores cercanos con esos filtros.|Nenhum jogador próximo corresponde aos filtros.|Рядом нет игроков, подходящих под фильтры.|근처에 필터 조건에 맞는 플레이어가 없습니다.|附近没有符合筛选条件的玩家。|附近沒有符合篩選條件的玩家。
 No players match your filters.|Keine Spieler entsprechen den Filtern.|Aucun joueur ne correspond aux filtres.|Nessun giocatore corrisponde ai filtri.|No hay jugadores con esos filtros.|Nenhum jogador corresponde aos filtros.|Нет игроков, подходящих под фильтры.|필터 조건에 맞는 플레이어가 없습니다.|没有符合筛选条件的玩家。|沒有符合篩選條件的玩家。
-No players found for the selected dungeons. Try Search again or choose another dungeon.|Keine Spieler für die gewählten Dungeons. Suche erneut oder wähle einen anderen Dungeon.|Aucun joueur pour les donjons choisis. Relancez la recherche ou changez de donjon.|Nessun giocatore per le spedizioni scelte. Cerca ancora o cambiane una.|Sin jugadores para las mazmorras elegidas. Repite la búsqueda o elige otra.|Sem jogadores nas masmorras escolhidas. Busque novamente ou escolha outra.|Игроки не найдены. Повторите поиск или выберите другое подземелье.|선택한 던전에 플레이어가 없습니다. 다시 검색하거나 다른 던전을 고르세요.|未找到玩家，请重新搜索或选择其他地下城。|找不到玩家，請重新搜尋或選擇其他地城。
+No players found. Search again or try another dungeon.|Keine Spieler gefunden. Suche erneut oder wechsle den Dungeon.|Aucun joueur trouvé. Relancez la recherche ou changez de donjon.|Nessun giocatore. Riprova o scegli un’altra spedizione.|Sin jugadores. Repite la búsqueda o elige otra mazmorra.|Nenhum jogador. Busque de novo ou escolha outra masmorra.|Игроки не найдены. Повторите поиск или смените подземелье.|플레이어가 없습니다. 다시 검색하거나 다른 던전을 고르세요.|未找到玩家，请重新搜索或选择其他地下城。|找不到玩家，請重新搜尋或選擇其他地城。
 No groups match your filters.|Keine Gruppen entsprechen den Filtern.|Aucun groupe ne correspond aux filtres.|Nessun gruppo corrisponde ai filtri.|No hay grupos con esos filtros.|Nenhum grupo corresponde aos filtros.|Нет групп, подходящих под фильтры.|필터 조건에 맞는 파티가 없습니다.|没有符合筛选条件的队伍。|沒有符合篩選條件的隊伍。
 No groups found for the selected dungeons.|Keine Gruppen für die gewählten Dungeons.|Aucun groupe pour les donjons choisis.|Nessun gruppo per le spedizioni scelte.|No hay grupos para las mazmorras elegidas.|Nenhum grupo para as masmorras escolhidas.|Для выбранных подземелий группы не найдены.|선택한 던전의 파티를 찾지 못했습니다.|未找到所选地下城的队伍。|找不到所選地城的隊伍。
 Unnamed player|Unbenannter Spieler|Joueur sans nom|Giocatore senza nome|Jugador sin nombre|Jogador sem nome|Игрок без имени|이름 없는 플레이어|未命名玩家|未命名玩家

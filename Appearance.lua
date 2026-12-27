@@ -187,9 +187,24 @@ function addon.ApplyMenuFont(control, reference, path)
     return applyFont(control, { size = size, flags = flags, effects = effects }, path)
 end
 
+local function captureOriginal(control, original)
+    local size, asset, effects, flags = readFont(control)
+    if not size then return false end
+    -- Some FontStrings inherit their face without a concrete asset. Edit boxes
+    -- always restore via SetFont to avoid the Forever SetFontObject recursion.
+    if not asset and control.IsObjectType and control:IsObjectType("FontString") and control.GetFontObject then
+        local ok, object = pcall(control.GetFontObject, control)
+        if ok and readable(object) and object ~= control then original.fontObject = object end
+    end
+    if not asset and not original.fontObject then return false end
+    original.asset, original.size, original.flags, original.effects = asset, size, flags, effects
+    return true
+end
+
 function addon.PaintFont(control, font)
     local original = fonts[control]
     if not original or original.painting then return false end
+    if not original.size and not captureOriginal(control, original) then return false end
     original.painting = true
     local applied = applyFont(control, original, font and font.path or original.asset)
     if font and not applied then
@@ -231,20 +246,11 @@ end
 
 function addon.TrackFont(control, previewOnly)
     if not control or fonts[control] or not control.GetFont or not control.SetFont then return end
-    local size, asset, effects, flags = readFont(control)
-    if not size then return end
-    local fontObject
-    -- Some FontStrings inherit their face without a concrete asset. Edit boxes
-    -- always restore via SetFont to avoid the Forever SetFontObject recursion.
-    if not asset and control.IsObjectType and control:IsObjectType("FontString") and control.GetFontObject then
-        local ok, object = pcall(control.GetFontObject, control)
-        if ok and readable(object) and object ~= control then fontObject = object end
-    end
-    if not asset and not fontObject then return end
-    local original = { asset = asset, fontObject = fontObject, size = size, failures = 0,
-        flags = flags, effects = effects, previewOnly = previewOnly }
+    -- The first measurement may be unavailable. Keep the control for the next
+    -- repaint, but never override a face until we know how to restore it.
+    local original = { failures = 0, previewOnly = previewOnly }
     fonts[control] = original
-    if not previewOnly then
+    if captureOriginal(control, original) and not previewOnly then
         local font = addon.EffectiveFont()
         if font then ApplyTrackedFont(control, original, font) end
     end

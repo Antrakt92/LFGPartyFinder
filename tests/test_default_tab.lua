@@ -9,8 +9,19 @@ local function visibleButton(label)
 end
 
 LFGParentFrame:Hide()
+local tabs = { LFGParentFrame.ListingTab, LFGParentFrame.BrowsingTab, LFGParentFrame.WhoListingTab }
+for i, tab in ipairs(tabs) do
+    local texture = CreateFrame("Texture", nil, tab)
+    function texture:GetAlpha() return self.alpha end
+    function texture:SetAlpha(value) self.alpha = value end
+    texture:SetAlpha((i - 1) / 2)
+    tab.SelectedTexture = texture
+end
 LFGVanilla_ToggleFrame(1) -- Blizzard TOGGLEGROUPFINDER binding.
 assert(LFGParentFrame:IsShown() and visibleButton("Players"), "normal Group Finder toggle opens Party Finder")
+for _, tab in ipairs(tabs) do
+    assert(tab.SelectedTexture:GetAlpha() == 0, "Party Finder suppresses the other tabs' selection highlights")
+end
 local players = visibleButton("Players")
 local addonPanel = players.parent.parent
 assert(players.TOPLEFT[1] == 12, "the tabs span the panel even when a native portrait exists")
@@ -18,6 +29,9 @@ assert(LFGParentFramePortrait:GetFrameStrata() == "HIGH" and LFGParentFramePortr
     "the native portrait keeps its own layer")
 LFGVanilla_ToggleFrame(1)
 assert(not LFGParentFrame:IsShown() and not visibleButton("Players"), "same key closes the native window")
+for i, tab in ipairs(tabs) do
+    assert(tab.SelectedTexture:GetAlpha() == (i - 1) / 2, "restore each tab's original highlight on close")
+end
 assert(LFGParentFramePortrait:GetFrameStrata() == "HIGH" and LFGParentFramePortrait:GetFrameLevel() == 4,
     "closing the embedded window preserves the native portrait")
 

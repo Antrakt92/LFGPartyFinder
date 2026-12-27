@@ -290,6 +290,15 @@ check(healer, true)
 resetFilters.scripts.OnClick()
 assert(find("Button", "Groups (2)") and not resetFilters:IsVisible())
 local allStyles = find("DropdownButton", "All styles")
+local defaultWidth = allStyles:GetWidth()
+function allStyles.Text:GetUnboundedStringWidth() return 112 end
+addon.Refresh()
+assert(allStyles:GetWidth() >= 112 + allStyles.Text.LEFT[1] - allStyles.Text.RIGHT[1]
+    and combatStatus.TOPRIGHT[1] < allStyles.RIGHT[3] - allStyles.width,
+    "a long translated style fits without overlapping the search status")
+allStyles.Text.GetUnboundedStringWidth = nil
+addon.Refresh()
+assert(allStyles:GetWidth() == defaultWidth)
 assert(combatStatus:GetText() == "Finish combat before searching."
     and combatStatus.TOPRIGHT[1] < allStyles.RIGHT[3] - allStyles.width,
     "reset preserves the search status and restores its usual width")
