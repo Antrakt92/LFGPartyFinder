@@ -342,6 +342,14 @@ assert(find("Button", "Groups (2)") and not resetFilters:IsVisible(),
     "another view's existing results do not offer a reset before this view has results")
 addon.players = players
 local languages = find("DropdownButton", "Search languages")
+local initialInset = languages.Text.LEFT[1]
+function languages.Text:GetUnboundedStringWidth() return 126 end
+addon.Refresh()
+assert(languages.Text.LEFT[1] + 126 <= languages.width + languages.Text.RIGHT[1],
+    "give long language labels room without moving the class icons or the dropdown")
+languages.Text.GetUnboundedStringWidth = nil
+addon.Refresh()
+assert(languages.Text.LEFT[1] == initialInset)
 languages:OpenMenu()
 local localeRows = {}
 for index, option in ipairs(languages.options) do

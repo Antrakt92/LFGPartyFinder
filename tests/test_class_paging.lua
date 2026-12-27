@@ -229,6 +229,9 @@ assert(nearby.label == "Nearby only", "no result snapshot does not report a know
 local filter = findLabel("FontString", "Find roles")
 local roles = findLabel("FontString", "My roles").parent
 local flag = roles.RIGHT[1]
+function filter:GetUnboundedStringWidth() return 54.2 end
+addon.Refresh()
+assert(filter.width >= 56, "leave a pixel for label rounding at fractional scale")
 function filter:GetUnboundedStringWidth() return 90 end
 addon.Refresh()
 for _, panelWidth in ipairs({ 474, 454, 474 }) do

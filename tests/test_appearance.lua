@@ -54,9 +54,33 @@ local font = find("DropdownButton", "自动")
 local sample = find("FontString", "字体预览 - 123")
 local inviteEdit = find("EditBox", addon.ListingMessage("inviteText"))
 local askEdit = find("EditBox", "")
+do
+    local reset = find("Button", addon.Translate("Reset"))
+    reset:SetNormalFontObject(GameFontHighlight)
+    local caption = reset:GetFontString()
+    local row = reset.width + inviteEdit.width
+    function caption:GetUnboundedStringWidth() return 85 end
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(reset.width >= 95 and reset.width + inviteEdit.width == row, "a long Reset label must fit the settings row")
+    function caption:GetUnboundedStringWidth() return 1000 end
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(inviteEdit.width >= 240 and reset.width + inviteEdit.width == row)
+    caption.GetUnboundedStringWidth = nil
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(reset.width == 72 and askEdit.width == inviteEdit.width)
+end
 font:OpenMenu()
 assert(#font.options == 2 and font.options[2].title and addon.BaselineFont() == nil)
 font:CloseMenu()
+language:OpenMenu()
+for _, option in ipairs(language.options) do
+    if option.id == "ruRU" or option.id == "koKR" or option.id == "zhTW" then
+        assert(option.label:find("%a"), "other scripts need a readable choice without the shared font")
+    elseif option.id == "zhCN" then
+        assert(option.label == "简体中文", "the game language keeps its native name")
+    end
+end
+language:CloseMenu()
 
 local function fontRecord(id, name, scripts)
     scripts.id, scripts.name, scripts.file = id, name, id .. ".ttf"
@@ -70,7 +94,9 @@ assert(addon.SelectedFont() == nil and addon.db.interfaceFont == baseline.id, "a
 local cjk = fontRecord("cjk", "CJK sample", { latin = true, hans = true })
 local roman = fontRecord("roman", "Roman sample", { latin = true, cyrillic = true })
 AntraktFonts = { GetCatalog = function() return { formatMajor = 1, fonts = { cjk, roman }, baseline = baseline } end }
+font:OpenMenu()
 loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+assert(not font:IsMenuOpen(), "a late provider must retire the old menu that says to install it")
 assert(addon.SelectedFont().path == baseline.path and inviteEdit:GetFont() == baseline.path,
     "an existing saved universal font switches to the provider when it loads")
 addon.db.interfaceFont = nil
@@ -126,6 +152,47 @@ assert(inviteEdit:GetFont() == "Blizzard.ttf" and addon.db.interfaceFont == cjk.
 font:CloseMenu()
 tick()
 assert(inviteEdit:GetFont() == cjk.path, "closing the preview of Automatic restores the saved font")
+do
+    local original = addon.db.askText
+    local value = "Привет ⚔"
+    local queries = 0
+    AntraktFonts.SupportsText = function(id, text)
+        queries = queries + 1
+        return text == value and id == cjk.id
+    end
+    askEdit:SetText(value)
+    askEdit.scripts.OnTextChanged(askEdit, true)
+    assert(askEdit:GetFont() == cjk.path, "keep a chosen face that covers symbols missing from the baseline")
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(askEdit:GetFont() == cjk.path and addon.db.askText == value)
+    local before = queries
+    local name = CreateFrame("FontString")
+    addon.TrackFont(name)
+    for _ = 1, 50 do addon.PaintContentFont(name, "Игрок") end
+    assert(queries == before and name:GetFont() == baseline.path, "redrawing cards must not scan every glyph")
+    local originalAccess, originalSecret = canaccessvalue, issecretvalue
+    for _, mode in ipairs({ "restricted", "secret" }) do
+        local blocked = "unavailable input"
+        canaccessvalue = function(input) return mode ~= "restricted" or input ~= blocked end
+        issecretvalue = function(input) return mode == "secret" and input == blocked end
+        askEdit:SetText(blocked)
+        askEdit.scripts.OnTextChanged(askEdit, true)
+        assert(addon.db.askText == value and addon.ListingMessage("askText") == value and queries == before,
+            "an unreadable edit must not change the message or probe a third-party font")
+        assert(addon.Read(blocked, "string") == nil and addon.NeedsContentFont(blocked))
+    end
+    canaccessvalue, issecretvalue = originalAccess, originalSecret
+    askEdit:SetText("Comment: |Kt874|k")
+    askEdit.scripts.OnTextChanged(askEdit, true)
+    assert(askEdit:GetFont() == baseline.path and before == queries, "never probe protected content")
+    AntraktFonts.SupportsText = function() error("unavailable") end
+    askEdit:SetText(value)
+    askEdit.scripts.OnTextChanged(askEdit, true)
+    assert(askEdit:GetFont() == baseline.path)
+    AntraktFonts.SupportsText = nil
+    askEdit:SetText(original)
+    askEdit.scripts.OnTextChanged(askEdit, true)
+end
 inviteEdit:SetText("Ready? 전사 — 龍 — Игрок")
 inviteEdit.scripts.OnTextChanged(inviteEdit, true)
 assert(inviteEdit:GetFont() == addon.BaselineFont().path, "custom templates use the mixed-script fallback")
@@ -406,7 +473,24 @@ for _, tab in ipairs({ "Players", "Groups" }) do
 end
 
 language:OpenMenu()
-choose(language, "Русский")
+local previousFont = addon.db.interfaceFont
+for _, option in ipairs(language.options) do
+    if option.id == "ruRU" then option.click(option.id); break end
+end
+language:CloseMenu()
+gallery = nil
+AntraktFonts.OpenPicker = function(options) gallery = options; return true end
+font:OpenMenu()
+for _, option in ipairs(font.options) do
+    assert(option.label ~= cjk.name, "the menu cannot offer the previous language's fonts even within one frame")
+    if option.label == "Antrakt Fonts..." then option.click() end
+end
+assert(not gallery, "a pending locale change cannot open a gallery with callbacks about to expire")
+AntraktFonts.OpenPicker = nil
+tick()
+assert(addon.db.interfaceFont == previousFont)
+assert(not font:IsMenuOpen(), "a stale catalog cannot open the gallery with expired choices")
+font:CloseMenu()
 assert(addon.InterfaceLanguage() == "ruRU")
 assert(sample:GetFont() == addon.BaselineFont().path)
 assert(inviteEdit:GetText() == addon.ListingMessage("inviteText"))

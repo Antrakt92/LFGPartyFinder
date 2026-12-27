@@ -507,7 +507,7 @@ function addon.CreateListingForm(ui)
         end
 
         local saved = read(addon.db.listingComment, "string")
-        SetContentText(parts.commentReference, saved and saved:gsub("|", "||") or "")
+        SetContentText(parts.commentReference, saved and saved:gsub("|", "||") or "", true)
         parts.commentHint:Hide()
         pane:Show()
         parts.commentFallback:Show()
@@ -977,7 +977,7 @@ function addon.CreateListingForm(ui)
         parts.commentReference = reference
         parts.commentReferenceOwner = referenceOwner
 
-        local useNative = button(pane, "Open Blizzard form", 118, function()
+        local useNative = button(pane, "Open Blizzard form", 180, function()
             if InCombatLockdown() then
                 ListingError("Open Group Finder after combat.")
                 return
@@ -996,7 +996,7 @@ function addon.CreateListingForm(ui)
         useNative:SetPoint("TOPLEFT", composer, "TOPLEFT", 0, -55)
         useNative:Hide()
         parts.commentFallback = useNative
-        local retry = button(pane, "Open comment field", 118, function() OpenListingDetails(true) end)
+        local retry = button(pane, "Open comment field", 180, function() OpenListingDetails(true) end)
         retry:SetPoint("TOPLEFT", composer, "TOPLEFT", 0, -55)
         retry:Hide()
         parts.commentRetry = retry
@@ -1005,7 +1005,12 @@ function addon.CreateListingForm(ui)
         return pane
     end
 
-    form.PaintHint = PaintCommentHint
+    function form.PaintLabels()
+        PaintCommentHint()
+        -- This is the snapshot from when the editor opened, not the current edit.
+        local reference = parts.commentReference
+        if inlineComposer and reference then addon.PaintContentFont(reference, reference:GetText(), true) end
+    end
     form.Open = OpenListingDetails
     form.RefreshEditor = RefreshCommentEditor
     form.RefreshNativeButtons = RefreshNativePostPending

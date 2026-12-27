@@ -1,5 +1,5 @@
 local _, addon = ...
-local read, L = addon.Read, addon.Translate
+local read, isReadable, L = addon.Read, addon.IsReadable, addon.Translate
 local labels = {}
 local title = "LFG Party Finder"
 local currentView, roleFilters, viewRevision = "players", {}, 0
@@ -164,6 +164,7 @@ local function SearchDropdown(parent, label, width, alignRight)
 
     if alignRight then
         local chat = dropdown:CreateTexture(nil, "ARTWORK")
+        dropdown.chatIcon = chat
         chat:SetTexture("Interface\\ChatFrame\\UI-ChatIcon-Chat-Up")
         chat:SetPoint("LEFT", 7, 0)
         chat:SetSize(15, 15)
@@ -671,8 +672,8 @@ local function MeasuredTextWidth(label, fallback)
     return width and width > 0 and width or fallback
 end
 
-local function SetContentText(control, value)
-    addon.PaintContentFont(control, value)
+local function SetContentText(control, value, freeText)
+    addon.PaintContentFont(control, value, freeText)
     control:SetText(value)
 end
 
@@ -1250,11 +1251,23 @@ local function BuildSettings(parent)
     local sample = text(pane, "", "GameFontHighlightSmall", true)
     local templates = {}
     local hovered, queued, commitPending
+    local function layoutTemplates()
+        local width = 72
+        for _, edit in pairs(templates) do
+            local label = edit.resetButton:GetFontString()
+            if label then width = math.max(width, math.ceil(MeasuredTextWidth(label, 0)) + 16) end
+        end
+        width = math.min(width, 120)
+        for _, edit in pairs(templates) do
+            edit.resetButton:SetWidth(width)
+            edit:SetWidth(368 - width)
+        end
+    end
     local function paintTemplateFont(edit, key)
         -- Language hovers translate labels, but the outgoing message stays in its saved language.
         local value = addon.db[key]
         if value == nil and hovered and hovered.language then value = addon.ListingMessage(key) end
-        addon.PaintContentFont(edit, value)
+        addon.PaintContentFont(edit, value, true)
     end
     local function setTemplateText(edit, key)
         paintTemplateFont(edit, key)
@@ -1269,12 +1282,13 @@ local function BuildSettings(parent)
         addon.PaintFont(sample, addon.EffectiveFont())
     end
     local function paintLabels()
-        listingForm.PaintHint()
+        listingForm.PaintLabels()
         for control, key in pairs(labels) do
             if control ~= parts.createListing and control ~= parts.nearbyFilter and control ~= parts.myRolesLabel then
                 control:SetText(L(key) .. (control.countSuffix or ""))
             end
         end
+        layoutTemplates()
     end
     local languageLabel, fontLabel
     local function paintChoiceFonts()
@@ -1287,9 +1301,9 @@ local function BuildSettings(parent)
         local selectedLanguage
         local chosen = addon.db.interfaceLanguage
         for _, locale in ipairs(addon.searchLocales) do
-            if locale[1] == chosen then selectedLanguage = locale[2]; break end
+            if locale[1] == chosen then selectedLanguage = addon.LanguageLabel(locale); break end
         end
-        languageLabel = selectedLanguage or L("Game language")
+        languageLabel = selectedLanguage or addon.LanguageLabel()
         language:OverrideText(languageLabel)
         local selectedFont = addon.SelectedFont()
         fontLabel = selectedFont and selectedFont.name or L("Automatic")
@@ -1298,10 +1312,14 @@ local function BuildSettings(parent)
     end
     local function refreshAppearance()
         hovered = nil
+        -- Options and gallery callbacks belong to one language and catalog.
+        if font:IsMenuOpen() then font:CloseMenu() end
+        if language:IsMenuOpen() then language:CloseMenu() end
+        if parts.languageFilter:IsMenuOpen() then parts.languageFilter:CloseMenu() end
         addon.RefreshAppearance()
         paintLabels()
         for key, edit in pairs(templates) do
-            if addon.db[key] == nil then setTemplateText(edit, key) end
+            if addon.db[key] == nil then setTemplateText(edit, key) else paintTemplateFont(edit, key) end
         end
         paintAppearanceChoices()
         paintSample()
@@ -1350,12 +1368,12 @@ local function BuildSettings(parent)
             commitPending = true
             queueAppearance()
         end
-        local automatic = menu:CreateRadio(L("Game language"), selected, selectLanguage, "auto")
+        local automatic = menu:CreateRadio(addon.LanguageLabel(), selected, selectLanguage, "auto")
         StyleSearchOption(automatic, selected, nil, nil, true)
         previewOption(language, automatic, "auto")
         menu:CreateDivider()
         for _, locale in ipairs(addon.searchLocales) do
-            local option = menu:CreateRadio(locale[2], selected, selectLanguage, locale[1])
+            local option = menu:CreateRadio(addon.LanguageLabel(locale), selected, selectLanguage, locale[1])
             StyleSearchOption(option, selected, nil, nil, true)
             previewOption(language, option, locale[1])
         end
@@ -1382,7 +1400,7 @@ local function BuildSettings(parent)
         local open = provider and read(rawget(provider, "OpenPicker"), "function")
         if open and (#choices > 0 or baseline) then
             LocalMenuText(menu:CreateButton("Antrakt Fonts...", function()
-                if not pane:IsVisible() or InCombatLockdown() then return end
+                if commitPending or not pane:IsVisible() or InCombatLockdown() then return end
                 local locale, db = addon.InterfaceLanguage(), addon.db
                 local allowed, items = {}, {}
                 for _, face in ipairs(choices) do
@@ -1405,7 +1423,7 @@ local function BuildSettings(parent)
                         return true
                     end,
                 })
-                active = ok and canaccessvalue(opened) and opened == true
+                active = ok and isReadable(opened) and opened == true
             end))
         end
         if baseline then addOption(baseline.name, baseline) end
@@ -1459,10 +1477,11 @@ local function BuildSettings(parent)
         addon.TrackFont(edit)
         setTemplateText(edit, key)
         edit:SetScript("OnTextChanged", function(self, fromUser)
-            if fromUser then
+            if read(fromUser, "boolean") then
                 local value = self:GetText()
+                if not isReadable(value) or type(value) ~= "string" then return end
                 addon.db[key] = value
-                addon.PaintContentFont(self, value)
+                addon.PaintContentFont(self, value, true)
             end
         end)
         edit:SetScript("OnEnterPressed", edit.ClearFocus)
@@ -1471,12 +1490,14 @@ local function BuildSettings(parent)
             addon.db[key] = nil
             setTemplateText(edit, key)
         end)
+        edit.resetButton = reset
         reset:SetPoint("LEFT", edit, "RIGHT", 9, 0)
         local hint = text(pane, tokens, "GameFontDisableSmall")
         hint:SetPoint("TOPLEFT", edit, "BOTTOMLEFT", 0, -6)
     end
     template(195, "inviteText", "Invite message", "%dungeon%   %party%   %needed%")
     template(270, "askText", "Ask to join message", "%level%   %talents%   %class%")
+    layoutTemplates()
     listingForm.BuildControls(pane)
     return pane
 end
@@ -1853,6 +1874,13 @@ local function BuildContents()
     parts.styleFilter = styleFilter
     parts.groupFilter = groupFilter
     parts.layoutToolbar = function()
+        local languages = parts.languageFilter
+        if languages and languages.Text then
+            -- Keep the class buttons in place. Give the icon's inset to long labels.
+            local showIcon = MeasuredTextWidth(languages.Text, 0) + 50 <= languages:GetWidth()
+            languages.chatIcon:SetShown(showIcon)
+            languages.Text:SetPoint("LEFT", showIcon and 26 or 8, 0)
+        end
         if styleFilter:IsShown() and styleFilter.Text then
             -- Leave room for the label insets and arrow, even in longer translations.
             local width = math.ceil(MeasuredTextWidth(styleFilter.Text, 0)) + 30
@@ -1871,7 +1899,7 @@ local function BuildContents()
         local iconRowWidth = 90
         local function layout(label, checks, action, minimum, maximum)
             local limit = math.max(1, available - iconRowWidth - action:GetWidth())
-            local labelWidth = math.min(limit, maximum, math.max(minimum, MeasuredTextWidth(label, minimum)))
+            local labelWidth = math.min(limit, maximum, math.max(minimum, math.ceil(MeasuredTextWidth(label, 0)) + 2))
             label:SetWidth(labelWidth)
             label:SetWordWrap(false)
             for index, role in ipairs(addon.roles) do
@@ -1946,7 +1974,7 @@ local function BuildContents()
         menu:CreateDivider()
         local function selected(code) return addon.db.searchLanguages[code] == true end
         for _, locale in ipairs(addon.searchLocales) do
-            local option = menu:CreateCheckbox(locale[2], selected,
+            local option = menu:CreateCheckbox(addon.LanguageLabel(locale), selected,
                 function(code)
                     local selected = addon.db.searchLanguages
                     selected[code] = not selected[code] or nil

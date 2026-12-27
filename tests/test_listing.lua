@@ -2189,6 +2189,31 @@ do
     assert(addon.db.listingComment == "Draft saved when reloading", "the saved comment survives logout cleanup")
     find("Button", "Players").scripts.OnClick()
 end
+do
+    local oldProvider, oldFont = AntraktFonts, addon.db.interfaceFont
+    local dir = "Interface\\AddOns\\AntraktFonts\\fonts\\"
+    local symbols = { id = "symbols", name = "Symbols", latin = true, file = "Symbols.ttf", path = dir .. "Symbols.ttf" }
+    local baseline = { id = "antrakt-ui-sans", name = "Antrakt UI Sans", file = "AntraktUISans.ttf",
+        path = dir .. "AntraktUISans.ttf" }
+    local saved = "Привет ⚔"
+    AntraktFonts = {
+        GetCatalog = function() return { formatMajor = 1, fonts = { symbols }, baseline = baseline } end,
+        SupportsText = function(id, value) return value ~= saved or id == symbols.id end,
+    }
+    addon.db.interfaceFont, addon.db.listingComment = symbols.id, saved
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    settings.scripts.OnClick()
+    assertInline()
+    local reference = assert(find("FontString", saved))
+    assert(reference:GetFont() == symbols.path)
+    addon.db.listingComment = "Current input"
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(reference:GetFont() == symbols.path and reference:GetText() == saved,
+        "a repaint must preserve the font for the displayed reference, independently of the current draft")
+    find("Button", "Players").scripts.OnClick()
+    AntraktFonts, addon.db.interfaceFont = oldProvider, oldFont
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+end
 local longComment = string.rep("Dungeon notes. ", 12) .. "|rRead this too."
 addon.db.listingComment = longComment
 settings.scripts.OnClick()
