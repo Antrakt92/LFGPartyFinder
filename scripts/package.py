@@ -11,9 +11,11 @@ from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 ADDON = "PartyFinderForever"
+CURSEFORGE_PROJECT = "1806423"
 TOC = f"{ADDON}.toc"
 RUNTIME = ("Data.lua", "Locales.lua", "Appearance.lua", "Finder.lua", "ListingForm.lua", "Window.lua")
 FILES = (TOC, *RUNTIME, "CHANGELOG.md", "LICENSE")
+TOC_HEADER = re.compile(r"\s*##\s*(?:Version|Interface)\s*:", re.IGNORECASE | re.ASCII)
 VERSION = r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}"
 HEADING = r" {0,3}##[ \t]+"
 RELEASE_VERSION = re.compile(rf"{HEADING}({VERSION})[ \t]+-[ \t]+")
@@ -88,28 +90,31 @@ def main():
     # All packaged files are text. Match Git's LF checkout before validation
     # so a Windows working copy produces the same bytes as a tagged tree.
     payload = {name: (ROOT / name).read_bytes().replace(b"\r\n", b"\n") for name in FILES}
-    toc_lines = payload[TOC].decode("utf-8").splitlines()
-    versions = []
-    interfaces = []
-    for line in toc_lines:
-        header = re.fullmatch(r"\s*##\s*(Version|Interface)\s*:\s*(.*?)\s*", line, re.IGNORECASE | re.ASCII)
-        if header:
-            values = versions if header[1].lower() == "version" else interfaces
-            values.append(header[2])
-    if (
-        interfaces != ["16001"]
-        or len(versions) != 1
-        or not re.fullmatch(VERSION, versions[0])
-    ):
+    toc = payload[TOC].decode("utf-8-sig").replace("\r", "\n")
+    toc_lines = toc.splitlines()
+    # Count loose spellings to catch conflicting declarations. The publisher
+    # recognizes only the exact header names, capitalization and colon placement.
+    headers = sum(1 for line in toc_lines if TOC_HEADER.match(line))
+    version_header = re.search(rf"^## Version:[ \t]*({VERSION})[ \t]*$", toc, re.MULTILINE)
+    interface_header = re.search(r"^## Interface:[ \t]*16001[ \t]*$", toc, re.MULTILINE)
+    if headers != 2 or not version_header or not interface_header:
         parser.error("TOC must declare exactly one release version and Forever interface")
-    version = versions[0]
+    version = version_header[1]
+    project_ids = re.findall(r"^## X-Curse-Project-ID:[ \t]*(\S+)[ \t]*$", toc, re.MULTILINE)
+    if project_ids and project_ids != [CURSEFORGE_PROJECT]:
+        parser.error("TOC CurseForge project must match LFG Party Finder")
     entries = (line.strip() for line in toc_lines)
     if tuple(entry for entry in entries if entry and not entry.startswith("#")) != RUNTIME:
         parser.error("TOC file inventory or load order does not match the package")
-    changelog = payload["CHANGELOG.md"].decode("utf-8").replace("\r\n", "\n").replace("\r", "\n")
+    changelog = payload["CHANGELOG.md"].decode("utf-8-sig").replace("\r", "\n")
+    if not changelog.lstrip().startswith("# "):
+        parser.error("changelog must start with a title")
+    # The publisher scans raw lines, including any examples before the first release.
+    published = re.search(rf"^##[ \t]+v?({VERSION})(?=[ \t]|$)", changelog, re.MULTILINE)
     headings = list(release_headings(changelog))
     if (
-        not headings or not headings[0][0].startswith(f"## {version} - ")
+        not published or published[1] != version
+        or not headings or not headings[0][0].startswith(f"## {version} - ")
         or not starts_release_section(changelog, headings[0])
     ):
         parser.error("latest changelog version must match the TOC")

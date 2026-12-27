@@ -65,9 +65,50 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_rejects_conflicting_toc_metadata(self):
-        for extra in ("## Version: invalid", "## Version: 9.9.9", "## Interface: 99999"):
+        for extra in ("## Version: invalid", "## Version: 9.9.9", "## Interface: 99999",
+                      " ## version : 9.9.9", "##INTERFACE: 16001"):
             with self.subTest(extra=extra):
                 self.assert_rejects_toc(f"\n{extra}\n", "TOC must declare")
+
+    def test_requires_toc_headers_recognized_by_the_publisher(self):
+        for original, changed in (("## Version:", "## version:"), ("## Interface:", "## Interface :")):
+            with self.subTest(header=changed):
+                def rewrite_header(source):
+                    toc = source / "PartyFinderForever.toc"
+                    contents = toc.read_text(encoding="utf-8")
+                    toc.write_text(contents.replace(original, changed, 1), encoding="utf-8")
+
+                self.assert_rejects_package(rewrite_header, "TOC must declare")
+
+    def test_optional_project_id_must_match_curseforge(self):
+        self.assert_rejects_toc("\n## X-Curse-Project-ID: 12345\n", "CurseForge project")
+        project = "## X-Curse-Project-ID: 1806423\n"
+        self.assert_rejects_toc("\n" + project * 2, "CurseForge project")
+
+    def test_accepts_expected_project_id_and_tabs_in_toc_values(self):
+        def add_project_id(source):
+            toc = source / "PartyFinderForever.toc"
+            contents = toc.read_text(encoding="utf-8-sig")
+            contents = re.sub(r"^## X-Curse-Project-ID:.*\n", "", contents, flags=re.MULTILINE)
+            contents = contents.replace("## Version: ", "## Version:\t").replace("## Interface: ", "## Interface:\t")
+            toc.write_text("## X-Curse-Project-ID:\t1806423\n" + contents, encoding="utf-8-sig")
+
+        result, packed = self.run_package_with_changes(add_project_id)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(packed)
+
+    def test_changelog_title_and_first_version_must_match_the_publisher(self):
+        for prefix, message in (
+            ("", "changelog must start with a title"),
+            ("# Changelog\n\n```\n## v99.0.0 - example\n```\n\n", "latest changelog version must match"),
+        ):
+            with self.subTest(prefix=prefix):
+                def change_introduction(source):
+                    changelog = source / "CHANGELOG.md"
+                    contents = changelog.read_text(encoding="utf-8")
+                    changelog.write_text(prefix + contents[contents.index("## "):], encoding="utf-8")
+
+                self.assert_rejects_package(change_introduction, message)
 
     def test_rejects_zero_padded_version_even_when_changelog_agrees(self):
         def set_version(source):
