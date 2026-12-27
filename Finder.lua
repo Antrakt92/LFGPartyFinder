@@ -1,5 +1,5 @@
 local addonName, addon = ...
-local read, L = addon.Read, addon.TranslateCommitted
+local read, isReadable, L = addon.Read, addon.IsReadable, addon.TranslateCommitted
 local category = addon.dungeonCategory
 local activeQuery, activeResults, pending, nextAction = {}, {}, nil, 0
 local settlingSearch, searchWait, foreignSearch, callingSearch, drainingSearch, selectionUncertain
@@ -125,7 +125,7 @@ function addon.Activities()
     local level = read(UnitLevel("player"), "number")
     local rawActiveEntry = not addon.db.showAllLevels and C_LFGList.GetActiveEntryInfo()
     local activeEntry = read(rawActiveEntry, "table")
-    local complete = level ~= nil and level > 0 and canaccessvalue(rawActiveEntry)
+    local complete = level ~= nil and level > 0 and isReadable(rawActiveEntry)
     if not addon.db.showAllLevels then
         local hasActiveEntry = read(C_LFGList.HasActiveEntryInfo(), "boolean")
         if hasActiveEntry == nil or (hasActiveEntry and not activeEntry) then complete = false end
@@ -155,7 +155,7 @@ function addon.Activities()
                 local groupID = read(info.groupFinderActivityGroupID, "number")
                 local order = read(info.orderIndex, "number")
                 local shortName = info.shortName
-                local hasShortName = canaccessvalue(shortName) and type(shortName) == "string"
+                local hasShortName = isReadable(shortName) and type(shortName) == "string"
                 if not groupID or not order or not hasShortName then complete = false end
                 groupID = groupID or 0
                 local group = groups[groupID]
@@ -163,7 +163,7 @@ function addon.Activities()
                     local groupName, groupOrder = "", 0
                     if groupID ~= 0 then
                         groupName, groupOrder = C_LFGList.GetActivityGroupInfo(groupID)
-                        if not canaccessvalue(groupName) or type(groupName) ~= "string" then groupName = nil end
+                        if not isReadable(groupName) or type(groupName) ~= "string" then groupName = nil end
                         groupOrder = read(groupOrder, "number")
                         if not groupName or not groupOrder then complete = false end
                     end
@@ -835,7 +835,7 @@ local function GroupClassSummary(members, counts, memberCount, leaderClass)
         local raw = counts[class]
         local count = read(raw, "number")
         if count == nil then
-            if not canaccessvalue(raw) or raw ~= nil then consistent = false end
+            if not isReadable(raw) or raw ~= nil then consistent = false end
             count = 0
         elseif count < 0 or count > memberCount or count % 1 ~= 0 then
             consistent = false
@@ -879,7 +879,7 @@ local function CollectResults(query, snapshot)
         if not result then snapshot.missingDetails = true end
         local delisted = result and read(result.isDelisted, "boolean")
         local count = result and ReadPositiveInteger(result.numMembers)
-        if not canaccessvalue(rawResult) or (result and delisted ~= true and not count) then unavailable = true end
+        if not isReadable(rawResult) or (result and delisted ~= true and not count) then unavailable = true end
         if count and delisted ~= true then
             local rawMember
             if count == 1 then
@@ -928,7 +928,7 @@ local function CollectResults(query, snapshot)
                 local class = member and read(member.classFilename, "string")
                 local entry = { id = id, name = name or (count == 1 and "Unnamed player" or "Unnamed group"), nameMissing = not name,
                     listingLeader = listingLeader,
-                    target = not selectionUncertain and canaccessvalue(result.partyGUID) and listingLeader or nil,
+                    target = not selectionUncertain and isReadable(result.partyGUID) and listingLeader or nil,
                     partyGUID = external and read(result.partyGUID, "string") or nil, count = count, own = own,
                     class = class, specName = ListingSpecialization(member, class),
                     area = area, activity = listedDungeons[1], listedDungeons = listedDungeons,
@@ -1304,7 +1304,7 @@ function addon.NativeListingComment()
     local edit = NativeListingEdit()
     if not edit then return end
     local ok, value = pcall(edit.GetText, edit)
-    if ok and canaccessvalue(value) and type(value) == "string" then return value end
+    if ok and isReadable(value) and type(value) == "string" then return value end
 end
 
 function addon.SaveListingComment(value)
@@ -1394,8 +1394,9 @@ end
 
 local function RestoreQuickListingRoles(change)
     if not change or listingPending or InCombatLockdown() then return end
+    local refusal = addon.nativeRestoreRefusal
     local restored, unreadable = addon.RestoreListingRoleDraft(change)
-    if restored ~= false and not unreadable then return end
+    if refusal ~= addon.nativeRestoreRefusal or (restored ~= false and not unreadable) then return end
     -- Retry once if WoW could not read or restore roles still owned by this attempt.
     deferredQuickRoleRestore = change
     C_Timer.After(0, function() FinishQuickRoleRestore(change) end)
@@ -1650,7 +1651,7 @@ local function ActionTarget(entry)
     local current = read(C_LFGList.GetSearchResultInfo(entry.id), "table")
     if not current or read(current.leaderName, "string") ~= entry.target or read(current.hasSelf, "boolean") ~= false
         or read(current.numMembers, "number") ~= entry.count or read(current.isDelisted, "boolean") ~= false then return end
-    if not canaccessvalue(current.partyGUID) or read(current.partyGUID, "string") ~= entry.partyGUID then return end
+    if not isReadable(current.partyGUID) or read(current.partyGUID, "string") ~= entry.partyGUID then return end
     for _, activity in ipairs(read(current.activityIDs, "table") or {}) do
         if read(activity, "number") == destination then return entry.target end
     end
@@ -1783,6 +1784,11 @@ events:SetScript("OnEvent", function(_, event, ...)
     if event == "ADDON_ACTION_BLOCKED" or event == "ADDON_ACTION_FORBIDDEN" then
         -- A protection refusal can return normally without raising a Lua error.
         if read((...), "string") ~= addonName then return end
+        local api = read(select(2, ...), "string")
+        if api == "UNKNOWN()" or api == "C_LFGList.ClearCreationTextFields" or api == "C_LFGList.ClearCreationTextFields()"
+            or api == "C_LFGListRoles.SetRoles" or api == "C_LFGListRoles.SetRoles()" then
+            addon.nativeRestoreRefusal = (addon.nativeRestoreRefusal or 0) + 1
+        end
         if cardAttempt then
             cardAttempt.blocked = true
         elseif preparingListing then
@@ -1792,6 +1798,12 @@ events:SetScript("OnEvent", function(_, event, ...)
         elseif callingSearch then
             callingSearch.blocked = true
             backgroundSearchBlocked = true
+        else
+            -- The stock click can be refused synchronously, before our OnClick
+            -- hook starts observing the post. Only its PreClick revision is compared.
+            if api == "C_LFGList.CreateListing()" or api == "C_LFGList.CreateListing" or api == "UNKNOWN()" then
+                listingFailureRevision = listingFailureRevision + 1
+            end
         end
     elseif event == "INVITE_TO_PARTY_CONFIRMATION" or event == "INVITE_TRAVEL_PASS_CONFIRMATION" then
         if cardAttempt then cardAttempt.needsConfirmation = true end

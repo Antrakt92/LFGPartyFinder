@@ -1,5 +1,5 @@
 local _, addon = ...
-local read, L = addon.Read, addon.Translate
+local read, isReadable, L = addon.Read, addon.IsReadable, addon.Translate
 
 function addon.CreateListingForm(ui)
     local form, parts = {}, {}
@@ -51,7 +51,8 @@ function addon.CreateListingForm(ui)
         local loading = inlineComposer and inlineComposer.dungeonsLoading and nativeDraft and nativeDraft.listing == listing
         local blocked = waiting or loading or deferredComposer
         if post and not blocked and pendingButtons[post] then
-            blocked = grouped ~= false and listing.dirty and not NativePartyActivitiesReadable(listing)
+            blocked = not isReadable(listing.dirty)
+                or (grouped ~= false and listing.dirty and not NativePartyActivitiesReadable(listing))
             if not blocked then
                 pendingButtons[post] = nil
                 -- Recompute native permissions, comment validity and dirty state.
@@ -83,7 +84,7 @@ function addon.CreateListingForm(ui)
         if frame:GetNumPoints() ~= #points then return false end
         for _, expected in ipairs(points) do
             local point, relative, relativePoint, x, y = frame:GetPointByName(expected[1])
-            if read(point, "string") ~= expected[1] or not canaccessvalue(relative) or relative ~= expected[2]
+            if read(point, "string") ~= expected[1] or not isReadable(relative) or relative ~= expected[2]
                 or read(relativePoint, "string") ~= expected[3]
                 or read(x, "number") ~= expected[4] or read(y, "number") ~= expected[5] then return false end
         end
@@ -247,12 +248,12 @@ function addon.CreateListingForm(ui)
             local comment = addon.NativeListingComment()
             local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
             if not rolesMatch or selected or (comment and comment ~= "")
-                or (canaccessvalue(rawCategory) and rawCategory ~= draft.emptyForm.category) then return end
-            return complete and rolesReadable and canaccessvalue(rawCategory) and selected == false and comment == "",
+                or (isReadable(rawCategory) and rawCategory ~= draft.emptyForm.category) then return end
+            return complete and rolesReadable and isReadable(rawCategory) and selected == false and comment == "",
                 category, comment
         end
         if category and category ~= addon.dungeonCategory then return end
-        local clearedCategory = canaccessvalue(rawCategory) and rawCategory == nil
+        local clearedCategory = isReadable(rawCategory) and rawCategory == nil
         if clearedCategory then
             local selected = read(listing:IsAnyActivitySelected(), "boolean")
             if selected == true then return end
@@ -316,6 +317,13 @@ function addon.CreateListingForm(ui)
         return true
     end
 
+    -- Hand the remaining form back to Blizzard after a protection refusal or
+    -- persistent setter failure. Waiting for readable state costs no attempts.
+    local function StopRestoring(draft, key, refusal)
+        draft[key] = (draft[key] or 0) + 1
+        return refusal ~= addon.nativeRestoreRefusal or draft[key] >= 5
+    end
+
     local function RestoreNativeDraft(draft, category, comment)
         local listing, before = draft.listing, draft.original
         if draft.emptyForm then return RestoreNativeDraftOptions(draft) end
@@ -324,6 +332,7 @@ function addon.CreateListingForm(ui)
         if comment ~= "" then
             -- A clear can affect the edit box even if the operation refuses or the readback is delayed.
             draft.clearAttempted = true
+            local refusal = addon.nativeRestoreRefusal
             local cleared, result = pcall(C_LFGList.ClearCreationTextFields)
             if draft.detachedRevision ~= editRevisions[draft.edit] then
                 -- Clear can fire OnTextChanged before it returns. Only an empty
@@ -331,14 +340,18 @@ function addon.CreateListingForm(ui)
                 draft.detachedRevision = editRevisions[draft.edit]
                 draft.text = ""
             end
-            if not cleared or read(result, "boolean") == false or addon.NativeListingComment() ~= "" then return false end
+            if not cleared or read(result, "boolean") == false or addon.NativeListingComment() ~= "" then
+                return StopRestoring(draft, "clearFailures", refusal)
+            end
             draft.text = ""
             ready, category = ReadNativeDraftRestoreState(draft)
             if not ready then return ready == nil end
         end
         if draft.roleChange then
+            local refusal = addon.nativeRestoreRefusal
             local restored, unreadable = addon.RestoreListingRoleDraft(draft.roleChange)
-            if restored == false or unreadable then return false end
+            if unreadable then return false end
+            if restored == false then return StopRestoring(draft, "roleFailures", refusal) end
             if restored then draft.roles = draft.roleChange.prior end
             draft.roleChange = nil
             ready, category = ReadNativeDraftRestoreState(draft)
@@ -376,9 +389,9 @@ function addon.CreateListingForm(ui)
                 if not info or not read(info.minLevelSuggestion, "number") or not read(info.maxLevelSuggestion, "number")
                     or not read(info.orderIndex, "number") then return end
                 local shortName = info.shortName
-                if not canaccessvalue(shortName) then return end
+                if not isReadable(shortName) then return end
                 local name = shortName and shortName ~= "" and shortName or info.fullName
-                if not canaccessvalue(name) or type(name) ~= "string" then return end
+                if not isReadable(name) or type(name) ~= "string" then return end
             end
         end
         return available
@@ -397,7 +410,7 @@ function addon.CreateListingForm(ui)
             if not available then return false end
             if #available > 0 then
                 local name, order = C_LFGList.GetActivityGroupInfo(group)
-                if not canaccessvalue(name) or type(name) ~= "string" or not read(order, "number") then return false end
+                if not isReadable(name) or type(name) ~= "string" or not read(order, "number") then return false end
             end
         end
         return true
@@ -467,7 +480,7 @@ function addon.CreateListingForm(ui)
                 local points = {}
                 for index = 1, frame:GetNumPoints() do
                     local point, relative, relativePoint, x, y = frame:GetPoint(index)
-                    if not read(point, "string") or not canaccessvalue(relative) or not relative
+                    if not read(point, "string") or not isReadable(relative) or not relative
                         or not read(relativePoint, "string") or not read(x, "number") or not read(y, "number") then
                         error("Native frame anchor unavailable")
                     end
@@ -582,10 +595,23 @@ function addon.CreateListingForm(ui)
                 local listing = LFGListingFrame
                 if not listing or listing.PostButton ~= post then return end
                 local _, active = addon.ListingState()
-                if listing.dirty then
+                if isReadable(listing.dirty) and listing.dirty then
                     local selected = listing:IsAnyActivitySelected()
+                    if not isReadable(selected) then return end
                     if active == false and selected then
                         failureRevision, submissionKind = addon.ListingFailureRevision(), "create"
+                        local draft = nativeDraft
+                        if draft and draft.post == post then
+                            -- Stock can disable its editor and refresh Post before
+                            -- our OnClick hook gets to reserve the submission.
+                            draft.submitting = true
+                            C_Timer.After(0, function()
+                                if draft.submitting and nativeDraft == draft then
+                                    draft.submitting = nil
+                                    RefreshCommentEditor()
+                                end
+                            end)
+                        end
                     elseif active == true and not selected then
                         submissionKind = "remove"
                     end
@@ -602,6 +628,7 @@ function addon.CreateListingForm(ui)
             if kind == nil and (hasPreClick or not current) then return end
             local onRefused
             if current then
+                current.submitting = nil
                 local attempted = current.postAttempted
                 current.postAttempted = true
                 onRefused = function()
@@ -659,14 +686,15 @@ function addon.CreateListingForm(ui)
             SetCommentHint("Choose at least one listing role.")
             return
         end
-        local category = listing:GetCategorySelection()
         local data = addon.ListingData(activities)
         local friendlyButton = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
         local draft = { edit = edit, post = post, commentFrame = view.Comment, listing = listing,
             data = data, grouped = grouped, activities = activities,
             roles = grouped == false and roles or nil, text = "" }
         local function occupied()
-            return listing.dirty or listing:IsAnyActivitySelected() or addon.NativeListingComment() ~= ""
+            if not isReadable(listing.dirty) or listing.dirty then return true end
+            local selected = listing:IsAnyActivitySelected()
+            return not isReadable(selected) or selected or addon.NativeListingComment() ~= ""
         end
         local function conflictingDraft()
             if not NativeDraftMatches(listing, data) or not NativeDraftRolesMatch(draft.roles) then
@@ -678,10 +706,20 @@ function addon.CreateListingForm(ui)
         if occupied() then
             if conflictingDraft() then return end
         else
+            -- Do not start a reversible edit unless the original options can be
+            -- saved safely. An unset category or style is a valid original value.
+            local category, playstyle, voice = listing:GetCategorySelection(), view.generalPlaystyle, listing.voiceMode
+            local friendly = friendlyButton and friendlyButton:GetChecked()
+            local count = listing.selectedActivities
+            if not isReadable(category) or not isReadable(playstyle) or not isReadable(voice)
+                or not isReadable(friendly) or not isReadable(count) then
+                SetCommentHint("WoW's comment field is unavailable.")
+                parts.commentBlocked = true
+                return
+            end
             draft.original = {
-                category = category, playstyle = view.generalPlaystyle, voice = listing.voiceMode,
-                friendly = friendlyButton and read(friendlyButton:GetChecked(), "boolean"),
-                count = read(listing.selectedActivities, "number") or 0,
+                category = category, playstyle = playstyle, voice = voice,
+                friendly = read(friendly, "boolean"), count = read(count, "number") or 0,
             }
         end
         local function controlsChanged()
@@ -849,6 +887,7 @@ function addon.CreateListingForm(ui)
         if inlineComposer and nativeDraft then
             -- Updating the stock button can synchronously close or replace this editor.
             local draft, composer = nativeDraft, inlineComposer
+            if draft.submitting then return end
             local grouped, _, waiting = addon.ListingState()
             local ownPending = InlinePendingPost(draft, waiting)
             -- Keep an otherwise valid draft visible during partial reads, with Post disabled.

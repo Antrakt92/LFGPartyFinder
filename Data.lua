@@ -36,8 +36,13 @@ local nearbyAreas = {
     [3065] = { [1] = 3 }, -- Dun Morogh approach outside Ironforge
 }
 
+local function readable(value)
+    return canaccessvalue(value) and (not issecretvalue or not issecretvalue(value))
+end
+addon.IsReadable = readable
+
 function addon.Read(value, kind)
-    if canaccessvalue(value) and type(value) == kind then
+    if readable(value) and type(value) == kind then
         if kind == "string" and value == "" then return end
         if kind == "number" and (value ~= value or math.abs(value) == math.huge) then return end
         return value

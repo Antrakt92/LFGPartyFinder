@@ -2224,6 +2224,97 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 active = false
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 
+do
+    local auth, roles, writes = C_LFGList.IsPlayerAuthenticatedForLFG, addon.db.listingRoles, roleWrites
+    C_LFGList.IsPlayerAuthenticatedForLFG = function(category)
+        assert(category == addon.dungeonCategory)
+        return false
+    end
+    settings.scripts.OnClick()
+    assertRestored()
+    assert(find("FontString", "WoW requires account authentication for listing comments."))
+    find("Button", "Players").scripts.OnClick()
+    C_LFGList.IsPlayerAuthenticatedForLFG, addon.db.listingRoles = auth, {}
+    settings.scripts.OnClick()
+    assertRestored()
+    assert(find("FontString", "Choose at least one listing role."))
+    find("Button", "Players").scripts.OnClick()
+    assert(writes == roleWrites and addon.db.listingComment == savedDraft)
+    addon.db.listingRoles = roles
+end
+
+-- Borrowed options must be safe to restore before the first write.
+do
+    local listing = LFGListingFrame
+    local friendly = listing.NewPlayerFriendlyButton.CheckButton
+    local marker, prior, writes = 912987, issecretvalue, roleWrites
+    issecretvalue = function(value) return value == marker end
+    for _, field in ipairs({
+        { listing, "GetCategorySelection" }, { listing, "voiceMode" }, { nativeView, "generalPlaystyle" },
+        { listing, "selectedActivities" }, { friendly, "GetChecked" }, { listing, "dirty" },
+        { listing, "IsAnyActivitySelected" },
+    }) do
+        local owner, key = unpack(field)
+        local original = owner[key]
+        owner[key] = type(original) == "function" and function() return marker end or marker
+        settings.scripts.OnClick()
+        owner[key] = original
+        assert(writes == roleWrites and nativeCategory == nil and #nativeActivities == 0,
+            "cannot borrow an unreadable native option: " .. key)
+        assertRestored()
+        find("Button", "Players").scripts.OnClick()
+    end
+    issecretvalue = prior
+end
+
+-- A permanently denied restore must not retry writes on every roster/UI refresh.
+for _, step in ipairs({
+    { C_LFGList, "ClearCreationTextFields", "C_LFGList.ClearCreationTextFields" },
+    { C_LFGListRoles, "SetRoles", "C_LFGListRoles.SetRoles" },
+}) do
+    for _, refusal in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN", "false", "error", "unchanged", "recover" }) do
+        resetDraftAfterRefresh()
+        nativeComment = ""
+        openComment()
+        assertInline()
+        nativeComment = "Remember this draft"
+        commentChanged(edit, true)
+        local api, name, target = unpack(step)
+        local original, attempts = api[name], 0
+        api[name] = function(...)
+            attempts = attempts + 1
+            if refusal == "recover" then
+                if attempts < 5 then return false end
+                return original(...)
+            end
+            if refusal == "false" then return false end
+            if refusal == "error" then error("restore refused") end
+            if refusal == "unchanged" then return end
+            finderEvents.scripts.OnEvent(finderEvents, refusal, "PartyFinderForever",
+                refusal == "ADDON_ACTION_BLOCKED" and target or "UNKNOWN()")
+        end
+        find("Button", "Players").scripts.OnClick()
+        for _ = 1, 10 do
+            addon.Refresh()
+            finderEvents.scripts.OnEvent(finderEvents, "GROUP_ROSTER_UPDATE")
+        end
+        api[name] = original
+        assert(attempts > 0 and attempts <= (refusal:find("ADDON") and 1 or 5),
+            name .. " " .. refusal .. " made " .. attempts .. " restore attempts")
+        assert(addon.db.listingComment == "Remember this draft" and not active)
+        if refusal == "recover" then
+            assert(nativeRoles.healer and nativeCategory == nil and nativeComment == "")
+        else
+            assert(nativeRoles.tank and nativeComment == (name == "SetRoles" and "" or addon.db.listingComment))
+        end
+        settings.scripts.OnClick()
+        assertInline()
+        find("Button", "Players").scripts.OnClick()
+    end
+end
+resetDraftAfterRefresh()
+nativeComment, addon.db.listingComment = "", savedDraft
+
 local function startInlinePost()
     assert(not active)
     openComment()
@@ -2411,7 +2502,34 @@ assert(focused and find("FontString", savedDraft))
 nativeComment = "New comment typed into the genuine field."
 commentChanged(edit, true)
 assert(addon.db.listingComment == nativeComment)
+do
+    local clean, prior = nativeComment, issecretvalue
+    nativeComment = "unavailable comment"
+    issecretvalue = function(value) return value == "unavailable comment" end
+    assert(addon.NativeListingComment() == nil)
+    commentChanged(edit, true)
+    assert(addon.db.listingComment == clean)
+    issecretvalue, nativeComment = prior, clean
+    commentChanged(edit, true)
+    -- If the stock script aborts after PreClick, the next frame releases the temporary guard.
+    actualPost.scripts.PreClick(actualPost)
+    local finishInterrupted = table.remove(deferred)
+    finishInterrupted()
+    assertInline()
+    assert(actualPost.enabled and not select(3, addon.ListingState()) and nativeComment == clean)
+end
 listingError = nil
+for _, event in ipairs({ "ADDON_ACTION_BLOCKED", "ADDON_ACTION_FORBIDDEN" }) do
+    for _, api in ipairs({ "C_LFGList.CreateListing()", "C_LFGList.CreateListing", "UNKNOWN()" }) do
+        nativePostEffect = function() finderEvents.scripts.OnEvent(finderEvents, event, "PartyFinderForever", api) end
+        clickNativePost()
+        assert(not select(3, addon.ListingState()) and actualPost.enabled and listingError,
+            "a protected call refusal inside the native click must not start a timeout")
+        assert(nativeComment == "New comment typed into the genuine field." and addon.db.listingComment == nativeComment)
+        listingError = nil
+    end
+end
+nativePostEffect = nil
 refuseNativePost = true
 local clicksBeforeInlinePost = nativePostClicks
 clickNativePost()
@@ -2420,9 +2538,21 @@ assert(not refusedNativePost and listingError and nativeComment == addon.db.list
     "a refusal inside the stock click does not start a wait even after an earlier timeout")
 assertInline()
 refuseNativePost = false
+nativePostEffect = function()
+    local enabled = edit.IsEnabled
+    edit.IsEnabled = function() return false end
+    LFGListingFrame:UpdatePostButtonEnableState()
+    edit.IsEnabled = enabled
+    finderEvents.scripts.OnEvent(finderEvents, "ADDON_ACTION_BLOCKED", "OtherAddon", "C_LFGList.CreateListing()")
+    finderEvents.scripts.OnEvent(finderEvents, "ADDON_ACTION_BLOCKED", "PartyFinderForever", "C_LFGList.Search()")
+end
 clickNativePost()
+nativePostEffect = nil
 local _, _, nativePostPending = addon.ListingState()
 assert(nativePostPending and nativePostPending.kind == "create", "the native Post reserves the listing until its outcome")
+assert(nativeComment == addon.db.listingComment and LFGListingFrame:IsAnyActivitySelected(),
+    "temporarily disabling the editor during stock submission must not release its draft")
+assertInline()
 nativeComment = "One more edit before confirmation"
 commentChanged(edit, true)
 assert(addon.db.listingComment == nativeComment and not actualPost.enabled,
