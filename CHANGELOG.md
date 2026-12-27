@@ -1,5 +1,35 @@
 # Changelog
 
+## 1.7.1 - 27-Dec-2026 — Group matches, invitations and listing drafts
+
+### Finding players and groups
+
+- **Fits me** no longer puts a four-player group at the top or plays a sound if WoW reports two openings for the last slot. You can still see the confirmed members while the roster updates.
+- Role filters no longer count an unassigned player as a tank, healer or damage dealer based on conflicting totals. Class filters also account for the leader when the member list is incomplete.
+- Hidden groups and contact marks stay in place when WoW temporarily omits the leader's name or the party ID and the other identifier still matches.
+- A listing that briefly loses its details no longer looks new when it returns. If the only new match disappears during the same update, the alert stays silent.
+- The dungeon menu skips duplicate entries and no longer shows a missing upper level limit as an open-ended range. Clearing the last dungeon now prompts you to choose one, even after a late reply or combat.
+- Clicking **+** checks party membership, invite permissions and available space again. If WoW gives conflicting answers, the addon waits for a new click. Party members can still suggest a player to their leader.
+
+### Listings and comments
+
+- **List Party** waits for a confirmed party size and dungeon capacity before posting.
+- If WoW immediately blocks a listing, you can retry without waiting for the timeout. A brief interruption during the click no longer clears your comment or dungeon selection.
+- Closing Settings or returning from a failed post leaves newer edits in Blizzard's form intact, even if the new draft has the same text. The addon restores only the options it changed.
+- The editor leaves Blizzard's form alone when it can't read the original options. It stops retrying after a blocked restore or repeated failures. Saved comments and whisper templates keep their previous text when WoW temporarily prevents reading the field.
+
+### Fonts and layout
+
+- Font and language menus refresh when Antrakt Fonts loads or the interface language changes. The font gallery now waits for the switch to finish so **Apply** works with the current choices.
+- Font previews recover when WoW loads the original font late. Comments, message templates and tooltips can use your selected font for symbols missing from the shared font when Antrakt Fonts confirms support.
+- Without the shared font, language menus use readable fallback names for other writing systems so you can switch back to **Game language**.
+- Adjusted translated role labels, search filters, result messages and Settings buttons to give longer text more room.
+
+### Guide and packaging
+
+- The quick guide now shows how to avoid competing for cloth drops, find missing roles nearby and spot a group you can complete as a healer.
+- The ZIP builder now checks the version, game interface, project ID when present and first changelog entry against the CurseForge upload requirements.
+
 ## 1.7.0 - 26-Dec-2026 — Missing roles, new matches and favorite dungeons
 
 ### Finding players and groups
