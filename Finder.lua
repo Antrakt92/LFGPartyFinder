@@ -444,11 +444,17 @@ local function FinishSearchWait()
     end)
 end
 
+local replayingEvents
 local function FlushSearchEvents()
     local events = searchEvents
     if not events then return end
+    local previous = replayingEvents
+    replayingEvents = events
     searchEvents = nil
     for _, run in ipairs(events) do run() end
+    replayingEvents = previous
+    -- A report can remove the only new listing later in the same event batch.
+    if events.notify then events.notify() end
 end
 
 local function BeginSearchDrain(remainingCompletions)
@@ -687,8 +693,10 @@ local function GroupRoster(id, count, counts)
 
     -- Roster and totals can update in separate events. Conflicting totals
     -- cannot establish vacancies or fill in missing members' roles.
+    local noRole = counts and read(counts.NOROLE, "number") or 0
+    local unassigned = count - assigned - noRole
+    if noRole < 0 or noRole % 1 ~= 0 or unassigned < 0 then counts = nil end
     if counts then
-        local unassigned = count - assigned
         for index, role in ipairs(addon.roles) do
             local total = read(counts[role.token], "number")
             local known = knownRoles[index] or 0
@@ -795,10 +803,11 @@ local function StandardRoster(members, count, activity, counts)
     if occupied == count then return slots end
 end
 
-local function GroupHasSpace(count, activities)
+local function GroupHasSpace(count, activities, required)
+    local size = count + (required or 1)
     for _, activity in ipairs(activities) do
         local capacity = activity.capacity
-        if not capacity or capacity <= 0 or count < capacity then return true end
+        if not capacity or capacity <= 0 or size <= capacity then return true end
     end
     return #activities == 0
 end
@@ -937,6 +946,11 @@ local function CollectResults(query, snapshot)
                     entry.rosterSlots = StandardRoster(entry.members, count, entry.activity, counts)
                     if not GroupHasSpace(count, listedDungeons) then
                         entry.openRoles = {}
+                    elseif not GroupHasSpace(count, listedDungeons, reported) then
+                        -- Vacancy totals can lag behind a roster update. Keep confirmed
+                        -- members, but don't promote or alert on an impossible opening.
+                        entry.openRoles = {}
+                        entry.unknownRoles = { tank = true, healer = true, dps = true }
                     elseif next(unknown) and GroupHasSpace(count + reported, listedDungeons) then
                         entry.unknownRoles = unknown
                     end
@@ -996,7 +1010,9 @@ local function ShowResults(request, players, groups, unavailable)
     if not request.keepStatus then activeResults.comparisonScope = request.scope end
     TrackListings(true)
     changed()
-    if freshKeys and addon.db.matchSound and addon.NotifyNewMatch then addon.NotifyNewMatch() end
+    if freshKeys and addon.db.matchSound and addon.NotifyNewMatch then
+        if replayingEvents then replayingEvents.notify = addon.NotifyNewMatch else addon.NotifyNewMatch() end
+    end
 end
 
 local function RebuildOwnedResults()

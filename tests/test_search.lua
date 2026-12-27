@@ -681,6 +681,19 @@ do
     assert(not addon.groups[4].filledRoles.healer and not addon.groups[4].openRoles.dps,
         "two different roles cannot both fill one unidentified member")
     roleCounts[104] = totals
+    local fetch = C_LFGList.GetSearchResultPlayerInfo
+    C_LFGList.GetSearchResultPlayerInfo = function(id, index)
+        if id == 101 and index == 2 then return nil end
+        return fetch(id, index)
+    end
+    roleCounts[101].NOROLE = 1
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    local team = addon.groups[1]
+    assert(team.filledRoles.dps and not team.filledRoles.tank and team.unknownRoles and team.unknownRoles.healer,
+        "a no-role member cannot also be counted as the party's tank")
+    roleCounts[101].NOROLE = nil
+    C_LFGList.GetSearchResultPlayerInfo = fetch
 end
 results[103].isDelisted = true
 fire("LFG_LIST_SEARCH_RESULT_UPDATED", 103)

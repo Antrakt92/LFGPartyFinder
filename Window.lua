@@ -929,6 +929,10 @@ local function RenderResults()
         ScrollFrame_OnScrollRangeChanged(parts.results, 0, range)
     end
     local status = L(addon.status)
+    if parts.selectedActivities and #parts.selectedActivities == 0
+        and (addon.status == "Selection changed. Search again." or addon.status == "Click Search to refresh.") then
+        status = L("Choose a dungeon to search.")
+    end
     local source = addon.groups
     if currentView == "players" then source = addon.players end
     local canResetFilters = false

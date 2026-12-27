@@ -134,7 +134,14 @@ function methods:SetShown(shown)
     local callback = self.scripts[shown and "OnShow" or "OnHide"]
     if callback then callback(self) end
 end
-function methods:Show() self:SetShown(true) end
+function methods:Show()
+    local entering = not self:IsShown()
+    self:SetShown(true)
+    -- Anchors can settle before the caller's first explicit refresh.
+    if entering and self.scripts.OnSizeChanged and self:IsVisible() then
+        self.scripts.OnSizeChanged(self, self:GetWidth(), self:GetHeight())
+    end
+end
 function methods:Hide() self:SetShown(false) end
 function methods:IsShown() return self.shown end
 function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end

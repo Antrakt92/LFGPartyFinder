@@ -33,6 +33,24 @@ sound.scripts.OnClick(sound)
 find("Button", "Players").scripts.OnClick()
 receive(1)
 assert(sounds == 0 and not find("FontString", "A").parent.fresh:IsVisible())
+do
+    Enum = { SendReportResult = { Success = 0 }, ReportType = { GroupFinderPosting = 4 } }
+    local function receiveAndReport(withOtherMatch)
+        ids = withOtherMatch and {1,2,3} or {1,2}
+        assert(search())
+        events.scripts.OnEvent(events, "LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        ids = withOtherMatch and {1,3} or {1}
+        events.scripts.OnEvent(events, "REPORT_PLAYER_RESULT", 0, 4)
+        table.remove(deferred)()
+        assert(#addon.players == #ids)
+    end
+    receiveAndReport(false)
+    assert(sounds == 0, "a reported row removed in the same frame cannot trigger an alert")
+    receiveAndReport(true)
+    assert(sounds == 1 and addon.IsNewListing(addon.players[2]), "a surviving match still alerts once")
+    receive(1)
+    sounds = 0
+end
 receive(4, 2, 3)
 local b = find("FontString", "B").parent
 assert(sounds == 1 and b.fresh:IsVisible() and not find("FontString", "A").parent.fresh:IsVisible())
@@ -69,6 +87,24 @@ C_LFGList.GetSearchResultMemberCounts = function(id)
 end
 receive(1)
 assert(sounds == 2 and find("Button", "Groups (1)"), "an unconfirmed vacancy stays visible without a match sound")
+do
+    local originalCounts = C_LFGList.GetSearchResultMemberCounts
+    C_LFGList.GetSearchResultMemberCounts = function(id)
+        if id == 2 then
+            return { TANK=1, HEALER=0, DAMAGER=3, TANK_REMAINING=0, HEALER_REMAINING=1, DAMAGER_REMAINING=1 }
+        end
+        return originalCounts(id)
+    end
+    receive(1,2)
+    assert(sounds == 2, "two reported openings in a 4/5 party must not trigger a new match sound")
+    local group = addon.groups[2]
+    local matches, uncertain = addon.FilterGroups(addon.groups, {tank=true}, {dps=true})
+    assert(#matches == 1 and matches[1] == group and uncertain[group],
+        "known members stay filterable while the open roles are inconsistent")
+    assert(not group.openRoles.dps and not group.openRoles.healer)
+    C_LFGList.GetSearchResultMemberCounts = originalCounts
+    receive(1)
+end
 addon.HideListing({count=4, target="B", partyGUID="p2"})
 addon.RecordContact({count=4, target="C", partyGUID="p3"}, "request", now)
 receive(1,2,3)
