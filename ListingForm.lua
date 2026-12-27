@@ -5,11 +5,11 @@ function addon.CreateListingForm(ui)
     local form, parts = {}, {}
     local nativeDraft, inlineComposer
     local observedPosts, observedListings = {}, {}
-    local observedEdits, observedViews = {}, {}
+    local editRevisions, observedViews = {}, {}
     -- A refresh can swap controls and later reuse the ones we disabled.
     local pendingButtons = setmetatable({}, { __mode = "k" })
     local deferredNativeDraft, deferredComposer, restoringComposer
-    local OpenListingDetails, RefreshCommentEditor, RestoreDeferredNativeDraft, RestoreDeferredComposer
+    local OpenListingDetails, RefreshCommentEditor, ReleaseDetachedDraft, RestoreDeferredComposer
     local OpenNativeListing = ui.openNativeListing
     local Tooltip, ShowTooltip, HideTooltip = ui.tooltip, ui.showTooltip, ui.hideTooltip
     local button, text, SetContentText = ui.button, ui.text, ui.setContentText
@@ -75,7 +75,7 @@ function addon.CreateListingForm(ui)
 
     local function RestorePendingNativeForm()
         RestoreDeferredComposer()
-        if deferredNativeDraft and not deferredComposer then RestoreDeferredNativeDraft() end
+        if deferredNativeDraft and not deferredComposer then ReleaseDetachedDraft(deferredNativeDraft) end
     end
 
 
@@ -188,26 +188,41 @@ function addon.CreateListingForm(ui)
         return listing == LFGListingFrame and edit and NativeControls(listing) == edit
     end
 
-    local function IsCurrentComposer(composer, draft)
-        return IsCurrentEditor(draft.listing, draft.edit)
-            and draft.listing.ActivityView.Comment == composer.frames[1].frame
-            and draft.listing.PostButton == composer.frames[2].frame
+    local function IsCurrentComposer(draft, restoring)
+        local listing = draft.listing
+        if not IsCurrentEditor(listing, draft.edit) then return false end
+        -- A later edit owns the native form, even if it ended with the same text.
+        if draft.detachedRevision and draft.detachedRevision ~= editRevisions[draft.edit] then return false end
+        -- A failed preparation can lose Post before the editor ever opens.
+        -- Once mounted, the same EditBox and text can belong to a replacement form.
+        if restoring and not draft.wasMounted then return true end
+        if listing.ActivityView.Comment ~= draft.commentFrame then return false end
+        return listing.PostButton == draft.post
+            or (restoring and not listing.PostButton and draft.text == "" and not draft.unreadableUserEdit)
+    end
+
+    local function InlinePendingPost(draft, waiting)
+        if inlineComposer and draft == nativeDraft and waiting and waiting.kind == "create" and waiting.onRefused
+            and waiting.onRefused == draft.onRefused then return waiting end
     end
 
     local function NativeDraftContextMatches(draft)
-        local grouped, active = addon.ListingState()
+        if not IsCurrentComposer(draft) then return false end
+        local grouped, active, waiting = addon.ListingState()
+        local ownPending = InlinePendingPost(draft, waiting)
         local matches, readable = NativeDraftMatches(draft.listing, draft.data, true)
         local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
         if not matches or not rolesMatch or active == true or (grouped ~= nil and grouped ~= draft.grouped) then
             return false
         end
         if grouped == draft.grouped and active == false and readable and rolesReadable
-            and addon.CanCreateListing(draft.activities, true) then return true end
+            and addon.CanCreateListing(draft.activities, true, ownPending) then return true, ownPending end
     end
 
     local function RecoverNativeDraftComment(draft)
-        if not draft or not draft.unreadableUserEdit or draft.postAttempted then return end
-        if not IsCurrentEditor(draft.listing, draft.edit) or not NativeDraftContextMatches(draft) then return end
+        if not draft or not draft.unreadableUserEdit then return end
+        local matches, ownPending = NativeDraftContextMatches(draft)
+        if not matches or (draft.postAttempted and not ownPending) then return end
         local value = addon.NativeListingComment()
         if value == nil then return end
         draft.unreadableUserEdit = nil
@@ -219,7 +234,7 @@ function addon.CreateListingForm(ui)
     -- A different draft (nil) ends cleanup. Incomplete reads (false) defer it.
     local function ReadNativeDraftRestoreState(draft)
         local listing = draft.listing
-        if not IsCurrentEditor(listing, draft.edit) or (nativeDraft and nativeDraft ~= draft) then return end
+        if not IsCurrentComposer(draft, true) or (nativeDraft and nativeDraft ~= draft) then return end
         if InCombatLockdown() then return false end
         local grouped, active, waiting = addon.ListingState()
         -- A newer accepted post owns the native form even before its active entry arrives.
@@ -276,14 +291,16 @@ function addon.CreateListingForm(ui)
             ready = ReadNativeDraftRestoreState(draft)
             if not ready then return ready == nil end
         end
-        local view, applied = listing.ActivityView, empty.applied
-        if not applied or read(view.generalPlaystyle, "number") == applied.generalPlaystyle then
+        -- Interrupted preparation can leave only some options borrowed. A matching
+        -- value alone does not establish ownership of an option we never wrote.
+        local view, applied = listing.ActivityView, draft.data
+        if draft.wrotePlaystyle and read(view.generalPlaystyle, "number") == applied.generalPlaystyle then
             LFGListingActivityView_OnPlayStyleSelectedInternal(view, before.playstyle)
             if view.PlayStyleDropdown then view.PlayStyleDropdown:GenerateMenu() end
             ready = ReadNativeDraftRestoreState(draft)
             if not ready then return ready == nil end
         end
-        if not applied or read(listing.voiceMode, "number") == applied.voiceMode then
+        if draft.wroteVoice and read(listing.voiceMode, "number") == applied.voiceMode then
             listing.voiceMode = before.voice
             if view.VoiceChatDropdown then
                 view.VoiceChatDropdown:GenerateMenu()
@@ -292,8 +309,8 @@ function addon.CreateListingForm(ui)
             end
         end
         local friendly = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
-        if friendly and before.friendly ~= nil
-            and (not applied or read(friendly:GetChecked(), "boolean") == applied.newPlayerFriendly) then
+        if draft.wroteFriendly and friendly and before.friendly ~= nil
+            and read(friendly:GetChecked(), "boolean") == applied.newPlayerFriendly then
             friendly:SetChecked(before.friendly)
         end
         return true
@@ -308,6 +325,12 @@ function addon.CreateListingForm(ui)
             -- A clear can affect the edit box even if the operation refuses or the readback is delayed.
             draft.clearAttempted = true
             local cleared, result = pcall(C_LFGList.ClearCreationTextFields)
+            if draft.detachedRevision ~= editRevisions[draft.edit] then
+                -- Clear can fire OnTextChanged before it returns. Only an empty
+                -- field still belongs to this cleanup, including on a later retry.
+                draft.detachedRevision = editRevisions[draft.edit]
+                draft.text = ""
+            end
             if not cleared or read(result, "boolean") == false or addon.NativeListingComment() ~= "" then return false end
             draft.text = ""
             ready, category = ReadNativeDraftRestoreState(draft)
@@ -326,7 +349,7 @@ function addon.CreateListingForm(ui)
             if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then
                 listing.selectedActivities = before.count
                 listing:SetDirty(false)
-                draft.emptyForm = { applied = draft.data }
+                draft.emptyForm = {}
                 return RestoreNativeDraftOptions(draft)
             end
             return true
@@ -389,23 +412,23 @@ function addon.CreateListingForm(ui)
             if complete and (not category or CanRestoreNativeCategory(draft.original.category))
                 and RestoreNativeDraft(draft, category, comment) then return end
         end
-        -- After a gap restore only options that still have our values.
-        if draft.emptyForm then draft.emptyForm.applied = draft.data end
+        draft.detachedRevision = draft.detachedRevision or editRevisions[draft.edit]
         deferredNativeDraft = draft
     end
 
-    RestoreDeferredNativeDraft = function()
-        local draft = deferredNativeDraft
-        local comment = RecoverNativeDraftComment(draft)
+    ReleaseDetachedDraft = function(draft)
         deferredNativeDraft = nil
+        local comment = RecoverNativeDraftComment(draft)
         ReleaseNativeDraft(draft)
         if comment ~= nil then addon.SaveListingComment(comment) end
     end
 
     function addon.EndNativeDraft()
         local draft = nativeDraft
-        nativeDraft = nil
+        -- Check ownership of the pending Post while the original editor is still mounted.
         local comment = draft and RecoverNativeDraftComment(draft)
+        if draft then draft.detachedRevision = editRevisions[draft.edit] end
+        nativeDraft = nil
         if inlineComposer then
             CloseInlineComposer()
             local _, active = addon.ListingState()
@@ -514,13 +537,13 @@ function addon.CreateListingForm(ui)
             RefreshNativePostPending()
             return
         end
-        if edit and not observedEdits[edit] then
-            observedEdits[edit] = true
+        if edit and not editRevisions[edit] then
+            editRevisions[edit] = 0
             addon.ObserveNativeListingComment(edit, false)
             edit:HookScript("OnTextChanged", function(self, fromUser)
+                editRevisions[self] = editRevisions[self] + 1
                 local current = LFGListingFrame
                 if not current or not IsCurrentEditor(current, self) then return end
-                if deferredNativeDraft and deferredNativeDraft.edit == self then deferredNativeDraft.unreadableUserEdit = nil end
                 local draft = nativeDraft and nativeDraft.edit == self and nativeDraft
                 if read(fromUser, "boolean") ~= true then
                     if draft then draft.unreadableUserEdit = nil end
@@ -529,21 +552,17 @@ function addon.CreateListingForm(ui)
                 local value = addon.NativeListingComment()
                 addon.ObserveNativeListingComment(self, true, value)
                 if not draft or draft.listing ~= current or not current.ActivityView:IsVisible() then return end
-                if inlineComposer and not NativeDraftMatches(current, draft.data, true) then
-                    RefreshCommentEditor()
+                -- WoW can reuse the same field before the listing or roster update arrives.
+                local matches = NativeDraftContextMatches(draft)
+                if not matches then
+                    draft.unreadableUserEdit = inlineComposer and matches == nil or nil
+                    if inlineComposer then
+                        RefreshCommentEditor()
+                    elseif matches == false then
+                        nativeDraft = nil
+                    end
                     return
                 end
-                -- After handoff WoW can reuse this field for an unrelated listing.
-                if not inlineComposer then
-                    local matches = NativeDraftContextMatches(draft)
-                    if not matches then
-                        draft.unreadableUserEdit = nil
-                        if matches == false then nativeDraft = nil end
-                        return
-                    end
-                end
-                local _, active = addon.ListingState()
-                if active ~= false then addon.EndNativeDraft(); return end
                 draft.unreadableUserEdit = value == nil or nil
                 if value ~= nil then
                     draft.text = value
@@ -589,7 +608,7 @@ function addon.CreateListingForm(ui)
                     current.postAttempted, current.onRefused = attempted, nil
                     -- An already detached editor has no later close to undo its draft.
                     if not nativeDraft and (not deferredNativeDraft or deferredNativeDraft == current) then
-                        ReleaseNativeDraft(current)
+                        ReleaseDetachedDraft(current)
                     end
                 end
                 current.onRefused = onRefused
@@ -643,7 +662,8 @@ function addon.CreateListingForm(ui)
         local category = listing:GetCategorySelection()
         local data = addon.ListingData(activities)
         local friendlyButton = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
-        local draft = { edit = edit, listing = listing, data = data, grouped = grouped, activities = activities,
+        local draft = { edit = edit, post = post, commentFrame = view.Comment, listing = listing,
+            data = data, grouped = grouped, activities = activities,
             roles = grouped == false and roles or nil, text = "" }
         local function occupied()
             return listing.dirty or listing:IsAnyActivitySelected() or addon.NativeListingComment() ~= ""
@@ -665,7 +685,7 @@ function addon.CreateListingForm(ui)
             }
         end
         local function controlsChanged()
-            return not IsCurrentEditor(listing, edit) or listing.ActivityView ~= view or listing.PostButton ~= post
+            return not IsCurrentComposer(draft) or listing.ActivityView ~= view
         end
         if not OpenNativeListing(true) or not listing:IsVisible() or controlsChanged() then
             SetCommentHint("WoW's comment field is unavailable.")
@@ -714,6 +734,7 @@ function addon.CreateListingForm(ui)
                     placed, attempting = i, nil
                     if not canContinue() then return false end
                 end
+                draft.wrotePlaystyle = true
                 LFGListingActivityView_OnPlayStyleSelectedInternal(view, data.generalPlaystyle)
                 if not canContinue() then return false end
                 if view.PlayStyleDropdown then
@@ -721,7 +742,9 @@ function addon.CreateListingForm(ui)
                     if not canContinue() then return false end
                 end
                 listing.voiceMode = data.voiceMode
+                draft.wroteVoice = true
                 if friendlyButton then
+                    draft.wroteFriendly = true
                     friendlyButton:SetChecked(data.newPlayerFriendly)
                     if not canContinue() then return false end
                 end
@@ -793,6 +816,7 @@ function addon.CreateListingForm(ui)
             if EditorEnabled(edit) then
                 local embedded = ShowInlineComposer(view.Comment, post)
                 if embedded then
+                    draft.wasMounted = true
                     nativeDraft = draft
                     addon.CancelQuickRoleRestore()
                     -- The native refresh can invalidate the catalog without changing the controls.
@@ -826,13 +850,13 @@ function addon.CreateListingForm(ui)
             -- Updating the stock button can synchronously close or replace this editor.
             local draft, composer = nativeDraft, inlineComposer
             local grouped, _, waiting = addon.ListingState()
-            local ownPending = waiting and waiting.onRefused and waiting.onRefused == nativeDraft.onRefused and waiting
+            local ownPending = InlinePendingPost(draft, waiting)
             -- Keep an otherwise valid draft visible during partial reads, with Post disabled.
             local selected = catalogComplete and activities or nativeDraft.activities
             local allowed, reason, detail = addon.CanCreateListing(selected, true, ownPending)
             -- The catalog and its edit box can recover on different frames.
             -- Keep the draft and the Post lock until both are ready.
-            local current = IsCurrentComposer(inlineComposer, nativeDraft)
+            local current = IsCurrentComposer(nativeDraft)
             local enabled = current and EditorEnabled(nativeDraft.edit)
             local loading = not catalogComplete or (inlineComposer.dungeonsLoading and not enabled)
             if loading and not inlineComposer.dungeonsLoading then

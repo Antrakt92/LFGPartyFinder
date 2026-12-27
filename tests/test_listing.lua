@@ -1202,6 +1202,42 @@ do
         assertInline()
     end
 
+    for _, control in ipairs({ "comment", "post", "missing post" }) do
+        for _, transition in ipairs({ "inline", "deferred", "unreadable" }) do
+            local shared = "Shared text in a recycled edit box"
+            if transition == "unreadable" then
+                typeWithoutReadableText()
+            else
+                nativeComment = shared
+                commentChanged(edit, true)
+                assert(addon.db.listingComment == shared)
+            end
+            if transition == "deferred" then active = nil end
+            if transition ~= "inline" then find("Button", "Players").scripts.OnClick() end
+            local writes = roleWrites
+            if control == "comment" then
+                nativeView.Comment = { EditBox = edit }
+            elseif control == "post" then
+                LFGListingFrame.PostButton = CreateFrame("Button", nil, LFGParentFrame)
+                LFGListingFrame.PostButton.HasScript = actualPost.HasScript
+            else
+                LFGListingFrame.PostButton = nil
+            end
+            active, nativeComment = false, shared
+            addon.Refresh()
+            assertRestored()
+            if transition == "inline" then find("Button", "Players").scripts.OnClick() end
+            assert(nativeComment == shared and #nativeActivities == 2 and roleWrites == writes,
+                transition .. " cleanup must preserve the new form with " .. control .. " and identical text")
+            if transition == "unreadable" then
+                assert(not addon.db.listingComment, "a recycled field must not supply a previously unreadable edit")
+            end
+            nativeView.Comment, LFGListingFrame.PostButton = actualComment, actualPost
+            addon.db.listingComment = nil
+            reopenAfterForeignForm()
+        end
+    end
+
     for _, fromUser in ipairs({ false, true }) do
         typeWithoutReadableText()
         find("Button", "Players").scripts.OnClick()
@@ -1304,6 +1340,39 @@ for _, replace in ipairs({ true, false }) do
         assert(nativeCategory == nil and LFGListingFrame.selectedActivities == 0,
             "a deferred partial rollback still releases an unchanged selection")
     end
+end
+for _, step in ipairs({
+    { LFGListingFrame, "SetActivity" },
+    { _G, "LFGListingActivityView_OnPlayStyleSelectedInternal" },
+    { LFGListingFrame.NewPlayerFriendlyButton.CheckButton, "SetChecked" },
+}) do
+    local owner, method = unpack(step)
+    local original = owner[method]
+    local oldVoice, oldFriendly, oldStyle = LFGListingFrame.voiceMode, nativeView.friendly, style
+    owner[method] = function(...)
+        owner[method] = original
+        original(...)
+        active = nil
+    end
+    settings.scripts.OnClick()
+    assertRestored()
+    assert(active == nil and nativeCategory == addon.dungeonCategory)
+    if method == "SetActivity" then
+        LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, Enum.LFGEntryGeneralPlaystyle.Expert)
+    end
+    -- Matching the planned option does not imply the addon got to write it.
+    LFGListingFrame.voiceMode = Enum.LFGEntryVoiceMode.Discord
+    nativeView.friendly = true
+    active = false
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    find("Button", "Players").scripts.OnClick()
+    assert(not nativeCategory and #nativeActivities == 0)
+    local expectedVoice = method == "SetChecked" and oldVoice or Enum.LFGEntryVoiceMode.Discord
+    local expectedStyle = method == "SetActivity" and Enum.LFGEntryGeneralPlaystyle.Expert or oldStyle
+    assert(style == expectedStyle and LFGListingFrame.voiceMode == expectedVoice and nativeView.friendly,
+        "partial cleanup restores only options actually written and still owned after " .. method)
+    LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, oldStyle)
+    LFGListingFrame.voiceMode, nativeView.friendly = oldVoice, oldFriendly
 end
 do
     local original = LFGListingFrame.SetActivity
@@ -1896,6 +1965,7 @@ do
     C_LFGListRoles.GetRoles = function() if rolesReadable then return getRoles() end end
     C_LFGList.ClearCreationTextFields = function()
         clearNativeDraftText()
+        commentChanged(edit, false)
         rolesReadable = false
     end
     find("Button", "Players").scripts.OnClick()
@@ -1994,6 +2064,26 @@ for _, step in ipairs({
     resetDraftAfterRefresh()
 end
 for _, method in ipairs({ "SetAllActivities", "ClearCategorySelection" }) do
+    local oldVoice, oldFriendly, oldStyle = LFGListingFrame.voiceMode, nativeView.friendly, style
+    settings.scripts.OnClick()
+    assertInline()
+    local original = LFGListingFrame[method]
+    LFGListingFrame[method] = function(...)
+        LFGListingFrame[method] = original
+        original(...)
+        LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, Enum.LFGEntryGeneralPlaystyle.Expert)
+        LFGListingFrame.voiceMode = Enum.LFGEntryVoiceMode.Custom
+        nativeView.friendly = true
+    end
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+    assert(not nativeCategory and #nativeActivities == 0 and nativeRoles.healer)
+    assert(style == Enum.LFGEntryGeneralPlaystyle.Expert and LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Custom
+        and nativeView.friendly, "cleanup must preserve newer options even when the selection stays empty after " .. method)
+    LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, oldStyle)
+    LFGListingFrame.voiceMode, nativeView.friendly = oldVoice, oldFriendly
+end
+for _, method in ipairs({ "SetAllActivities", "ClearCategorySelection" }) do
     local oldVoice, oldFriendly = LFGListingFrame.voiceMode, nativeView.friendly
     LFGListingFrame.voiceMode, nativeView.friendly = Enum.LFGEntryVoiceMode.Custom, true
     settings.scripts.OnClick()
@@ -2015,6 +2105,37 @@ for _, method in ipairs({ "SetAllActivities", "ClearCategorySelection" }) do
     assert(not nativeCategory and LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Custom and nativeView.friendly,
         "a late status read must finish the same restoration after " .. method)
     LFGListingFrame.voiceMode, nativeView.friendly = oldVoice, oldFriendly
+end
+for _, replacement in ipairs({ "roles", "group", "post", "delayed roles" }) do
+    settings.scripts.OnClick()
+    assertInline()
+    nativeComment = "My inline comment"
+    commentChanged(edit, true)
+    local oldRoles, oldLeader = nativeRoles, leader
+    if replacement == "roles" then
+        nativeRoles = { tank = false, healer = true, dps = false }
+    elseif replacement == "group" then
+        grouped, leader = true, false
+    elseif replacement == "post" then
+        LFGListingFrame.PostButton = nil
+    else
+        nativeRoles = nil
+    end
+    -- The field can be reused before the roster or listing event reaches the addon.
+    nativeComment = "New native comment"
+    commentChanged(edit, true)
+    assert(addon.db.listingComment == "My inline comment" and nativeComment == "New native comment",
+        "an inline edit after a change of " .. replacement .. " must not replace the saved comment")
+    assertRestored()
+    if replacement == "delayed roles" then
+        nativeRoles = oldRoles
+        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+        assert(addon.db.listingComment == "New native comment" and nativeComment == "",
+            "an edit can be recovered when the same roles become readable again")
+    end
+    grouped, leader, LFGListingFrame.PostButton, nativeComment = false, oldLeader, actualPost, ""
+    resetDraftAfterRefresh()
+    find("Button", "Players").scripts.OnClick()
 end
 for _, replacement in ipairs({ "category", "activity", "inline category" }) do
     local inline = replacement == "inline category"
@@ -2150,6 +2271,104 @@ rejectedInlinePost(false)
 rejectedInlinePost(true)
 rejectedInlinePost(true, true)
 
+for _, refreshBeforeClose in ipairs({ true, false }) do
+    local typed = startInlinePost()
+    nativeComment = nil
+    commentChanged(edit, true)
+    assert(addon.db.listingComment == typed)
+    nativeComment = "Edited while waiting for the server"
+    if refreshBeforeClose then
+        addon.Refresh()
+        assert(addon.db.listingComment == nativeComment and not actualPost.enabled,
+            "readable user text recovers while the original Post remains locked")
+    end
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+    assert(addon.db.listingComment == nativeComment and nativeComment ~= "" and select(3, addon.ListingState()),
+        "closing the same pending editor saves its recovered edit without clearing the form")
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ENTRY_CREATION_FAILED")
+    assert(nativeComment == "" and not nativeCategory and #nativeActivities == 0,
+        "a refused post releases its own recovered draft after the editor closes")
+end
+
+-- Stock callbacks can load another draft with the same text during cleanup.
+for _, step in ipairs({ "clear", "focus" }) do
+    for _, post in ipairs({ false, true }) do
+        resetDraftAfterRefresh()
+        local typed = "Same text in a different draft"
+        if post then
+            typed = startInlinePost()
+        else
+            openComment()
+            nativeComment = typed
+            commentChanged(edit, true)
+        end
+        local clear, focus = C_LFGList.ClearCreationTextFields, edit.ClearFocus
+        local function replaceText()
+            nativeComment = ""
+            commentChanged(edit, false)
+            nativeComment = typed
+            commentChanged(edit, false)
+        end
+        if step == "clear" then C_LFGList.ClearCreationTextFields = replaceText else edit.ClearFocus = replaceText end
+        find("Button", "Players").scripts.OnClick()
+        if post then finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ENTRY_CREATION_FAILED") end
+        C_LFGList.ClearCreationTextFields, edit.ClearFocus = clear, focus
+        addon.Refresh()
+        assert(nativeComment == typed and #nativeActivities == 2 and nativeRoles.tank,
+            "never retry cleanup on a replacement draft loaded during " .. step)
+        nativeComment = ""
+    end
+end
+
+-- A pending Post can outlive Settings. A refusal may only release the same
+-- uninterrupted edit, whether the text was readable or not.
+for _, delay in ipairs({ "none", "combat", "status" }) do
+    for _, source in ipairs({ "inline", "native", "programmatic", "replacement", "retyped" }) do
+        resetDraftAfterRefresh()
+        local typed = startInlinePost()
+        if source ~= "retyped" then
+            nativeComment = nil
+            commentChanged(edit, true)
+        end
+        find("Button", "Players").scripts.OnClick()
+        assertRestored()
+        local recovered = "Text after closing Settings"
+        nativeComment = recovered
+        if source == "replacement" then
+            nativeView.Comment = { EditBox = edit }
+        elseif source == "retyped" then
+            commentChanged(edit, true)
+            recovered, nativeComment = typed, typed
+            commentChanged(edit, true)
+        elseif source ~= "inline" then
+            commentChanged(edit, source == "native")
+        end
+        if delay == "combat" then
+            combat = true
+            loader.scripts.OnEvent(loader, "PLAYER_REGEN_DISABLED")
+        elseif delay == "status" then
+            active = nil
+        end
+        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ENTRY_CREATION_FAILED")
+        if delay ~= "none" then
+            assert(nativeComment == recovered and addon.db.listingComment == typed)
+            combat, active = false, false
+            if delay == "combat" then loader.scripts.OnEvent(loader, "PLAYER_REGEN_ENABLED")
+            else finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE") end
+        end
+        if source == "inline" then
+            assert(addon.db.listingComment == recovered and nativeComment == "" and #nativeActivities == 0 and nativeRoles.healer,
+                "a refused post must recover its own edit after closing Settings: " .. delay)
+        else
+            assert(addon.db.listingComment == typed and nativeComment == recovered and #nativeActivities == 2 and nativeRoles.tank,
+                "a refused post must leave a newer " .. source .. " draft untouched: " .. delay)
+            nativeView.Comment, nativeComment = actualComment, ""
+        end
+    end
+end
+resetDraftAfterRefresh()
+
 local combatDraftText = startInlinePost()
 combat = true
 loader.scripts.OnEvent(loader, "PLAYER_REGEN_DISABLED")
@@ -2204,6 +2423,10 @@ refuseNativePost = false
 clickNativePost()
 local _, _, nativePostPending = addon.ListingState()
 assert(nativePostPending and nativePostPending.kind == "create", "the native Post reserves the listing until its outcome")
+nativeComment = "One more edit before confirmation"
+commentChanged(edit, true)
+assert(addon.db.listingComment == nativeComment and not actualPost.enabled,
+    "editing the same form while its own post is pending saves the text without unlocking Post")
 local nativePostTimer = deferred[#deferred]
 find("Button", "Players").scripts.OnClick()
 assert(find("Button", "Listing…") == submit and not submit.enabled)
