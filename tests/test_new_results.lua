@@ -85,6 +85,28 @@ assert(sounds == 3 and find("Button", "Groups (4)"), "an unchanged search may re
 assert(addon.IsHidden(addon.groups[2]) and addon.HiddenCount() == 1)
 assert(addon.ContactHistory(addon.groups[3]).action == "request")
 assert(not find("FontString", "Changed leader").parent.fresh:IsVisible())
+do
+    local info, access, restricted = C_LFGList.GetSearchResultInfo, canaccessvalue, {}
+    canaccessvalue = function(value) return value ~= restricted and access(value) end
+    for _, field in ipairs({"leaderName", "partyGUID"}) do
+        C_LFGList.GetSearchResultInfo = function(id)
+            local data = info(id)
+            if id == 2 or id == 3 then
+                -- Keep the original party identity even after a change of search IDs.
+                data.partyGUID = "p" .. id
+                if field == "leaderName" then data.leaderName = nil else data.partyGUID = restricted end
+            end
+            return data
+        end
+        receive(1,2,3,5,6,7)
+        local hidden, contacted = addon.groups[2], addon.groups[3]
+        assert(not hidden.target and not contacted.target and sounds == 3, "partial identities never authorize actions or alerts")
+        assert(addon.IsHidden(hidden) and find("Button", "Groups (5)"), "an available alias keeps a hidden party out: " .. field)
+        assert(addon.ContactHistory(contacted).action == "request", "retain the previous action: " .. field)
+    end
+    C_LFGList.GetSearchResultInfo, canaccessvalue = info, access
+    receive(1,2,3,5,6)
+end
 assert(not addon.IsHidden({target="B",count=1}), "a group leader's solo listing has separate history")
 addon.RestoreHidden()
 assert(not addon.IsHidden(addon.groups[2]) and addon.HiddenCount() == 0)
@@ -112,5 +134,45 @@ do
         receive(1,2,3,5,6,7)
         assert(sounds == before + 1 and addon.IsNewListing(addon.groups[6]))
     end
+end
+do
+    local info, access, restricted = C_LFGList.GetSearchResultInfo, canaccessvalue, {}
+    Enum = Enum or {}
+    Enum.AddOnRestrictionType, Enum.AddOnRestrictionState = { Chat=1 }, { Inactive=2 }
+    canaccessvalue = function(value) return value ~= restricted and access(value) end
+    local function recover(...)
+        local before = sounds
+        C_LFGList.GetSearchResultInfo = function() return restricted end
+        receive(...)
+        assert(addon.searchResultState == "unavailable")
+        C_LFGList.GetSearchResultInfo = info
+        events.scripts.OnEvent(events, "ADDON_RESTRICTION_STATE_CHANGED", 1, 2)
+        assert(addon.searchResultState == "complete" and sounds == before)
+        for _, group in ipairs(addon.groups) do assert(not addon.IsNewListing(group)) end
+    end
+    local before = sounds
+    addon.db.searchLanguages = {frFR=true}
+    recover(1)
+    receive(1,2)
+    assert(sounds == before + 1 and addon.IsNewListing(addon.groups[2]),
+        "the first complete recovery supplies a baseline for the next search")
+    events.scripts.OnEvent(events, "ADDON_RESTRICTION_STATE_CHANGED", 1, 2)
+    assert(addon.IsNewListing(addon.groups[2]), "a normal repaint preserves a recent match")
+    recover(1,2,7)
+    receive(1,2,7)
+    assert(sounds == before + 1 and not addon.IsNewListing(addon.groups[3]),
+        "a recovered match must not be announced as new on the next search")
+    C_LFGList.GetSearchResultInfo = function(id)
+        if id ~= 7 then return info(id) end
+    end
+    receive(1,2,7)
+    assert(#addon.groups == 2 and addon.searchResultState == "complete")
+    C_LFGList.GetSearchResultInfo = info
+    events.scripts.OnEvent(events, "ADDON_RESTRICTION_STATE_CHANGED", 1, 2)
+    assert(#addon.groups == 3)
+    receive(1,2,7)
+    assert(sounds == before + 1 and not addon.IsNewListing(addon.groups[3]),
+        "temporary nil details for a listed ID must not reannounce the same party")
+    canaccessvalue = access
 end
 print("Passed query-scoped new cards, expiration, sound, partial searches and filters")

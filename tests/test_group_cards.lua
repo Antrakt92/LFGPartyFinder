@@ -42,8 +42,9 @@ C_LFGList.GetSearchResultInfo = function(id)
     return { leaderName = id == 1 and "Leader" or "Other group", numMembers = 4, activityIDs = { 1 },
         hasSelf = false, isDelisted = false, newPlayerFriendly = id == 1 or restrictedFlag }
 end
-C_LFGList.GetSearchResultLeaderInfo = function()
-    return { classFilename = "MAGE", lfgRoles = { dps = true }, areaName = "Hillsbrad Foothills" }
+local otherLeaderClass = "MAGE"
+C_LFGList.GetSearchResultLeaderInfo = function(id)
+    return { classFilename = id == 1 and "MAGE" or otherLeaderClass, lfgRoles = { dps = true }, areaName = "Hillsbrad Foothills" }
 end
 local roster = {
     { name = "Leader", classFilename = "MAGE", className = "Mage", assignedRole = "DAMAGER", isLeader = true },
@@ -262,6 +263,10 @@ end
 local mage, priest = assert(classChecks.mage), assert(classChecks.priest)
 check(mage, false)
 check(priest, false)
+assert(find("Button", "Groups (0)"), "an excluded mage leading the other party overrides stale warrior and rogue totals")
+otherLeaderClass = "ROGUE"
+search()
+receiveSearch()
 assert(find("Button", "Groups (1)") and find("FontString", "Other group"))
 assert(not mage:GetChecked() and not priest:GetChecked())
 classCountsAvailable = false

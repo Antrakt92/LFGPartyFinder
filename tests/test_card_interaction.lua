@@ -208,4 +208,17 @@ groupAction.scripts.OnMouseDown(groupAction, "LeftButton")
 addon.db.askText = "Ready to join"
 groupAction.scripts.OnClick(groupAction, "LeftButton")
 assert(not actedOn and requestedAction == "request" and actionError:find("action changed", 1, true))
+contextTitle = nil
+groupAction.scripts.OnMouseDown(groupAction, "RightButton")
+groupAction.scripts.OnClick(groupAction, "RightButton")
+assert(contextTitle == group.name and contextActions["Send join message"], "right-clicking + opens the same group menu")
+group.members = { { role = 1, leader = true, name = "Leader" } }
+group.listedDungeons = { { name = "Library" }, { name = "Graveyard" } }
+group.activity = group.listedDungeons[1]
+addon.RecordContact(group, "joinMessage", GetTime())
+local lines = {}
+GameTooltip.AddLine = function(_, line) lines[line] = true end
+groupCard.scripts.OnEnter(groupCard)
+assert(lines["Dungeons: Library"] and lines.Graveyard and lines["+3 more"]
+    and lines["Last action: Send join message (0s ago)"], "the roster tooltip retains all dungeons and contact history")
 print("Passed card hover identity, press/repaint, context actions, and hidden rows")

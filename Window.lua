@@ -1703,7 +1703,12 @@ local function BuildContents()
         end
         for _, entry in ipairs(others) do ordered[#ordered + 1] = entry end
         for _, entry in ipairs(ordered) do
-            local range = entry.min > 0 and (entry.min .. "–" .. entry.max) or nil
+            local range
+            if entry.min > 0 and entry.max then
+                if entry.max == 0 then range = entry.min .. "+"
+                elseif entry.max == entry.min then range = tostring(entry.min)
+                elseif entry.max > entry.min then range = entry.min .. "–" .. entry.max end
+            end
             local label = range and (entry.name .. "  (" .. range .. ")") or entry.name
             local option = menu:CreateCheckbox(label, selected,
                 function(id)

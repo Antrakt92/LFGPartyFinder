@@ -31,6 +31,27 @@ assert(languages.menuWidth > languages.width and languages.scrollHeight)
 assert(languages.options[1].label == "All languages" and languages.options[1].selected())
 languages:CloseMenu()
 
+do
+    local dungeon = C_LFGList.GetActivityInfoTable(1)
+    local max = dungeon.maxLevelSuggestion
+    local access, restricted = canaccessvalue, {}
+    canaccessvalue = function(value) return value ~= restricted and access(value) end
+    for _, test in ipairs({ {0, "30+"}, {30, "30"}, {20, false}, {nil, false}, {restricted, false} }) do
+        dungeon.maxLevelSuggestion = test[1]
+        addon.db.showAllLevels = true
+        dropdown:OpenMenu()
+        local found
+        for _, option in ipairs(dropdown.options) do
+            if option.id == 1 then found = option.label end
+        end
+        local expected = "Scarlet Graveyard" .. (test[2] and "  (" .. test[2] .. ")" or "")
+        assert(found == expected, "unexpected level range: " .. tostring(found))
+        dropdown:CloseMenu()
+    end
+    dungeon.maxLevelSuggestion, canaccessvalue = max, access
+    addon.db.showAllLevels = false
+end
+
 assert(#addon.SelectedActivities() == 1 and not addon.db.manualDungeonSelection)
 addon.SetAutomaticDungeonSelection(false)
 assert(addon.db.manualDungeonSelection and #addon.SelectedActivities() == 0 and dropdown.label == "Choose dungeons")

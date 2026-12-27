@@ -125,15 +125,15 @@ end
 local hidden, hiddenCount, contacts = {}, 0, {}
 
 local function ListingKeys(entry)
+    if entry.own then return end
     local leader = entry.listingLeader or entry.target
-    if not leader or entry.own then return end
-    if entry.count == 1 then return "player:" .. leader end
-    return "leader:" .. leader, entry.partyGUID and "party:" .. entry.partyGUID
+    if entry.count == 1 then return leader and "player:" .. leader end
+    return leader and "leader:" .. leader, entry.partyGUID and "party:" .. entry.partyGUID
 end
 
 function addon.LookupListing(index, entry)
     local key, party = ListingKeys(entry)
-    return key and (index[key] or (party and index[party]))
+    return index[key] or index[party]
 end
 
 function addon.RememberListing(index, entry, value)

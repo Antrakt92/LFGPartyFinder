@@ -533,6 +533,32 @@ assert(friendly:IsVisible() and friendly.enabled)
 groupSize, cleared = 5, false
 local created, reason = addon.CreateListing()
 assert(not created and reason:find("Your party is full", 1, true) and not cleared and #publications == 1)
+do
+    local info, clear = C_LFGList.GetActivityInfoTable, C_LFGList.ClearCreationTextFields
+    groupSize = nil
+    local ok, message = addon.CreateListing()
+    assert(not ok and message == "Could not verify an open slot in your party." and not cleared,
+        "unreadable group size must not clear a draft or send a request")
+    groupSize = 2
+    local limit = 0
+    C_LFGList.GetActivityInfoTable = function(id)
+        local row = info(id)
+        if row then row.maxNumPlayers = limit end
+        return row
+    end
+    local selected = addon.SelectedActivities()
+    assert(addon.CanCreateListing(selected, true), "a supplied zero limit is distinct from missing data")
+    limit = nil
+    assert(not addon.CreateListing() and not cleared and #publications == 1)
+    limit = 5
+    C_LFGList.ClearCreationTextFields = function()
+        clear()
+        groupSize = nil
+    end
+    assert(not addon.CreateListing() and cleared and #publications == 1,
+        "group size must still be known after a native callback")
+    C_LFGList.GetActivityInfoTable, C_LFGList.ClearCreationTextFields = info, clear
+end
 groupSize = 2
 friendly:SetChecked(false)
 friendly.scripts.OnClick(friendly)

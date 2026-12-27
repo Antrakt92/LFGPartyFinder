@@ -132,6 +132,14 @@ for _, enabled in pairs(languages) do assert(enabled == true); count = count + 1
 assert(count == 11, "search explicitly requests every available language by default")
 receive(1)
 assert(#addon.players == 1 and addon.players[1].name == "Original")
+do
+    local available = C_LFGList.GetAvailableActivities
+    C_LFGList.GetAvailableActivities = function() return {10,10,20,30} end
+    assert(#addon.SelectedActivities() == 1, "duplicate dungeon IDs cannot duplicate the selection")
+    assert(addon.SearchFromClick() and #requests[#requests].ids == 1)
+    receive(1)
+    C_LFGList.GetAvailableActivities = available
+end
 addon.db.searchLanguages = { deDE = true, ruRU = true, fake = true }
 addon.InitializeSettings()
 assert(addon.SearchFromClick())
@@ -395,6 +403,17 @@ receive()
 advance(1)
 assert(#requests == before + 2 and #addon.players == 0 and not addon.status)
 
+do
+    selectDungeons(10)
+    assert(addon.Search(function() return true end))
+    receive()
+    local sent = #requests
+    visibleIDs = { 2 } -- Blizzard's shared result list switched to a different dungeon.
+    advance(1)
+    assert(not addon.status and #addon.players == 0 and #requests == sent,
+        "unrelated listings cannot replace an empty response while it settles")
+end
+
 local function settleDuringCombat(canRetry, onInterrupted)
     selectDungeons(10)
     local sent = #requests
@@ -643,6 +662,26 @@ assert(#matches == 5 and matches[1] == first and matches[2].id == 103 and matche
     and matches[4] == second and matches[5].id == 105 and uncertain[matches[5]],
     "keep incomplete vacancy data separate at the end and exclude known-full groups")
 assert(not uncertain[first] and not uncertain[partial])
+do
+    -- Individual roles update before the aggregate counts when a member changes roles.
+    assignedRoles[101][2] = "HEALER"
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    local changed = addon.groups[1]
+    assert(not changed.filledRoles.tank and changed.filledRoles.healer,
+        "a confirmed roster change takes precedence over stale role totals")
+    local possible, unconfirmed = addon.FilterGroups({ changed }, {}, { tank=true })
+    assert(#possible == 1 and unconfirmed[changed], "a conflicting vacancy must not be treated as confirmed")
+    assert(not changed.openRoles.healer, "stale vacancy data must not prioritize the group")
+    assignedRoles[101][2] = "TANK"
+    local totals = roleCounts[104]
+    roleCounts[104] = { TANK=1, HEALER=1, DAMAGER=3, DAMAGER_REMAINING=1 }
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 104)
+    advance(0.2)
+    assert(not addon.groups[4].filledRoles.healer and not addon.groups[4].openRoles.dps,
+        "two different roles cannot both fill one unidentified member")
+    roleCounts[104] = totals
+end
 results[103].isDelisted = true
 fire("LFG_LIST_SEARCH_RESULT_UPDATED", 103)
 advance(0.2)
@@ -883,6 +922,20 @@ assertUnresolvedOrdering()
 C_LFGList.GetActivityGroupInfo = function() return "Dungeons", 0 end
 local _, completeGroupData = addon.Activities()
 assert(completeGroupData, "a populated group and permitted empty short names produce a complete catalog")
+do
+    local groupInfo = C_LFGList.GetActivityGroupInfo
+    activities[30].groupFinderActivityGroupID = 98
+    for _, case in ipairs({ {"Z", -1, 30}, {"Z", 1, 10}, {"A", 0, 30}, {"Dungeons", 0, 30} }) do
+        C_LFGList.GetActivityGroupInfo = function(id)
+            if id == 98 then return case[1], case[2] end
+            return groupInfo(id)
+        end
+        local entries, complete = addon.Activities()
+        assert(complete and entries[1].id == case[3], "order dungeon groups by priority, localized name, then ID")
+    end
+    C_LFGList.GetActivityGroupInfo = groupInfo
+    activities[30].groupFinderActivityGroupID = 0
+end
 
 hasActiveEntry = true
 C_LFGList.GetActiveEntryInfo = function() return { activityIDs = {20} } end
@@ -942,6 +995,17 @@ assert(addon.SearchFromClick() and #requests == acceptedClickCount and addon.sta
     "an accepted click after combat acknowledges the existing search without a duplicate request")
 receive(1, 4)
 assert(not addon.status and #addon.players == 2, "the reused request clears the superseded combat notice")
+do
+    assert(addon.SearchFromClick())
+    combat = true
+    assert(not addon.SearchFromClick())
+    combat = false
+    local sent = #requests
+    assert(addon.SearchFromClick() and #requests == sent and addon.status == "Searching…",
+        "a manual click before the combat exit event reuses the pending request")
+    receive(1)
+    assert(not addon.status and #addon.players == 1)
+end
 
 assert(addon.SearchFromClick())
 combat = true
@@ -1048,6 +1112,28 @@ classCounts.HUNTER = restrictedActivity
 assert(not excludesClass("HUNTER"), "an unreadable class count cannot prove class absence")
 classRows, classCounts = { "MAGE", "MAGE", "WARRIOR" }, { HUNTER = 1, MAGE = 1, WARRIOR = 1 }
 assert(excludesClass("HUNTER") and not excludesClass("MAGE"), "a complete roster determines the classes")
+do
+    local leaderInfo = C_LFGList.GetSearchResultLeaderInfo
+    C_LFGList.GetSearchResultLeaderInfo = function() return {classFilename="MAGE"} end
+    classRows, classCounts = {}, { WARRIOR=3 }
+    assert(not excludesClass("MAGE"), "a known leader cannot disappear from a partial roster")
+    assert(not excludesClass("PRIEST"), "conflicting leader and totals cannot prove other classes absent")
+    classCounts = { WARRIOR=2, MAGE=1 }
+    assert(excludesClass("PRIEST") and not excludesClass("MAGE"), "consistent totals already include the leader")
+    local info = C_LFGList.GetSearchResultPlayerInfo
+    C_LFGList.GetSearchResultPlayerInfo = function(_, i)
+        if i == 1 then return {classFilename="MAGE", isLeader=false} end
+    end
+    assert(not excludesClass("PRIEST"), "a known non-leader and the leader cannot be the same mage")
+    classCounts = { WARRIOR=1, MAGE=2 }
+    assert(excludesClass("PRIEST"), "matching totals count both mages")
+    C_LFGList.GetSearchResultPlayerInfo = function(_, i)
+        if i == 2 then return {classFilename="WARRIOR", isLeader=true} end
+    end
+    assert(not excludesClass("PRIEST"), "two different leader classes cannot confirm class exclusions")
+    C_LFGList.GetSearchResultPlayerInfo = info
+    C_LFGList.GetSearchResultLeaderInfo = leaderInfo
+end
 
 selectDungeons(10)
 result(201, "Result with temporarily hidden details", 10)

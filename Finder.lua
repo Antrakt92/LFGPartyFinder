@@ -109,13 +109,18 @@ local function SearchLanguageFilter()
     return filter
 end
 
-local function ReadPositiveInteger(value)
+local function ReadCount(value)
     local number = read(value, "number")
-    if number and number > 0 and number % 1 == 0 then return number end
+    if number and number >= 0 and number % 1 == 0 then return number end
+end
+
+local function ReadPositiveInteger(value)
+    local count = ReadCount(value)
+    if count and count > 0 then return count end
 end
 
 function addon.Activities()
-    local entries = {}
+    local entries, seen = {}, {}
     local groups = {}
     local level = read(UnitLevel("player"), "number")
     local rawActiveEntry = not addon.db.showAllLevels and C_LFGList.GetActiveEntryInfo()
@@ -129,21 +134,23 @@ function addon.Activities()
     if activeEntry and not activeIDs then complete = false end
     local listed = {}
     for _, value in ipairs(activeIDs or {}) do
-        local id = read(value, "number")
+        local id = ReadPositiveInteger(value)
         if id then listed[id] = true else complete = false end
     end
     local availableIDs = read(C_LFGList.GetAvailableActivities(category), "table")
     if not availableIDs then complete = false end
     for _, value in ipairs(availableIDs or {}) do
-        local id = read(value, "number")
-        local info = id and read(C_LFGList.GetActivityInfoTable(id), "table")
+        local id = ReadPositiveInteger(value)
+        local info = id and not seen[id] and read(C_LFGList.GetActivityInfoTable(id), "table")
         local name = info and read(info.fullName, "string")
         if name then
+            seen[id] = true
             local min = read(info.minLevelSuggestion, "number")
             local max = read(info.maxLevelSuggestion, "number")
             if not min or not max then complete = false end
-            min, max = min or 0, max or 0
-            local recommended = level and level > 0 and (min <= 0 or level >= min) and (max <= 0 or level <= max)
+            min = min or 0
+            -- A missing upper bound is not the explicit zero used for an open-ended range.
+            local recommended = level and level > 0 and (min <= 0 or level >= min) and (not max or max <= 0 or level <= max)
             if recommended or listed[id] or addon.db.showAllLevels then
                 local groupID = read(info.groupFinderActivityGroupID, "number")
                 local order = read(info.orderIndex, "number")
@@ -165,9 +172,9 @@ function addon.Activities()
                 end
                 entries[#entries + 1] = { id = id, name = hasShortName and shortName ~= "" and shortName or name,
                     fullName = name, min = min, max = max, order = order or 0, group = group,
-                    recommended = recommended, capacity = ReadPositiveInteger(info.maxNumPlayers) }
+                    recommended = recommended, capacity = ReadCount(info.maxNumPlayers) }
             end
-        else
+        elseif not seen[id] then
             complete = false
         end
     end
@@ -182,7 +189,8 @@ function addon.Activities()
         if a.order ~= b.order then
             return a.group.id ~= 0 and a.order > b.order or a.group.id == 0 and a.order < b.order
         end
-        if a.max ~= b.max then return a.max == 0 or (b.max ~= 0 and a.max > b.max) end
+        local aMax, bMax = a.max or 0, b.max or 0
+        if aMax ~= bMax then return aMax == 0 or (bMax ~= 0 and aMax > bMax) end
         if a.min ~= b.min then return a.min > b.min end
         local nameOrder = strcmputf8i(a.name, b.name)
         if nameOrder ~= 0 then return nameOrder < 0 end
@@ -652,11 +660,13 @@ local function ListingSpecialization(member, class)
     return spec
 end
 
+local roleIndex = {}
+for index, role in ipairs(addon.roles) do roleIndex[role.token] = index end
+
 local function GroupRoster(id, count, counts)
     local members, knownRoles = {}, {}
     local limit = math.min(count, 10)
-    local roleIndex = {}
-    for index, role in ipairs(addon.roles) do roleIndex[role.token] = index end
+    local assigned = 0
     for index = 1, limit do
         local info = read(C_LFGList.GetSearchResultPlayerInfo(id, index), "table")
         if info then
@@ -667,11 +677,30 @@ local function GroupRoster(id, count, counts)
             if name or class or className or role then
                 members[#members + 1] = { index = index, name = name, class = class, className = className,
                     role = role, specName = ListingSpecialization(info, class), leader = read(info.isLeader, "boolean") }
-                if role then knownRoles[role] = (knownRoles[role] or 0) + 1 end
+                if role then
+                    knownRoles[role] = (knownRoles[role] or 0) + 1
+                    assigned = assigned + 1
+                end
             end
         end
     end
 
+    -- Roster and totals can update in separate events. Conflicting totals
+    -- cannot establish vacancies or fill in missing members' roles.
+    if counts then
+        local unassigned = count - assigned
+        for index, role in ipairs(addon.roles) do
+            local total = read(counts[role.token], "number")
+            local known = knownRoles[index] or 0
+            if total then
+                unassigned = unassigned - (total - known)
+                if total < known or unassigned < 0 or total % 1 ~= 0 then
+                    counts = nil
+                    break
+                end
+            end
+        end
+    end
     if #members < limit and counts then
         for index, role in ipairs(addon.roles) do
             local total = read(counts[role.token], "number") or 0
@@ -774,17 +803,23 @@ local function GroupHasSpace(count, activities)
     return #activities == 0
 end
 
-local function GroupClassSummary(members, counts, memberCount)
+local function GroupClassSummary(members, counts, memberCount, leaderClass)
     local classes, observed, knownMembers = {}, {}, 0
+    local leaderAccountedFor = not addon.knownClasses[leaderClass]
     for _, member in ipairs(members) do
         local class = member.class
         if addon.knownClasses[class] then
+            if member.leader and addon.knownClasses[leaderClass] and class ~= leaderClass then return classes, false end
+            if class == leaderClass and member.leader ~= false then leaderAccountedFor = true end
             classes[class] = true
             observed[class] = (observed[class] or 0) + 1
             knownMembers = knownMembers + 1
         end
     end
-    if not counts or knownMembers == memberCount then return classes, knownMembers == memberCount end
+    if knownMembers == memberCount then return classes, leaderAccountedFor end
+    if not counts then return classes, false end
+    -- Count the leader separately only if none of the visible members can be them.
+    if not leaderAccountedFor then observed[leaderClass] = (observed[leaderClass] or 0) + 1 end
 
     local countedMembers, consistent = 0, true
     for class in pairs(addon.knownClasses) do
@@ -825,10 +860,14 @@ end
 local function CollectResults(query, snapshot)
     local players, groups = {}, {}
     local unavailable = not snapshot.complete
+    snapshot.missingDetails = false
     local foundMatchingActivity, foundOtherActivity = false, false
     for _, id in ipairs(snapshot.ids) do
         local rawResult = C_LFGList.GetSearchResultInfo(id)
         local result = read(rawResult, "table")
+        -- A removed ID can return nil. Omit it from the view without treating
+        -- a temporary gap as proof that a known listing left and came back.
+        if not result then snapshot.missingDetails = true end
         local delisted = result and read(result.isDelisted, "boolean")
         local count = result and ReadPositiveInteger(result.numMembers)
         if not canaccessvalue(rawResult) or (result and delisted ~= true and not count) then unavailable = true end
@@ -857,11 +896,10 @@ local function CollectResults(query, snapshot)
                 local name = leader or (member and read(member.name, "string"))
                 if not leader and not addon.HasVisibleText(name) then name = nil end
                 local own = read(result.hasSelf, "boolean")
-                -- A genuinely absent GUID is allowed. A restricted one cannot prove identity.
-                -- A temporary loss of the activity catalog disables actions, but
-                -- the displayed row still belongs to the same hidden/contacted listing.
-                local listingLeader = activities and own == false and delisted == false
-                    and canaccessvalue(result.partyGUID) and leader or nil
+                -- Either readable alias can preserve display history. Actions and
+                -- new-match comparisons still require a fully usable identity.
+                local external = activities and own == false and delisted == false
+                local listingLeader = external and leader or nil
                 local listedDungeons, seen = {}, {}
                 for _, activityID in ipairs(activities or {}) do
                     local key = read(activityID, "number")
@@ -880,8 +918,9 @@ local function CollectResults(query, snapshot)
                 local comment = read(result.comment, "string")
                 local class = member and read(member.classFilename, "string")
                 local entry = { id = id, name = name or (count == 1 and "Unnamed player" or "Unnamed group"), nameMissing = not name,
-                    listingLeader = listingLeader, target = not selectionUncertain and listingLeader or nil,
-                    partyGUID = read(result.partyGUID, "string"), count = count, own = own,
+                    listingLeader = listingLeader,
+                    target = not selectionUncertain and canaccessvalue(result.partyGUID) and listingLeader or nil,
+                    partyGUID = external and read(result.partyGUID, "string") or nil, count = count, own = own,
                     class = class, specName = ListingSpecialization(member, class),
                     area = area, activity = listedDungeons[1], listedDungeons = listedDungeons,
                     comment = addon.HasVisibleText(comment) and comment or nil }
@@ -894,7 +933,7 @@ local function CollectResults(query, snapshot)
                     entry.newPlayerFriendly = read(result.newPlayerFriendly, "boolean")
                     local unknown, reported
                     entry.members, entry.filledRoles, entry.openRoles, unknown, reported = GroupRoster(id, count, counts)
-                    entry.memberClasses, entry.hasCompleteClasses = GroupClassSummary(entry.members, counts, count)
+                    entry.memberClasses, entry.hasCompleteClasses = GroupClassSummary(entry.members, counts, count, class)
                     entry.rosterSlots = StandardRoster(entry.members, count, entry.activity, counts)
                     if not GroupHasSpace(count, listedDungeons) then
                         entry.openRoles = {}
@@ -923,42 +962,48 @@ end
 -- Compare only complete searches. A repaint, member update or change to a
 -- local filter must never start another alert.
 local previousScope, previousKeys, freshKeys
-local function TrackListings(request, players, groups, unavailable)
-    freshKeys = nil
-    if unavailable or request.keepStatus or selectionUncertain then return end
+local function TrackListings(compare)
+    local scope = activeResults.comparisonScope
+    if not scope or activeResults.missingDetails or selectionUncertain or addon.searchResultState ~= "complete" then return end
     local current, additions = {}, nil
-    for _, list in ipairs({players, groups}) do
+    for _, list in ipairs({addon.players, addon.groups}) do
         for _, entry in ipairs(list) do
-            if not addon.RememberListing(current, entry, true) then
+            if not entry.target or not addon.RememberListing(current, entry, true) then
                 -- Own listings are never comparable. A temporarily unreadable
                 -- identity must not drop a known row from the comparison set.
                 if not entry.own then return end
-            elseif previousScope == request.scope and not addon.LookupListing(previousKeys, entry) then
+            elseif compare and previousScope == scope and not addon.LookupListing(previousKeys, entry) then
                 additions = additions or {}
                 addon.RememberListing(additions, entry, true)
             end
         end
     end
+    activeResults.comparisonScope = nil
     freshKeys = additions
-    previousScope, previousKeys = request.scope, current
+    previousScope, previousKeys = scope, current
 end
 
 function addon.IsNewListing(entry)
     local received = addon.SearchReceivedAt()
-    return received and freshKeys and GetTime() - received < 15 and addon.LookupListing(freshKeys, entry) == true
+    return received and freshKeys and entry.target and GetTime() - received < 15 and addon.LookupListing(freshKeys, entry) == true
 end
 
 local function ShowResults(request, players, groups, unavailable)
     StoreResults(players, groups, unavailable)
     searchReceivedAt = request.receivedAt
     if not request.keepStatus then addon.status = selectionUncertain and catalogLoadingStatus or nil end
-    TrackListings(request, players, groups, unavailable)
+    freshKeys = nil
+    if not request.keepStatus then activeResults.comparisonScope = request.scope end
+    TrackListings(true)
     changed()
     if freshKeys and addon.db.matchSound and addon.NotifyNewMatch then addon.NotifyNewMatch() end
 end
 
 local function RebuildOwnedResults()
     StoreResults(CollectResults(activeQuery, activeResults))
+    -- If the original response was incomplete, record its first complete
+    -- recovery silently. Later repaints must leave existing highlights alone.
+    TrackListings(false)
 end
 
 local function PruneReportedResults(filtered)
@@ -974,7 +1019,8 @@ local function PruneReportedResults(filtered)
         end
     end
     if #ids == #activeResults.ids then return end
-    activeResults = { ids = ids, seen = seen, complete = activeResults.complete }
+    activeResults = { ids = ids, seen = seen, complete = activeResults.complete,
+        comparisonScope = activeResults.comparisonScope }
     RebuildOwnedResults()
     changed()
 end
@@ -1269,10 +1315,12 @@ function addon.CanCreateListing(activities, catalogComplete, ownPending)
     local max = Constants and Constants.LFGConstsExposed and Constants.LFGConstsExposed.GROUP_FINDER_MAX_ACTIVITY_CAPACITY
     if max and #activities > max then return nil, "Too many dungeons selected." end
     if grouped then
-        local count = read(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), "number")
+        local count = ReadPositiveInteger(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
+        if not count then return nil, "Could not verify an open slot in your party." end
         for _, activity in ipairs(activities) do
             local capacity = activity.capacity
-            if count and capacity and capacity > 0 and count >= capacity then
+            if not capacity then return nil, "Wait for the dungeon list to load before listing." end
+            if capacity > 0 and count >= capacity then
                 return nil, "Your party is full for %s.", activity.name
             end
         end
@@ -1631,7 +1679,7 @@ function addon.Act(entry, expectedAction)
     if now < nextAction then return nil, "Please wait two seconds between actions." end
 
     if entry.count == 1 then
-        local count = read(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME), "number")
+        local count = ReadCount(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
         local capacity = entry.activity and entry.activity.capacity
         local suggest = action == "suggest"
         if not suggest and read(C_PartyInfo.CanInvite(), "boolean") ~= true then
