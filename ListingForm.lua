@@ -5,7 +5,7 @@ function addon.CreateListingForm(ui)
     local form, parts = {}, {}
     local nativeDraft, inlineComposer
     local observedPosts, observedListings = {}, {}
-    local editRevisions, observedViews = {}, {}
+    local editRevisions, observedViews = addon.nativeEditRevisions, {}
     -- A refresh can swap controls and later reuse the ones we disabled.
     local pendingButtons = setmetatable({}, { __mode = "k" })
     local deferredNativeDraft, deferredComposer, restoringComposer
@@ -192,7 +192,7 @@ function addon.CreateListingForm(ui)
     local function IsCurrentComposer(draft, restoring)
         local listing = draft.listing
         if not IsCurrentEditor(listing, draft.edit) then return false end
-        if draft.grouped and draft.partyRevision ~= addon.partyRevision then return false end
+        if draft.partyRevision ~= addon.partyRevision then return false end
         -- A later edit owns the native form, even if it ended with the same text.
         if draft.detachedRevision and draft.detachedRevision ~= editRevisions[draft.edit] then return false end
         -- A failed preparation can lose Post before the editor ever opens.

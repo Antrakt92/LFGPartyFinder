@@ -8,10 +8,11 @@ local ProcessSearchCompletion, searchEvents, searchReceivedAt, deferredOwnedComp
 -- The live service can return successful dungeon searches well after six seconds.
 local searchTimeout, searchDrainGrace = 30, 1
 local listingPending, preparingListing, uncertainCreate, deferredQuickRoleRestore
-local nativeCommentOwner, nativeCommentSource, nativeCommentText
+local observedComment
 local listingRoleRevision, listingFailureRevision = 0, 0
 local cardAttempt
 addon.partyRevision, addon.listingRevision = 0, 0
+addon.nativeEditRevisions = setmetatable({}, { __mode = "k" })
 
 addon.defaults = {
     inviteWhisper = true,
@@ -1398,19 +1399,20 @@ end
 
 local function NativeListingEdit()
     local view = LFGListingFrame and LFGListingFrame.ActivityView
-    return view and view.Comment and view.Comment.EditBox
+    local owner = view and view.Comment
+    return owner and owner.EditBox, owner
 end
 
 function addon.ObserveNativeListingComment(edit, fromUser, value)
-    if fromUser then
-        nativeCommentOwner, nativeCommentSource, nativeCommentText = edit, "user", value
-    else
+    local current, owner = NativeListingEdit()
+    if current ~= edit then return end
+    if not fromUser then
         local entry = read(C_LFGList.GetActiveEntryInfo(), "table")
-        local posted = entry and read(entry.comment, "string")
-        if posted ~= nil and addon.NativeListingComment() == posted then
-            nativeCommentOwner, nativeCommentSource, nativeCommentText = edit, "posted", posted
-        end
+        value = entry and read(entry.comment, "string")
+        if value == nil or addon.NativeListingComment() ~= value then return end
     end
+    observedComment = { edit = edit, owner = owner, revision = addon.nativeEditRevisions[edit],
+        fromUser = fromUser, text = value }
 end
 
 function addon.NativeListingComment()
@@ -1606,9 +1608,11 @@ local function NeedsDraftReview(listing, edit, draft)
     if not listing or draft == "" then return false end
     if draft == nil then return true end
     -- Stock may recompute dirty on reopening, or retain posted text after Unlist.
-    local source = nativeCommentOwner == edit and nativeCommentSource
-    if source == "posted" and draft == nativeCommentText then return false end
-    if source == "user" and (nativeCommentText == nil or draft == nativeCommentText) then return true end
+    local observed = observedComment
+    if observed and observed.edit == edit and (observed.text == nil or draft == observed.text) then
+        return observed.fromUser or observed.owner ~= listing.ActivityView.Comment
+            or observed.revision ~= addon.nativeEditRevisions[edit]
+    end
     return not isReadable(listing.dirty) or listing.dirty or not listing.IsAnyActivitySelected
         or read(listing:IsAnyActivitySelected(), "boolean") ~= false
 end
@@ -1624,7 +1628,8 @@ function addon.CreateListing(intent)
         return false, "WoW's listing controls are unavailable."
     end
     local listing = LFGListingFrame
-    local edit = NativeListingEdit()
+    local edit, owner = NativeListingEdit()
+    local revision = addon.nativeEditRevisions[edit]
     local draft = addon.NativeListingComment()
     local reviewDraft = "Review the open Blizzard listing draft before listing."
     if NeedsDraftReview(listing, edit, draft) then return false, reviewDraft end
@@ -1640,7 +1645,9 @@ function addon.CreateListing(intent)
     -- Both native writes may synchronously run callbacks that change the draft,
     -- the selected dungeons or who is allowed to list the party.
     local function conflict(expected)
-        if listing ~= LFGListingFrame or edit ~= NativeListingEdit()
+        local current, currentOwner = NativeListingEdit()
+        if listing ~= LFGListingFrame or current ~= edit or currentOwner ~= owner
+            or (expected ~= "" and revision ~= addon.nativeEditRevisions[edit])
             or addon.NativeListingComment() ~= expected or NeedsDraftReview(listing, edit, expected) then return reviewDraft end
         if grouped ~= addon.ListingState() or partyRevision ~= addon.partyRevision then return changedSelection end
         if roles then

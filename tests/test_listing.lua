@@ -1026,23 +1026,43 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 assert(not select(3, addon.ListingState()) and submit.enabled)
 assert(nativeComment == "Already submitted from the Blizzard form")
 cleared = false
-do
+for _, change in ipairs({"retyped", "reloaded", "replaced"}) do
     local setRoles = C_LFGListRoles.SetRoles
     C_LFGListRoles.SetRoles = function(roles, limit)
         local accepted = setRoles(roles, limit)
-        commentChanged(edit, true)
+        if change == "replaced" then
+            nativeView.Comment = {EditBox=edit}
+        elseif change == "reloaded" then
+            nativeComment = ""
+            commentChanged(edit, false)
+            nativeComment = "Already submitted from the Blizzard form"
+            commentChanged(edit, false)
+        else
+            commentChanged(edit, true)
+        end
         return accepted
     end
     assert(not addon.CreateListing() and not cleared and #publications == directPublications
         and nativeComment == "Already submitted from the Blizzard form",
-        "retyping even the posted text while setting roles protects the new native draft")
+        "protect the same text in a new draft when the field is " .. change)
     C_LFGListRoles.SetRoles = setRoles
+    assert(not addon.CreateListing() and not cleared and #publications == directPublications,
+        "retrying after " .. change .. " must not reuse the previous posted marker")
+    nativeView.Comment = actualComment
     active = true
     LFGListingFrame:LoadActiveEntry()
     active = false
 end
-assert(addon.CreateListing() and cleared and nativeComment == "" and #publications == directPublications + 1,
-    "quick relisting clears text from a confirmed old listing while native activities remain selected")
+do
+    local clear = C_LFGList.ClearCreationTextFields
+    C_LFGList.ClearCreationTextFields = function()
+        clear()
+        commentChanged(edit, false)
+    end
+    assert(addon.CreateListing() and cleared and nativeComment == "" and #publications == directPublications + 1,
+        "quick relisting clears text from a confirmed old listing while native activities remain selected")
+    C_LFGList.ClearCreationTextFields = clear
+end
 directPublications = #publications
 active = true
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
@@ -2515,13 +2535,18 @@ rejectedInlinePost(true)
 rejectedInlinePost(true, true)
 do
     local oldLeader = leader
-    for _, transition in ipairs({"loss", "unreadable", "replacement"}) do
-        grouped, leader = true, true
+    for _, transition in ipairs({"loss", "unreadable", "replacement", "solo"}) do
+        grouped, leader = transition ~= "solo", true
         local typed = startInlinePost()
         find("Button", "Players").scripts.OnClick()
         if transition == "replacement" then
             finderEvents.scripts.OnEvent(finderEvents, "GROUP_LEFT", LE_PARTY_CATEGORY_HOME)
             finderEvents.scripts.OnEvent(finderEvents, "GROUP_JOINED", LE_PARTY_CATEGORY_HOME)
+        elseif transition == "solo" then
+            grouped = true
+            finderEvents.scripts.OnEvent(finderEvents, "GROUP_JOINED", LE_PARTY_CATEGORY_HOME)
+            grouped = false
+            finderEvents.scripts.OnEvent(finderEvents, "GROUP_LEFT", LE_PARTY_CATEGORY_HOME)
         elseif transition == "unreadable" then
             leader = nil
         else
