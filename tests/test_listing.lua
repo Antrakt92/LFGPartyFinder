@@ -2615,11 +2615,13 @@ do
     AntraktFonts, addon.db.interfaceFont = oldProvider, oldFont
     loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
 end
-local longComment = string.rep("Dungeon notes. ", 12) .. "|rRead this too."
+local longComment = "Dungeon notes.\n" .. string.rep("Detailed notes. ", 12) .. "|rRead this too."
 addon.db.listingComment = longComment
 settings.scripts.OnClick()
 assertInline()
-local reference = assert(find("FontString", (longComment:gsub("|", "||")))).parent
+local referenceText = assert(find("FontString", (longComment:gsub("|", "||"))))
+assert(referenceText.maxLines == 1 and not referenceText.wordWrap, "a multiline draft stays above the editor")
+local reference = referenceText.parent
 local tooltipOwner, tooltipLine, tooltipWrap
 GameTooltip = {
     GetOwner = function() return tooltipOwner end,

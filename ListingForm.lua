@@ -1083,6 +1083,7 @@ function addon.CreateListingForm(ui)
         reference:SetPoint("TOPLEFT")
         reference:SetPoint("TOPRIGHT")
         reference:SetWordWrap(false)
+        reference:SetMaxLines(1)
         referenceOwner:SetScript("OnEnter", function(self)
             local saved = read(reference:GetText(), "string")
             if not saved then return end

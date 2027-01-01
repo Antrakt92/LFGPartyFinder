@@ -142,7 +142,7 @@ local function CancelDungeonReopen()
     viewRevision = viewRevision + 1
 end
 
-local function SearchDropdown(parent, label, width, alignRight)
+local function SearchDropdown(parent, label, width, alignRight, titleKey)
     local dropdown = CreateFrame("DropdownButton", nil, parent, "BackdropTemplate,WowStyle1DropdownTemplate")
     dropdown:SetSize(width, toolbarButtonHeight)
     dropdown:SetDefaultText(L(label))
@@ -153,6 +153,14 @@ local function SearchDropdown(parent, label, width, alignRight)
 
     if dropdown.Background then dropdown.Background:Hide() end
     if dropdown.Arrow then dropdown.Arrow:Hide() end
+    local caption
+    if titleKey then
+        caption = text(parent, titleKey)
+        caption:SetPoint("BOTTOMLEFT", dropdown, "TOPLEFT", 0, 4)
+        caption:SetPoint("BOTTOMRIGHT", dropdown, "TOPRIGHT", 0, 4)
+        caption:SetWordWrap(false)
+        caption:SetMaxLines(1)
+    end
     if dropdown.Text then
         addon.TrackFont(dropdown.Text)
         dropdown.Text:ClearAllPoints()
@@ -160,6 +168,19 @@ local function SearchDropdown(parent, label, width, alignRight)
         dropdown.Text:SetPoint("RIGHT", -22, 0)
         dropdown.Text:SetMaxLines(1)
         dropdown.Text:SetWordWrap(false)
+        dropdown:HookScript("OnEnter", function(self)
+            if self:IsMenuOpen() then return end
+            if not read(self.Text:IsTruncated(), "boolean")
+                and not (caption and read(caption:IsTruncated(), "boolean")) then return end
+            local value = read(self.Text:GetText(), "string")
+            if not value then return end
+            Tooltip():SetOwner(self, "ANCHOR_TOP")
+            Tooltip():SetText(titleKey and L(titleKey) or value)
+            if titleKey then Tooltip():AddLine(value, 1, 1, 1, true) end
+            ShowTooltip()
+        end)
+        dropdown:HookScript("OnLeave", HideOwnedTooltip)
+        dropdown:HookScript("OnHide", HideOwnedTooltip)
     end
 
     if alignRight then
@@ -187,6 +208,7 @@ local function SearchDropdown(parent, label, width, alignRight)
     update(false)
     dropdown:RegisterCallback("OnMenuOpen", function()
         CancelDungeonReopen()
+        HideOwnedTooltip(dropdown)
         update(true)
     end)
     dropdown:RegisterCallback("OnMenuClose", function() update(false) end)
@@ -1297,12 +1319,12 @@ local function BuildSettings(parent)
     local heading = text(pane, "Settings", "GameFontNormalLarge")
     heading:SetPoint("TOPLEFT", 16, -15)
     GroupFinderRule(pane, 44)
-    local language = SearchDropdown(pane, "Game language", 167)
+    local language = SearchDropdown(pane, "Game language", 195, false, "Interface language")
     language:SetPoint("TOPLEFT", 14, -69)
-    text(pane, "Interface language"):SetPoint("BOTTOMLEFT", language, "TOPLEFT", 0, 4)
-    local font = SearchDropdown(pane, "Automatic", 167)
-    font:SetPoint("LEFT", language, "RIGHT", 12, 0)
-    text(pane, "Font"):SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 4)
+    language:SetPoint("TOPRIGHT", pane, "TOP", -6, -69)
+    local font = SearchDropdown(pane, "Automatic", 195, false, "Font")
+    font:SetPoint("TOPLEFT", pane, "TOP", 6, -69)
+    font:SetPoint("TOPRIGHT", -14, -69)
     local sample = text(pane, "", "GameFontHighlightSmall")
     local templates = {}
     local hovered, queued, commitPending
@@ -1328,8 +1350,8 @@ local function BuildSettings(parent)
         paintTemplateFont(edit, key)
         edit:SetText(addon.ListingMessage(key))
     end
-    sample:SetPoint("TOPLEFT", language, "BOTTOMLEFT", 0, -6)
-    sample:SetPoint("RIGHT", font, "LEFT", -8, 0)
+    sample:SetPoint("TOPLEFT", language, "BOTTOMLEFT", 0, -4)
+    sample:SetPoint("TOPRIGHT", font, "BOTTOMRIGHT", 0, -4)
     sample:SetWordWrap(false)
 
     local function paintSample()
@@ -1510,16 +1532,29 @@ local function BuildSettings(parent)
         if column then caption:SetWidth(169)
         else caption:SetPoint("RIGHT", pane, "RIGHT", -14, 0) end
         caption:SetMaxLines(2)
-        check:SetHitRectInsets(0, column and -170 or -305, 0, 0)
-        check:SetScript("OnClick", function(self) click(self:GetChecked() == true) end)
+        local target = CreateFrame("Button", nil, check)
+        target:SetHeight(25)
+        target:SetPoint("LEFT", check, "RIGHT")
+        target:SetPoint("RIGHT", caption, "RIGHT")
+        local function toggle(self)
+            if self == target then check:SetChecked(not check:GetChecked()) end
+            click(check:GetChecked() == true)
+        end
+        check:SetScript("OnClick", toggle)
+        target:SetScript("OnClick", toggle)
         hover(check, label, detail)
+        hover(target, label, detail)
         return check
     end
-    parts.automaticDungeon = checkbox(115, "Automatically select the first recommended dungeon",
-        "Uses the first dungeon recommended for your level.", addon.SetAutomaticDungeonSelection)
-    local selectionHint = text(pane, "When off, only your manually picked dungeons stay selected.", "GameFontDisableSmall")
+    local hintKey = "When off, only your manually picked dungeons stay selected."
+    local selectionHint = text(pane, hintKey, "GameFontDisableSmall")
     selectionHint:SetPoint("TOPLEFT", 44, -144)
     selectionHint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
+    selectionHint:SetWordWrap(false)
+    selectionHint:SetMaxLines(1)
+    parts.automaticDungeon = checkbox(115, "Automatically select the first recommended dungeon", function()
+        return L("Uses the first dungeon recommended for your level.") .. "\n" .. L(hintKey)
+    end, addon.SetAutomaticDungeonSelection)
     local whisper = checkbox(161, "Whisper on invite", "Whisper on direct invites. Suggestions to the leader stay silent.",
         function(enabled) addon.db.inviteWhisper = enabled end, 1)
     whisper:SetChecked(addon.db.inviteWhisper)

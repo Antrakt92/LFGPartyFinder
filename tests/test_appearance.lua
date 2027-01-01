@@ -55,6 +55,81 @@ local sample = find("FontString", "字体预览 - 123")
 local inviteEdit = find("EditBox", addon.ListingMessage("inviteText"))
 local askEdit = find("EditBox", "")
 do
+    for _, spec in ipairs({
+        { "Automatically select the first recommended dungeon", "manualDungeonSelection", true },
+        { "Whisper on invite", "inviteWhisper" },
+        { "New match sound", "matchSound" },
+    }) do
+        local caption = find("FontString", addon.Translate(spec[1]))
+        local check, target = caption.parent
+        for _, frame in ipairs(frames) do
+            if frame.parent == check and frame.kind == "Button" then target = frame end
+        end
+        assert(target and target.LEFT[1] == check and target.RIGHT[1] == caption and target.height == check.height,
+            "each caption is clickable from the checkbox to its translated right edge")
+        local original = check:GetChecked() == true
+        for _, expected in ipairs({ not original, original }) do
+            target.scripts.OnClick(target)
+            local stored = addon.db[spec[2]]
+            if spec[3] then stored = not stored end
+            assert(check:GetChecked() == expected and stored == expected)
+        end
+    end
+end
+do
+    local oldTooltip, oldHide = GameTooltip, GameTooltip_Hide
+    local owner, title, detail
+    GameTooltip = {
+        GetOwner = function() return owner end,
+        SetOwner = function(_, frame) owner = frame end,
+        SetText = function(_, value) title, detail = value, nil end,
+        AddLine = function(_, value) detail = value end,
+        Show = function() end,
+    }
+    GameTooltip_Hide = function() owner = nil end
+    for _, pair in ipairs({ {language, "Interface language"}, {font, "Font"} }) do
+        local dropdown, key = unpack(pair)
+        local caption = find("FontString", addon.Translate(key))
+        assert(caption.maxLines == 1 and caption.BOTTOMRIGHT[1] == dropdown, "menu titles cannot overlap")
+        local label = dropdown.Text
+        label:SetText(dropdown.label)
+        dropdown.scripts.OnEnter(dropdown)
+        assert(not owner)
+        caption.truncated = true
+        dropdown.scripts.OnEnter(dropdown)
+        assert(owner == dropdown and title == caption:GetText() and detail == dropdown.label)
+        caption.truncated = false
+        dropdown.scripts.OnLeave(dropdown)
+        assert(not owner)
+        label.truncated = true
+        dropdown.scripts.OnEnter(dropdown)
+        assert(owner == dropdown)
+        dropdown:OpenMenu()
+        assert(not owner)
+        dropdown.scripts.OnEnter(dropdown)
+        assert(not owner, "a dropdown tooltip cannot overlap its open menu")
+        dropdown:CloseMenu()
+        label.truncated = false
+    end
+    local hint = find("FontString", addon.Translate("When off, only your manually picked dungeons stay selected."))
+    assert(hint.maxLines == 1)
+    local checkbox = find("FontString", addon.Translate("Automatically select the first recommended dungeon")).parent
+    local expectedHint = hint:GetText()
+    language:OpenMenu()
+    for _, option in ipairs(language.options) do
+        if option.id == "koKR" then option.enter(); break end
+    end
+    tick()
+    language:CloseMenu()
+    assert(hint:GetText() ~= expectedHint)
+    checkbox.scripts.OnEnter(checkbox)
+    tick()
+    assert(owner == checkbox and detail:find(expectedHint, 1, true),
+        "leaving a language preview must not mix two languages in an open hint")
+    checkbox.scripts.OnLeave(checkbox)
+    GameTooltip, GameTooltip_Hide = oldTooltip, oldHide
+end
+do
     local reset = find("Button", addon.Translate("Reset"))
     reset:SetNormalFontObject(GameFontHighlight)
     local caption = reset:GetFontString()
