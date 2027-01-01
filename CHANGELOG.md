@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.7.2 - 01-Jan-2027 — Search, party actions and listing drafts
+
+### Finding a group
+
+- Opening the finder during an interrupted search now recovers more reliably. Late replies and equivalent dungeon or language selections no longer leave the search in the wrong state.
+- **Fits me** and missing role indicators now check each dungeon's capacity and avoid counting the leader twice when the roster is incomplete. New match alerts wait for enough information to confirm a match.
+- Manual role choices stay consistent when WoW returns partial talent information.
+- **+** checks the current result, party and role request before inviting, suggesting a player or asking to join. If the card changed during the click, you can review it before trying again.
+- Contact times now update while you keep the tooltip open. Reused cards release details from previous results.
+
+### Posting a listing
+
+- **List Me**, **List Party** and **Unlist** now check that the action still matches what you clicked, including the selected dungeons, roles and party.
+- Comments and selections survive more interruptions when you reopen the form, switch Blizzard tabs, return from an instance group or visit Settings during combat. Reusing the editor no longer treats a replacement comment as already posted.
+- The addon checks restored options before enabling **Post**, limits retries if the Blizzard form is unavailable and follows the game's Discord voice chat availability.
+
+### Readability and controls
+
+- Long names, zones, search hints and translated menu labels fit better on narrow cards and beside paging controls. Wide custom fonts fall back when a shorter rendering improves readability.
+- Font and language previews end when you leave the menu. Temporarily unavailable fonts can recover, and language labels refresh even if the menu was closed.
+- You can click translated checkbox labels more easily. Settings headings, listing buttons and open menus adjust when the window or UI scale changes.
+
 ## 1.7.1 - 27-Dec-2026 — Group matches, invitations and listing drafts
 
 ### Finding players and groups
