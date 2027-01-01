@@ -34,6 +34,41 @@ find("Button", "Players").scripts.OnClick()
 receive(1)
 assert(sounds == 0 and not find("FontString", "A").parent.fresh:IsVisible())
 do
+    local info, isGrouped = C_LFGList.GetSearchResultPlayerInfo, IsInGroup
+    local role = "DAMAGER"
+    function IsInGroup() return true end
+    function IsInRaid() return false end
+    function GetNumGroupMembers() return 3 end
+    function UnitIsGroupLeader() return false end
+    function UnitGroupRolesAssigned() return role end
+    C_LFGList.GetSearchResultPlayerInfo = function(id)
+        return {classFilename="MAGE", lfgRoles={dps=id ~= 1, tank=id == 1}}
+    end
+    addon.db.missingRoles = true
+    receive(1)
+    role = "NONE"
+    receive(1,2)
+    assert(sounds == 0 and find("Button", "Players (2)"),
+        "a paused Missing filter cannot confirm a new damage match")
+    role = "DAMAGER"
+    events.scripts.OnEvent(events, "PLAYER_ROLES_ASSIGNED")
+    assert(sounds == 0 and find("Button", "Players (1)"))
+    local size = GetNumGroupMembers
+    function GetNumGroupMembers() end
+    receive(1,2,3)
+    assert(sounds == 0, "an unreadable party size cannot turn off Missing for an alert")
+    GetNumGroupMembers = size
+    receive(1,2)
+    addon.db.missingRoles = false
+    role = "NONE"
+    receive(1,2,3)
+    assert(sounds == 1, "an intentionally disabled filter must still allow new listing sounds")
+    IsInGroup, C_LFGList.GetSearchResultPlayerInfo = isGrouped, info
+    IsInRaid, GetNumGroupMembers, UnitIsGroupLeader, UnitGroupRolesAssigned = nil, nil, nil, nil
+    receive(1)
+    sounds = 0
+end
+do
     Enum = { SendReportResult = { Success = 0 }, ReportType = { GroupFinderPosting = 4 } }
     local function receiveAndReport(withOtherMatch)
         ids = withOtherMatch and {1,2,3} or {1,2}
@@ -87,6 +122,32 @@ C_LFGList.GetSearchResultMemberCounts = function(id)
 end
 receive(1)
 assert(sounds == 2 and find("Button", "Groups (1)"), "an unconfirmed vacancy stays visible without a match sound")
+do
+    local active, entry, counts = C_LFGList.HasActiveEntryInfo, C_LFGList.GetActiveEntryInfo, C_LFGList.GetSearchResultMemberCounts
+    local tank = {tank=true, healer=false, dps=false}
+    local roles = tank
+    C_LFGList.HasActiveEntryInfo = function() return true end
+    C_LFGList.GetActiveEntryInfo = function() return {activityIDs={1}} end
+    C_LFGListRoles = { GetRoles=function() return roles end }
+    C_LFGList.GetSearchResultMemberCounts = function(id)
+        return {TANK_REMAINING=id == 1 and 1 or 0, HEALER_REMAINING=0, DAMAGER_REMAINING=id == 1 and 0 or 1}
+    end
+    receive(1)
+    roles = nil
+    receive(1,2)
+    assert(sounds == 2 and find("Button", "Groups (2)"),
+        "a paused Fits me filter cannot confirm a match from stale saved roles")
+    roles = tank
+    events.scripts.OnEvent(events, "LFG_LIST_ROLE_UPDATE")
+    assert(sounds == 2 and find("Button", "Groups (1)"))
+    roles = {tank=false, healer=false, dps=false}
+    receive(1,2,3)
+    assert(sounds == 3, "an explicitly empty selection does not imply unavailable role data")
+    C_LFGList.HasActiveEntryInfo, C_LFGList.GetActiveEntryInfo, C_LFGList.GetSearchResultMemberCounts = active, entry, counts
+    C_LFGListRoles = nil
+    receive(1)
+    sounds = 2
+end
 do
     local originalCounts = C_LFGList.GetSearchResultMemberCounts
     C_LFGList.GetSearchResultMemberCounts = function(id)

@@ -682,7 +682,7 @@ function addon.CreateListingForm(ui)
         end
         local grouped = addon.ListingState()
         local roles = addon.ListingRoles()
-        if grouped == false and not (roles.tank or roles.healer or roles.dps) then
+        if grouped == false and not addon.HasAnyRole(roles) then
             SetCommentHint("Choose at least one listing role.")
             return
         end

@@ -37,6 +37,11 @@ assert(find("TANK") and not find("HEALER") and find("DAMAGER"))
 roles.party1 = "NONE"
 update()
 assert(not toggle.enabled and find("Players (3)"), "unknown party roles suspend automatic filtering")
+addon.db.excludedClasses = { MAGE=true }
+update()
+assert(find("Reset filters")).scripts.OnClick()
+assert(addon.db.missingRoles and not next(addon.db.excludedClasses),
+    "clearing an exclusion cannot switch off the paused Missing preference")
 roles.party1, roles.party3, roles.party4, size = "DAMAGER", "TANK", "HEALER", 5
 update()
 assert(find("Players (0)") and find("Reset filters"))
@@ -49,4 +54,16 @@ assert(not toggle:IsVisible() and find("Players (3)") and addon.db.missingRoles)
 size = 3
 update()
 assert(find("Players (2)"))
+roles.party3, roles.party4, size = "TANK", "HEALER", 5
+update()
+assert(find("Reset filters")).scripts.OnClick()
+assert(not addon.db.missingRoles and find("Players (3)"), "an active Missing filter can still be cleared")
+for _, sizeLimit in ipairs({ 5, 10 }) do
+    local known, unknown = { capacity=sizeLimit }, {}
+    for _, pair in ipairs({ { known, unknown }, { unknown, known } }) do
+        local needs, paused = addon.PartyNeeds(true, pair)
+        assert(not needs and (paused == true) == (sizeLimit == 5),
+            "a known nonstandard dungeon rules out Missing in either catalog order")
+    end
+end
 print("Passed party role changes, missing slots, unknown roles, raids and saved preference")

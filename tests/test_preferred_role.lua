@@ -43,6 +43,23 @@ groups[2].orderIndex = hidden
 assert(addon.ListingRoles().dps)
 groups[2].orderIndex = 0
 assert(addon.ListingRoles().tank, "a later read recovers without saving the fallback")
+local fetch = C_Traits.GetGroupCurrencyInfo
+C_Traits.GetGroupCurrencyInfo = function(...)
+    local rows = fetch(...)
+    return { rows[3] }
+end
+assert(select(2, addon.PreferredRole()) == "Protection", "zero-point branches may be omitted")
+for _, kind in ipairs({ "duplicate", "negative", "fractional" }) do
+    C_Traits.GetGroupCurrencyInfo = function(...)
+        local rows = fetch(...)
+        if kind == "duplicate" then rows[3] = rows[1]
+        else rows[3].currencyInfos[1].spent = kind == "negative" and -1 or 1.5 end
+        return rows
+    end
+    assert(select(2, addon.PreferredRole()) == nil, kind .. " talent points cannot identify a different spec")
+end
+C_Traits.GetGroupCurrencyInfo = fetch
+assert(select(2, addon.PreferredRole()) == "Protection")
 C_Traits.GetConfigInfo = function() error("configuration no longer active") end
 assert(addon.ListingRoles().dps)
 addon.db.listingRoles = { healer = true }

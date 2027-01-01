@@ -244,3 +244,25 @@ dropdown:OpenMenu()
 assertOrder({3,1,2})
 assert(not addon.db.manualDungeonSelection and not next(addon.db.activities))
 print("Passed persistent pins, recycled menu rows and stable search order")
+
+dropdown:CloseMenu()
+languages:OpenMenu()
+local all = languages.options[1]
+for i = 2, #languages.options do languages:PickOption(i) end
+assert(all.selected() and languages.label == "Search languages",
+    "all explicit language choices also request all languages")
+languages:PickOption(2)
+assert(not all.selected() and not addon.db.searchLanguages.enUS and addon.db.searchLanguages.ruRU,
+    "unchecking one of the eleven languages retains the other ten")
+languages:PickOption(2)
+addon.InitializeSettings()
+local results = { { id=1, name="Current", count=1, class="MAGE" } }
+addon.players, addon.searchResultState, addon.status = results, "complete", nil
+addon.Refresh()
+languages:PickOption(1)
+assert(not next(addon.db.searchLanguages) and not addon.status and addon.players == results,
+    "switching from eleven saved languages to All must not invalidate the same query")
+languages:PickOption(2)
+assert(addon.db.searchLanguages.enUS and not addon.db.searchLanguages.ruRU and #addon.players == 0,
+    "switching to English only still retires the previous results")
+print("Passed equivalent all-language filters and individual language changes")

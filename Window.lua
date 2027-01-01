@@ -258,7 +258,7 @@ local function SearchLanguageLabel(selected)
             codes[#codes + 1] = language
         end
     end
-    if #codes == 0 then return L("Search languages") end
+    if #codes == 0 or #codes == #addon.searchLocales then return L("Search languages") end
     if #codes == 1 or (#codes == 2 and #codes[1] + #codes[2] == 4) then
         return table.concat(codes, " · ")
     end
@@ -274,7 +274,7 @@ local function hover(control, label, detail)
     control:SetScript("OnEnter", function(self)
         Tooltip():SetOwner(self, "ANCHOR_TOP")
         Tooltip():SetText(type(label) == "function" and label() or L(label))
-        if detail then Tooltip():AddLine(L(detail), 1, 1, 1, true) end
+        if detail then Tooltip():AddLine(type(detail) == "function" and detail() or L(detail), 1, 1, 1, true) end
         ShowTooltip()
     end)
     control:SetScript("OnLeave", HideOwnedTooltip)
@@ -1046,17 +1046,17 @@ function addon.Refresh()
     local grouped, active, waiting = addon.ListingState()
     local available, complete = addon.Activities()
     local activities, automatic = addon.SelectedActivities(available, complete)
-    local party = addon.PartyNeeds(grouped, activities)
+    local party, partyUncertain = addon.PartyNeeds(grouped, activities)
     PaintPartyNeeds(party)
     local missing = addon.db.missingRoles and party and party.missing
     parts.selectedActivities, parts.missing = activities, missing
     local listedSolo = grouped == false and active == true
-    local roles
-    if listedSolo then
-        roles = addon.NativeListingRoles()
-    else
-        roles = addon.ListingRoles()
-    end
+    local roles = addon.EffectiveListingRoles(grouped, active)
+    local canEditRoles = roles ~= nil and not listedSolo and not waiting and grouped ~= nil
+    parts.editableRoles = canEditRoles and roles or nil
+    -- Show results while a role filter is paused, but don't announce an unverified match.
+    parts.matchFilterPaused = (currentView == "players" and addon.db.missingRoles and partyUncertain)
+        or (currentView == "groups" and addon.db.fitsMe and not roles)
     local excludedClasses = addon.db.excludedClasses
     for class, check in pairs(parts.classChecks) do
         local included = not excludedClasses[class]
@@ -1067,9 +1067,11 @@ function addon.Refresh()
     local searchLanguageLabel = SearchLanguageLabel(addon.db.searchLanguages)
     parts.languageFilter:OverrideText(searchLanguageLabel)
     addon.PaintContentFont(parts.languageFilter.Text, searchLanguageLabel)
-    local hasRoomRoles = roles ~= nil and (roles.tank == true or roles.healer == true or roles.dps == true)
+    local hasRoomRoles = addon.HasAnyRole(roles)
     local fitsMe = hasRoomRoles and addon.db.fitsMe == true
     parts.roomFilter:SetEnabled(hasRoomRoles)
+    parts.roomFilter.detail = hasRoomRoles and "Shows groups with an opening for any of your selected roles."
+        or (canEditRoles and "Choose at least one role under My roles." or "Filter paused until WoW confirms your roles.")
     parts.roomFilter.tick:SetShown(fitsMe)
     paintButton(parts.roomFilter, fitsMe)
     local styles = Enum and Enum.LFGEntryGeneralPlaystyle
@@ -1126,7 +1128,7 @@ function addon.Refresh()
     for _, role in ipairs(addon.roles) do
         local check = parts.roleChoices[role.key]
         check:SetChecked(roles ~= nil and roles[role.key] == true)
-        check:SetEnabled(not listedSolo and not waiting and grouped ~= nil)
+        check:SetEnabled(canEditRoles)
     end
     if showListing then
         local buttonLabel = grouped and "List Party" or "List Me"
@@ -1162,7 +1164,7 @@ local function IsResultsViewVisible()
 end
 
 function addon.NotifyNewMatch()
-    if not IsResultsViewVisible() or not PlaySound or not SOUNDKIT then return end
+    if not IsResultsViewVisible() or parts.matchFilterPaused or not PlaySound or not SOUNDKIT then return end
     local sound = SOUNDKIT.MAP_PING or SOUNDKIT.TELL_MESSAGE or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON
     if not sound then return end
     local function hasNew(entries)
@@ -1170,8 +1172,7 @@ function addon.NotifyNewMatch()
             if addon.IsNewListing(entry) and not parts.uncertainGroups[entry] and not addon.ContactHistory(entry) then
                 -- With Fits me off an unverified group has no question mark.
                 -- Partial totals can still confirm a specific open role.
-                local open = entry.openRoles
-                if not entry.unknownRoles or open.tank or open.healer or open.dps then return true end
+                if not entry.unknownRoles or addon.HasAnyRole(entry.openRoles) then return true end
             end
         end
     end
@@ -1462,7 +1463,7 @@ local function BuildSettings(parent)
     local selectionHint = text(pane, "When off, only your manually picked dungeons stay selected.", "GameFontDisableSmall")
     selectionHint:SetPoint("TOPLEFT", 44, -144)
     selectionHint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
-    local whisper = checkbox(161, "Whisper on invite", "Send the message when you click + on a player.",
+    local whisper = checkbox(161, "Whisper on invite", "Whisper on direct invites. Suggestions to the leader stay silent.",
         function(enabled) addon.db.inviteWhisper = enabled end, 1)
     whisper:SetChecked(addon.db.inviteWhisper)
     local sound = checkbox(161, "New match sound", "Play once for new matches on this tab after a refresh.",
@@ -1636,7 +1637,7 @@ local function BuildListingControls(parent)
     parts.myRolesLabel:SetWordWrap(false)
     for index, role in ipairs(addon.roles) do
         local check = iconCheck(myRoles, role, role.label, function(self)
-            addon.SetListingRole(role.key, self:GetChecked() == true)
+            if parts.editableRoles then addon.SetListingRole(role.key, self:GetChecked() == true, parts.editableRoles) end
         end, "Used by Fits me and when listing solo. While listed solo, the checked icons show your current listing roles.")
         check:SetPoint("LEFT", 64 + (index - 1) * 28, 0)
         parts.roleChoices[role.key] = check
@@ -1857,7 +1858,7 @@ local function BuildContents()
     room.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
     room.tick:SetSize(14, 14)
     room.tick:SetPoint("LEFT", 4, 0)
-    hover(room, "Fits me", "Shows groups with an opening for any of your selected roles. Select at least one role to use this filter.")
+    hover(room, "Fits me", function() return L(room.detail) end)
     parts.roomFilter = room
     local styleWidth = 120
     local styleFilter = SearchDropdown(header, "All styles", styleWidth)
@@ -1964,13 +1965,21 @@ local function BuildContents()
         addon.SelectionChanged()
     end
     languageFilter:SetupMenu(function(_, menu)
-        local function allLanguages() return not next(addon.db.searchLanguages) end
+        local function allLanguages()
+            local selected = addon.db.searchLanguages
+            if not next(selected) then return true end
+            for _, locale in ipairs(addon.searchLocales) do
+                if not selected[locale[1]] then return false end
+            end
+            return true
+        end
         menu:SetMinimumWidth(194)
         menu:SetScrollMode(190)
         local all = menu:CreateCheckbox(L("All languages"), allLanguages, function()
             if not next(addon.db.searchLanguages) then return end
+            local unchanged = allLanguages()
             addon.db.searchLanguages = {}
-            languageChanged()
+            if unchanged then addon.Refresh() else languageChanged() end
         end)
         StyleSearchOption(all, allLanguages)
         all:SetSelectionIgnored()
@@ -2042,11 +2051,11 @@ local function BuildContents()
         if currentView == "players" then
             roleFilters = {}
             addon.db.nearbyOnly = false
-            if parts.partyNeeds:IsVisible() then addon.db.missingRoles = false end
+            if parts.missing then addon.db.missingRoles = false end
         elseif currentView == "groups" then
             groupRoleFilters = {}
             filterStyle = nil
-            addon.db.fitsMe = false
+            if parts.roomFilter.tick:IsShown() then addon.db.fitsMe = false end
         end
         addon.db.excludedClasses = {}
         ResetResultsPosition()

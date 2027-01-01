@@ -772,15 +772,21 @@ local function PartyAssignments(size, raid)
 end
 
 function addon.PartyNeeds(grouped, activities)
-    if not grouped or not GetNumGroupMembers or not IsInRaid or not UnitGroupRolesAssigned
-        or read(IsInRaid(LE_PARTY_CATEGORY_HOME), "boolean") ~= false then return end
-    local size = ReadPositiveInteger(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
-    if not size or size > standardPartySize then return end
+    -- Distinguish a filter paused by unavailable data from an inapplicable one.
+    if not grouped then return nil, grouped == nil end
+    if not GetNumGroupMembers or not IsInRaid or not UnitGroupRolesAssigned then return end
+    local raid = read(IsInRaid(LE_PARTY_CATEGORY_HOME), "boolean")
+    if raid ~= false then return nil, raid == nil end
+    local missingCapacity = false
     for _, activity in ipairs(activities) do
-        if activity.capacity ~= standardPartySize then return end
+        if not activity.capacity then missingCapacity = true
+        elseif activity.capacity ~= standardPartySize then return end
     end
+    local size = ReadPositiveInteger(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
+    if size and size > standardPartySize then return end
+    if missingCapacity or not size then return nil, true end
     local assigned, _, reliable = PartyAssignments(size, false)
-    if not reliable then return { size = size } end
+    if not reliable then return { size = size }, true end
     local slots, missing = {}, {}
     for index, role in ipairs(addon.roles) do
         for i = 1, standardRoleLimits[role.token] do
@@ -1229,7 +1235,7 @@ local function TalentTreeRole(class)
     local source = tree and read(C_Traits.GetGroupDisplayInfoByTreeID(tree), "table")
     if not source or #source == 0 then return end
 
-    -- Sort a private copy. Missing order or currency data cannot identify a talent tree.
+    -- Sort a private copy. WoW can omit branches with zero spent points.
     local groups, ids, spent = {}, {}, {}
     for i, raw in ipairs(source) do
         local group = read(raw, "table")
@@ -1246,11 +1252,11 @@ local function TalentTreeRole(class)
         local group = read(raw, "table")
         local id = group and read(group.traitNodeGroupID, "number")
         local currencies = group and read(group.currencyInfos, "table")
-        if not id or not currencies then return end
+        if not id or not currencies or spent[id] ~= nil then return end
         local points = 0
         if #currencies > 0 then
             local currency = read(currencies[1], "table")
-            points = currency and read(currency.spent, "number")
+            points = currency and ReadCount(currency.spent)
             if not points then return end
         end
         spent[id] = points
@@ -1299,8 +1305,19 @@ function addon.NativeListingRoles()
     return roles
 end
 
-function addon.SetListingRole(key, checked)
-    local roles = addon.ListingRoles()
+-- A solo listing can have different roles than the saved preferences.
+function addon.EffectiveListingRoles(grouped, active)
+    if grouped == true or active == false then return addon.ListingRoles() end
+    if grouped == false and active == true then return addon.NativeListingRoles() end
+end
+
+function addon.HasAnyRole(roles)
+    return roles ~= nil and (roles.tank == true or roles.healer == true or roles.dps == true)
+end
+
+function addon.SetListingRole(key, checked, displayed)
+    -- Talents can be unavailable between painting the buttons and the first manual edit.
+    local roles = displayed or addon.ListingRoles()
     if roles[key] == nil then return end
     roles[key] = checked
     addon.db.listingRoles = roles
@@ -1396,7 +1413,7 @@ end
 function addon.ApplyListingRoleDraft(roles, requirePrior)
     deferredQuickRoleRestore = nil
     local selected = { tank = roles.tank == true, healer = roles.healer == true, dps = roles.dps == true }
-    if not (selected.tank or selected.healer or selected.dps) then return false end
+    if not addon.HasAnyRole(selected) then return false end
     local prior = addon.NativeListingRoles()
     if requirePrior and not prior then return false end
     if not SetNativeListingRoles(selected) then return false end
@@ -1621,9 +1638,7 @@ local function defaultRoster(capacity, count)
         local role = member.token
         if count == 0 and unit == "player" then
             local active = read(C_LFGList.HasActiveEntryInfo(), "boolean")
-            local chosen
-            if active == true then chosen = addon.NativeListingRoles() end
-            if active == false then chosen = addon.ListingRoles() end
+            local chosen = addon.EffectiveListingRoles(false, active)
             if chosen then
                 for _, candidate in ipairs(addon.roles) do
                     if read(chosen[candidate.key], "boolean") == true then
@@ -1782,14 +1797,8 @@ function addon.Act(entry, expectedAction)
     else
         nextAction = now + 2
         if action == "request" then
-            local grouped, active = addon.ListingState()
-            local roles
-            if grouped == false and active == true then
-                roles = addon.NativeListingRoles()
-            else
-                roles = addon.ListingRoles()
-            end
-            if roles and not (roles.tank or roles.healer or roles.dps) then roles = nil end
+            local roles = addon.EffectiveListingRoles(addon.ListingState())
+            if not addon.HasAnyRole(roles) then roles = nil end
             local ok, confirm = TryCardAction(C_PartyInfo.RequestInviteFromUnit, target,
                 roles and roles.tank, roles and roles.healer, roles and roles.dps)
             if not ok then return false, "WoW could not request an invite to the group." end

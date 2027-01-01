@@ -20,8 +20,8 @@ C_LFGListRoles = { GetRoles = function() return nativeRoles end }
 addon.SetListingRole("healer", true)
 addon.SetListingRole("dps", false)
 addon.groups = {
-    { id = 1, name = "Tank needed", count = 4, openRoles = { tank = true } },
-    { id = 2, name = "Healer needed", count = 4, openRoles = { healer = true } },
+    { id = 1, name = "Tank needed", count = 4, openRoles = { tank = true }, hasCompleteClasses=true, memberClasses={MAGE=true} },
+    { id = 2, name = "Healer needed", count = 4, openRoles = { healer = true }, hasCompleteClasses=true, memberClasses={MAGE=true} },
 }
 addon.Refresh()
 assert(visible("Button", "Groups (1)")).scripts.OnClick()
@@ -56,9 +56,37 @@ nativeRoles = nil
 addon.Refresh()
 assert(not room.enabled and not room.tick:IsVisible() and visible("Button", "Groups (2)"),
     "uncertain active roles suspend the room filter rather than hiding groups")
+addon.db.excludedClasses = { MAGE=true }
+addon.searchResultState = "complete"
+addon.Refresh()
+assert(visible("Button", "Reset filters")).scripts.OnClick()
+assert(addon.db.fitsMe and not next(addon.db.excludedClasses),
+    "resetting a class exclusion preserves a paused Fits me preference")
+for _, unknown in ipairs({ "group", "listing" }) do
+    grouped, active = false, true
+    if unknown == "group" then grouped = nil else active = nil end
+    rosterUpdated()
+    assert(not room.enabled and not healer:GetChecked() and not healer.enabled and visible("Button", "Groups (2)"),
+        "uncertain " .. unknown .. " state cannot substitute saved roles for listed roles")
+end
+grouped = false
 
 active = false
 rosterUpdated()
+do
+    local detail, tooltip = nil, GameTooltip
+    GameTooltip = {GetOwner=function() end, SetOwner=function() end, SetText=function() end, Show=function() end,
+        AddLine=function(_, value) detail = value end}
+    addon.SetListingRole("healer", false)
+    room.scripts.OnEnter(room)
+    assert(detail:find("My roles", 1, true), "explain how to enable Fits me when no role is selected")
+    active = true
+    rosterUpdated()
+    room.scripts.OnEnter(room)
+    assert(detail:find("paused", 1, true), "do not suggest editing locked native roles")
+    GameTooltip, active = tooltip, false
+    addon.SetListingRole("healer", true)
+end
 assert(room.enabled and room.tick:IsVisible() and healer:GetChecked() and healer.enabled)
 assert(visible("FontString", "Healer needed") and not visible("FontString", "Tank needed"))
 grouped = true
@@ -97,4 +125,21 @@ submit.scripts.OnHide(submit)
 owner = nil
 rosterUpdated()
 assert(not owner, "closing the listing button ends the hover")
+grouped, active, addon.db.listingRoles = false, false, nil
+local inferred = "tank"
+addon.PreferredRole = function() return inferred end
+for _, checked in ipairs({true, false}) do
+    addon.db.listingRoles = nil
+    rosterUpdated()
+    assert(tank:GetChecked() and not healer:GetChecked())
+    inferred = "dps"
+    local check = checked and healer or tank
+    check:SetChecked(checked)
+    check.scripts.OnClick(check)
+    inferred = "tank"
+    addon.InitializeSettings()
+    local saved = addon.ListingRoles()
+    assert(saved.tank == checked and saved.healer == checked and not saved.dps,
+        "a manual edit starts from the displayed choices, even if talents become unreadable at click time")
+end
 print("Passed visible filter roles, native role readback, and party listing permissions")

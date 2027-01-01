@@ -336,6 +336,7 @@ addon.OpenWhisper(group)
 assertAction("open", "Group leader")
 
 local nativeInvite, nativeSend = C_PartyInfo.InviteUnit, C_ChatInfo.SendChatMessage
+local nativeRequest = C_PartyInfo.RequestInviteFromUnit
 local function blockedCall()
     events.scripts.OnEvent(events, "ADDON_ACTION_BLOCKED", "PartyFinderForever", "UNKNOWN()")
 end
@@ -360,6 +361,19 @@ end
 addon.Act(solo, "invite")
 assertAction("invite", "Solo")
 assertAction("send", "Solo", "Invited you")
+
+C_PartyInfo.RequestInviteFromUnit = nativeRequest
+addon.db.askText, addon.db.listingRoles = "", {healer=true, dps=true}
+C_LFGListRoles.GetRoles = function() return { tank=true, healer=false, dps=false } end
+for _, unknown in ipairs({ "listing", "party" }) do
+    now = now + 2
+    function IsInGroup() if unknown ~= "party" then return false end end
+    C_LFGList.HasActiveEntryInfo = function() if unknown ~= "listing" then return true end end
+    addon.Act(group)
+    assert(calls[1].tank == nil and calls[1].healer == nil and calls[1].dps == nil,
+        "do not send potentially stale roles during an uncertain " .. unknown .. " update")
+    assertAction("request", "Group leader")
+end
 
 local prefix = string.rep("a", 254)
 assert(addon.RenderTemplate(prefix .. "€", {}) == prefix, "cuts at the 255-byte limit without breaking UTF-8")
