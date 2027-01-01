@@ -221,4 +221,48 @@ GameTooltip.AddLine = function(_, line) lines[line] = true end
 groupCard.scripts.OnEnter(groupCard)
 assert(lines["Dungeons: Library"] and lines.Graveyard and lines["+3 more"]
     and lines["Last action: Send join message (0s ago)"], "the roster tooltip retains all dungeons and contact history")
+do
+    local now = 0
+    GetTime = function() return now end
+    local function advance(control, elapsed)
+        now = now + elapsed
+        lines = {}
+        if control.scripts.OnUpdate then control.scripts.OnUpdate(control, elapsed) end
+    end
+    advance(groupCard, 0.75)
+    assert(not next(lines))
+    advance(groupCard, 0.25)
+    assert(lines["Last action: Send join message (1s ago)"], "the hovered card must not stay at 0s")
+    advance(groupCard, 59)
+    assert(lines["Last action: Send join message (1m ago)"])
+    advance(groupCard, 1)
+    assert(not next(lines), "unchanged minutes must not repaint the tooltip")
+    groupCard.scripts.OnLeave(groupCard)
+    assert(not tooltipOwner and not groupCard.scripts.OnUpdate)
+    groupAction.scripts.OnEnter(groupAction)
+    advance(groupAction, 3539)
+    assert(lines["Last action: Send join message (1h ago)"])
+    tooltipOwner = {}
+    advance(groupAction, 3600)
+    assert(not next(lines) and tooltipOwner ~= groupAction and not groupAction.scripts.OnUpdate,
+        "an old action cannot take the tooltip back")
+    groupCard.scripts.OnEnter(groupCard)
+    addon.groups = { { id = 4, name = "Other", target = "Other", count = 2 } }
+    addon.Refresh()
+    assert(groupCard.entry == addon.groups[1] and tooltipTitle == "Other" and not groupCard.scripts.OnUpdate)
+    groupAction.scripts.OnEnter(groupAction)
+    assert(not groupAction.scripts.OnUpdate, "uncontacted players and groups have no tooltip timer")
+    addon.RecordContact(groupCard.entry, "request", now)
+    addon.Refresh()
+    assert(groupAction.scripts.OnUpdate)
+    groupCard.entry.target = nil
+    addon.Refresh()
+    assert(not tooltipOwner and not groupAction.scripts.OnUpdate, "hiding the action stops its timer")
+    groupCard.entry.target = "Other"
+    groupCard.scripts.OnEnter(groupCard)
+    assert(groupCard.scripts.OnUpdate)
+    addon.groups = {}
+    addon.Refresh()
+    assert(not tooltipOwner and not groupCard.scripts.OnUpdate, "hiding the card stops its timer")
+end
 print("Passed card hover identity, press/repaint, context actions, and hidden rows")

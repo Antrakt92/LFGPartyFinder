@@ -512,6 +512,29 @@ local function ResultAgeText(receivedAt)
         or L("%dh", math.floor(seconds / 3600))
 end
 
+local function StopContactTimer(control)
+    if control.contactAge then
+        control:SetScript("OnUpdate", nil)
+        control.contactAge = nil
+    end
+end
+
+local function LeaveCard(control)
+    StopContactTimer(control)
+    HideOwnedTooltip(control)
+end
+
+local function TickContactTooltip(control, elapsed)
+    control.contactElapsed = control.contactElapsed + elapsed
+    if control.contactElapsed < 1 then return end
+    control.contactElapsed = control.contactElapsed % 1
+    if Tooltip():GetOwner() ~= control then
+        StopContactTimer(control)
+    elseif control.contactAge ~= ResultAgeText(control.contactTime) then
+        control:ShowTooltip()
+    end
+end
+
 local function SetCardTooltip(control, card, action)
     local function show(self)
         local entry = card.entry
@@ -563,7 +586,12 @@ local function SetCardTooltip(control, card, action)
         end
         local contact = addon.ContactHistory(entry)
         if contact then
-            AddTooltipLine(L("Last action: %s (%s ago)", L(cardActionLabels[contact.action]), ResultAgeText(contact.time)), playstyleColor)
+            self.contactTime, self.contactAge = contact.time, ResultAgeText(contact.time)
+            self.contactElapsed = 0
+            self:SetScript("OnUpdate", TickContactTooltip)
+            AddTooltipLine(L("Last action: %s (%s ago)", L(cardActionLabels[contact.action]), self.contactAge), playstyleColor)
+        else
+            StopContactTimer(self)
         end
         if entry.comment then
             local comment = entry.comment
@@ -575,10 +603,10 @@ local function SetCardTooltip(control, card, action)
         ShowTooltip()
     end
     control:SetScript("OnEnter", show)
-    control:SetScript("OnLeave", HideOwnedTooltip)
+    control:SetScript("OnLeave", LeaveCard)
     control:HookScript("OnHide", function(self)
         self.pressedCardEntry, self.pressedCardButton, self.pressedCardAction = nil, nil, nil
-        HideOwnedTooltip(self)
+        LeaveCard(self)
     end)
     return show
 end
