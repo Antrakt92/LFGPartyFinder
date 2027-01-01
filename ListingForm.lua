@@ -1141,6 +1141,8 @@ function addon.CreateListingForm(ui)
 
     function form.PaintLabels()
         PaintCommentHint()
+        addon.FitCaption(parts.commentFallback:GetFontString(), parts.commentFallback:GetWidth() - 8)
+        addon.FitCaption(parts.commentRetry:GetFontString(), parts.commentRetry:GetWidth() - 8)
         -- This is the snapshot from when the editor opened, not the current edit.
         local reference = parts.commentReference
         if inlineComposer and reference then addon.PaintContentFont(reference, reference:GetText(), true) end

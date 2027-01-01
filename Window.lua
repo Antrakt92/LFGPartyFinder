@@ -212,7 +212,7 @@ local function SearchDropdown(parent, label, width, alignRight, titleKey)
         update(true)
     end)
     dropdown:RegisterCallback("OnMenuClose", function() update(false) end)
-    return dropdown
+    return dropdown, caption
 end
 
 local menuFont, menuFace, menuRetryAt
@@ -1338,20 +1338,34 @@ local function BuildSettings(parent)
     local heading = text(pane, "Settings", "GameFontNormalLarge")
     heading:SetPoint("TOPLEFT", 16, -15)
     GroupFinderRule(pane, 44)
-    local language = SearchDropdown(pane, "Game language", 195, false, "Interface language")
+    local language, languageTitle = SearchDropdown(pane, "Game language", 195, false, "Interface language")
     language:SetPoint("TOPLEFT", 14, -69)
     language:SetPoint("TOPRIGHT", pane, "TOP", -6, -69)
-    local font = SearchDropdown(pane, "Automatic", 195, false, "Font")
+    local font, fontTitle = SearchDropdown(pane, "Automatic", 195, false, "Font")
     font:SetPoint("TOPLEFT", pane, "TOP", 6, -69)
     font:SetPoint("TOPRIGHT", -14, -69)
     local sample = text(pane, "", "GameFontHighlightSmall")
+    local hintKey = "When off, only your manually picked dungeons stay selected."
+    local selectionHint = text(pane, hintKey, "GameFontDisableSmall")
+    selectionHint:SetPoint("TOPLEFT", 44, -144)
+    selectionHint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
+    selectionHint:SetWordWrap(false)
+    selectionHint:SetMaxLines(1)
     local templates = {}
     local hovered, queued, commitPending
-    local function layoutTemplates()
+    local function layoutSettingsLabels()
+        addon.FitCaption(languageTitle, language:GetWidth() - 2)
+        addon.FitCaption(fontTitle, font:GetWidth() - 2)
+        listingForm.PaintLabels()
+        local paneWidth = read(pane:GetWidth(), "number")
+        if paneWidth and paneWidth > 60 then addon.FitCaption(selectionHint, paneWidth - 60) end
         local width = 72
         for _, edit in pairs(templates) do
             local label = edit.resetButton:GetFontString()
-            if label then width = math.max(width, math.ceil(MeasuredTextWidth(label, 0)) + 16) end
+            if label then
+                addon.FitCaption(label, 104)
+                width = math.max(width, math.ceil(MeasuredTextWidth(label, 0)) + 16)
+            end
         end
         width = math.min(width, 120)
         for _, edit in pairs(templates) do
@@ -1377,20 +1391,19 @@ local function BuildSettings(parent)
         sample:SetText(L("Font preview") .. " - 123")
     end
     local function paintLabels()
-        listingForm.PaintLabels()
         for control, key in pairs(labels) do
             if control ~= parts.createListing and control ~= parts.nearbyFilter and control ~= parts.myRolesLabel then
                 control:SetText(L(key) .. (control.countSuffix or ""))
             end
         end
-        layoutTemplates()
+        layoutSettingsLabels()
     end
     local languageLabel, fontLabel
     local function paintChoiceFonts()
         -- Both dropdowns keep their committed text throughout a language preview.
         local previewing = hovered and hovered.language
-        addon.PaintContentFont(language.Text, previewing and languageLabel)
-        addon.PaintContentFont(font.Text, previewing and fontLabel)
+        addon.FitCaption(language.Text, language:GetWidth() - 32, previewing and languageLabel)
+        addon.FitCaption(font.Text, font:GetWidth() - 32, previewing and fontLabel)
     end
     local function paintAppearanceChoices()
         local selectedLanguage
@@ -1535,7 +1548,7 @@ local function BuildSettings(parent)
     font:RegisterCallback("OnMenuClose", function() clearPreview(font) end)
     pane:HookScript("OnShow", function()
         addon.RetryPendingFonts()
-        layoutTemplates()
+        layoutSettingsLabels()
         paintAppearanceChoices()
     end)
     pane:HookScript("OnHide", function() clearPreview() end)
@@ -1565,12 +1578,6 @@ local function BuildSettings(parent)
         hover(target, label, detail)
         return check
     end
-    local hintKey = "When off, only your manually picked dungeons stay selected."
-    local selectionHint = text(pane, hintKey, "GameFontDisableSmall")
-    selectionHint:SetPoint("TOPLEFT", 44, -144)
-    selectionHint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
-    selectionHint:SetWordWrap(false)
-    selectionHint:SetMaxLines(1)
     parts.automaticDungeon = checkbox(115, "Automatically select the first recommended dungeon", function()
         return L("Uses the first dungeon recommended for your level.") .. "\n" .. L(hintKey)
     end, addon.SetAutomaticDungeonSelection)
@@ -1612,8 +1619,8 @@ local function BuildSettings(parent)
     end
     template(195, "inviteText", "Invite message", "%dungeon%   %party%   %needed%")
     template(270, "askText", "Ask to join message", "%level%   %talents%   %class%")
-    layoutTemplates()
     listingForm.BuildControls(pane)
+    layoutSettingsLabels()
     return pane
 end
 

@@ -556,6 +556,26 @@ assert(commentHint:GetText() == "WoW 的备注栏不可用。")
 assert(sample:GetFont() == cjk.path)
 
 do
+    local heading = find("FontString", addon.Translate("Interface language"))
+    local hint = find("FontString", addon.Translate("When off, only your manually picked dungeons stay selected."))
+    local reset = find("Button", addon.Translate("Reset")):GetFontString()
+    local pane = hint.parent
+    local formerWidth = pane.width
+    pane:SetWidth(430)
+    reset:SetText(addon.Translate("Reset"))
+    for _, label in ipairs({ heading, hint, reset }) do
+        function label:GetUnboundedStringWidth() return self:GetFont() == cjk.path and 450 or 80 end
+    end
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(heading:GetFont() == "Blizzard.ttf" and hint:GetFont() == "Blizzard.ttf"
+        and reset:GetFont() == "Blizzard.ttf", "show long settings headings, help and actions in full")
+    assert(sample:GetFont() == cjk.path, "keep the actual sample in the selected font")
+    pane.width = formerWidth
+    heading.GetUnboundedStringWidth, hint.GetUnboundedStringWidth, reset.GetUnboundedStringWidth = nil, nil, nil
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+end
+
+do
     local findRoles = find("FontString", addon.Translate("Find roles"))
     local myRoles = find("FontString", addon.Translate("My roles"))
     local wide, writes, set = true, 0, findRoles.SetFont
