@@ -178,9 +178,11 @@ function addon.HiddenCount()
     return hiddenCount
 end
 
-function addon.PlayerMatchesFilters(player, filters, excludedClasses, missing)
+function addon.PlayerMatchesFilters(player, filters, excludedClasses, missing, confirmedOnly)
     if hiddenCount > 0 and addon.IsHidden(player) then return false end
     if excludedClasses and excludedClasses[player.class] then return false end
+    -- Partial rows stay visible, but a sound requires proof of the active filters.
+    if confirmedOnly and excludedClasses and next(excludedClasses) and not addon.knownClasses[player.class] then return false end
     if missing then
         local manual = next(filters) ~= nil
         for key in pairs(missing) do
@@ -188,9 +190,10 @@ function addon.PlayerMatchesFilters(player, filters, excludedClasses, missing)
         end
         return false
     end
-    if not player.roles or not next(filters) then return true end
+    if not next(filters) then return true end
     for key in pairs(filters) do
-        if player.roles[key] ~= false then return true end
+        local assigned = player.roles and player.roles[key]
+        if assigned == true or (assigned == nil and not confirmedOnly) then return true end
     end
     return false
 end

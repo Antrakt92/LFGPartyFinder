@@ -685,7 +685,34 @@ do
         "a known tank leader missing from the player rows invalidates the stale tank vacancy")
     assert(group.hasCompleteClasses and group.memberClasses.WARRIOR and #group.members == 4)
     assert(#addon.FilterGroups({group}, {healer=true}) == 0 and #addon.FilterGroups({group}, {tank=true}) == 1)
+    visible = {name=tank.name, isLeader=true, classFilename="WARRIOR"}
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    group = addon.groups[1]
+    assert(group.filledRoles.tank and group.unknownRoles.tank and not group.openRoles.tank,
+        "an incomplete leader row cannot make the leader's own tank slot look open")
+    visible = {classFilename="WARRIOR"}
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    group = addon.groups[1]
+    assert(group.filledRoles.tank and not group.openRoles.tank and group.unknownRoles.tank
+        and not group.members[4].leader and not group.members[4].role,
+        "a known leader rules out a zero total without identifying an anonymous player")
+    visible = {name=tank.name, isLeader=true, assignedRole="HEALER", classFilename="WARRIOR"}
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    group = addon.groups[1]
+    assert(group.unknownRoles.tank and not group.openRoles.tank and not group.rosterSlots,
+        "conflicting leader roles cannot confirm a vacancy")
     roleCounts[101] = totals
+    visible = {name=tank.name, isLeader=true}
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    group = addon.groups[1]
+    assert(group.hasCompleteClasses and group.memberClasses.WARRIOR and #group.members == 4
+        and #addon.FilterGroups({group}, {}, nil, {PRIEST=true}) == 1
+        and #addon.FilterGroups({group}, {}, nil, {WARRIOR=true}) == 0,
+        "complete a partial leader row from the matching leader exactly once")
     for _, present in ipairs({false, true}) do
         visible = present and tank or nil
         fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)

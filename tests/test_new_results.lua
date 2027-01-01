@@ -34,6 +34,40 @@ find("Button", "Players").scripts.OnClick()
 receive(1)
 assert(sounds == 0 and not find("FontString", "A").parent.fresh:IsVisible())
 do
+    local info = C_LFGList.GetSearchResultPlayerInfo
+    local panel = find("FontString", "Find roles").parent
+    local healer
+    for _, frame in ipairs(frames) do
+        if frame.parent == panel and frame.icon and frame.icon.atlas == addon.roles[2].icon then healer = frame end
+    end
+    local function filter(active)
+        healer:SetChecked(active)
+        healer.scripts.OnClick(healer)
+    end
+    C_LFGList.GetSearchResultPlayerInfo = function(id)
+        if id == 2 then return {classFilename="MAGE", lfgRoles={dps=true}} end
+        if id == 3 then return {lfgRoles={healer=true}} end
+        return {classFilename="PRIEST", lfgRoles={healer=true}}
+    end
+    filter(true)
+    receive(1,2)
+    assert(sounds == 0 and find("Button", "Players (2)"),
+        "sparse roles stay visible but cannot confirm the selected healer filter")
+    filter(false)
+    addon.db.excludedClasses.MAGE = true
+    receive(1,2,3)
+    assert(sounds == 0 and find("Button", "Players (2)"),
+        "an unknown class cannot confirm a match while any class is excluded")
+    filter(true)
+    receive(1,2,3,5)
+    assert(sounds == 1, "an identified new healer still triggers the match sound")
+    filter(false)
+    addon.db.excludedClasses.MAGE = nil
+    C_LFGList.GetSearchResultPlayerInfo = info
+    receive(1)
+    sounds = 0
+end
+do
     local info, isGrouped, members = C_LFGList.GetSearchResultPlayerInfo, IsInGroup, GetNumGroupMembers
     local role = "DAMAGER"
     function IsInGroup() return true end
@@ -248,13 +282,13 @@ assert(not find("FontString", "Changed leader").parent.fresh:IsVisible())
 do
     local info, access, restricted = C_LFGList.GetSearchResultInfo, canaccessvalue, {}
     canaccessvalue = function(value) return value ~= restricted and access(value) end
-    for _, field in ipairs({"leaderName", "partyGUID"}) do
+    for _, field in ipairs({"leaderName", "partyGUID", "activityIDs"}) do
         C_LFGList.GetSearchResultInfo = function(id)
             local data = info(id)
             if id == 2 or id == 3 then
                 -- Keep the original party identity even after a change of search IDs.
                 data.partyGUID = "p" .. id
-                if field == "leaderName" then data.leaderName = nil else data.partyGUID = restricted end
+                if field == "leaderName" then data.leaderName = nil else data[field] = restricted end
             end
             return data
         end

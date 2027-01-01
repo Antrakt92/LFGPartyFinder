@@ -714,20 +714,36 @@ local function GroupRoster(entry, counts, leader)
             assigned = assigned + 1
         end
     end
-    local missingLeader = leader and read(leader.isLeader, "boolean") == true
+    local details = leader and read(leader.isLeader, "boolean") == true and RosterMember(leader)
+    local missingLeader = details
     for index = 1, limit do
         local member = RosterMember(read(C_LFGList.GetSearchResultPlayerInfo(entry.id, index), "table"), index)
         if member then
+            -- The same leader may arrive in two partial records. Fill only
+            -- compatible fields and never infer an opening from a conflict.
+            if member.leader and details then
+                if (member.name and details.name and member.name ~= details.name)
+                    or (member.class and details.class and member.class ~= details.class)
+                    or (member.role and details.role and member.role ~= details.role) then
+                    counts, details = nil, nil
+                else
+                    member.role = member.role or details.role
+                    member.class = member.class or details.class
+                    member.name = member.name or details.name
+                    member.className = member.className or details.className
+                    member.specName = member.specName or details.specName
+                end
+            end
             add(member)
             if member.leader ~= false then missingLeader = false end
         end
     end
     -- The leader record can arrive before their individual roster row. Only
     -- combine independent rows when every visible player is a non-leader.
-    if missingLeader and #members < limit then
-        local member = RosterMember(leader)
-        if member then add(member) end
-    end
+    if missingLeader and #members < limit then add(missingLeader) end
+    -- A leader may be one of the unidentified rows. Their known role still
+    -- contradicts a zero total, without assigning it to any particular row.
+    local leaderRole = details and details.role
 
     -- Roster and totals can update in separate events. Conflicting totals
     -- cannot establish vacancies or fill in missing members' roles.
@@ -740,7 +756,7 @@ local function GroupRoster(entry, counts, leader)
             local known = knownRoles[index] or 0
             if total then
                 unassigned = unassigned - (total - known)
-                if total < known or unassigned < 0 or total % 1 ~= 0 then
+                if total < known or unassigned < 0 or total % 1 ~= 0 or (total == 0 and leaderRole == index) then
                     counts = nil
                     break
                 end
@@ -763,7 +779,7 @@ local function GroupRoster(entry, counts, leader)
     for index, role in ipairs(addon.roles) do
         local total = counts and read(counts[role.token], "number") or 0
         local remaining = counts and read(counts[role.token .. "_REMAINING"], "number")
-        filled[role.key] = total > 0 or knownRoles[index] ~= nil
+        filled[role.key] = total > 0 or knownRoles[index] ~= nil or (assigned < count and leaderRole == index)
         if remaining and remaining >= 0 and remaining % 1 == 0 then
             open[role.key] = remaining > 0
             reported = reported + remaining
@@ -951,7 +967,7 @@ local function CollectResults(query, snapshot)
                 local own = read(result.hasSelf, "boolean")
                 -- Either readable alias can preserve display history. Actions and
                 -- new-match comparisons still require a fully usable identity.
-                local external = activities and own == false and delisted == false
+                local external = own == false and delisted == false
                 local listingLeader = external and leader or nil
                 local listedDungeons, seen = {}, {}
                 for _, activityID in ipairs(activities or {}) do
@@ -972,7 +988,7 @@ local function CollectResults(query, snapshot)
                 local class = member and read(member.classFilename, "string")
                 local entry = { id = id, name = name or (count == 1 and "Unnamed player" or "Unnamed group"), nameMissing = not name,
                     listingLeader = listingLeader,
-                    target = not selectionUncertain and isReadable(result.partyGUID) and listingLeader or nil,
+                    target = activities and not selectionUncertain and isReadable(result.partyGUID) and listingLeader or nil,
                     partyGUID = external and read(result.partyGUID, "string") or nil, count = count, own = own,
                     class = class, specName = ListingSpecialization(member, class),
                     area = area, activity = listedDungeons[1], listedDungeons = listedDungeons,
