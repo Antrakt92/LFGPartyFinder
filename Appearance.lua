@@ -120,7 +120,7 @@ local latinNames = { ruRU = "Russian", koKR = "Korean", zhCN = "Chinese (Simplif
 function addon.LanguageLabel(locale, control, plainMenu)
     local code = locale and locale[1] or addon.InterfaceLanguage()
     if latinNames[code] and code ~= clientLanguage()
-        and (plainMenu or not addon.BaselineFont() or pendingFonts[control]) then
+        and (not addon.BaselineFont() or plainMenu or (plainMenu == nil and pendingFonts[control])) then
         if locale then return latinNames[code] end
         return translate(clientLanguage(), "Game language")
     end
@@ -243,11 +243,9 @@ end
 -- Retry static labels on demand. Pooled tooltip lines get a new owner and
 -- choose their own face each time they are shown.
 function addon.RetryPendingFonts()
-    if not next(pendingFonts) then return end
     for control, original in pairs(pendingFonts) do
         ApplyTrackedFont(control, original, original.contentFont)
     end
-    return true
 end
 
 local function ContentFont(needsContentFont, selected, text)

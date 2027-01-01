@@ -662,18 +662,35 @@ do
     loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
     local players = find("Button", addon.Translate("Players"))
     local settings = find("Button", addon.Translate("Settings"))
-    addon.db.interfaceLanguage, rejectedTestFont = "koKR", baseline.path
-    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
-    assert(language.label == "Korean" and language.Text:GetFont() == "Blizzard.ttf",
-        "a file in the catalog is not proof that the selected language can be drawn")
-    language:OpenMenu()
-    assert(language.options[1].label == "Game language", "keep a readable way back to the client language")
-    language:CloseMenu()
-    rejectedTestFont, now = nil, now + 2
-    players.scripts.OnClick()
-    settings.scripts.OnClick()
-    assert(language.label == "한국어" and language.Text:GetFont() == baseline.path and addon.InterfaceLanguage() == "koKR",
-        "restore native language labels when the shared font loads")
+    local function expectNative()
+        assert(language.label == "한국어" and language.Text:GetFont() == baseline.path and addon.InterfaceLanguage() == "koKR",
+            "restore native language labels when the shared font loads")
+    end
+    for _, path in ipairs({ "tab", "window", "hover" }) do
+        addon.db.interfaceLanguage, rejectedTestFont, menuFontFault = "koKR", baseline.path, "height"
+        loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+        assert(language.label == "Korean" and language.Text:GetFont() == "Blizzard.ttf",
+            "a file in the catalog is not proof that the selected language can be drawn")
+        language:OpenMenu()
+        assert(language.options[1].label == "Game language", "keep a readable way back to the client language")
+        language:CloseMenu()
+        if path ~= "hover" then players.scripts.OnClick() end
+        if path == "window" then LFGParentFrame:Hide() end
+        rejectedTestFont, menuFontFault, now = nil, nil, now + 2
+        if path == "window" then SlashCmdList.PARTYFINDERFOREVER("") end
+        if path == "hover" then
+            language:OpenMenu()
+            assert(language.options[1].label == addon.TranslateCommitted("Game language"),
+                "the menu can recover its own face before a widget repaints")
+            language.options[1].enter()
+            tick()
+            language:CloseMenu()
+            tick()
+        else
+            settings.scripts.OnClick()
+        end
+        expectNative()
+    end
     addon.db.interfaceLanguage = nil
     loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
     GetTime = getTime

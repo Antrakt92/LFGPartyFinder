@@ -1366,7 +1366,7 @@ local function BuildSettings(parent)
             end
             if hovered and (not pane:IsVisible() or not hovered.owner:IsMenuOpen()) then hovered = nil end
             addon.SetAppearancePreview(hovered and hovered.language, hovered and hovered.font)
-            paintChoiceFonts()
+            if hovered then paintChoiceFonts() else paintAppearanceChoices() end
             for key, edit in pairs(templates) do paintTemplateFont(edit, key) end
             paintLabels()
             paintSample()
@@ -1465,10 +1465,9 @@ local function BuildSettings(parent)
     language:RegisterCallback("OnMenuClose", function() clearPreview(language) end)
     font:RegisterCallback("OnMenuClose", function() clearPreview(font) end)
     pane:HookScript("OnShow", function()
-        if addon.RetryPendingFonts() then
-            layoutTemplates()
-            paintAppearanceChoices()
-        end
+        addon.RetryPendingFonts()
+        layoutTemplates()
+        paintAppearanceChoices()
     end)
     pane:HookScript("OnHide", function() clearPreview() end)
     paintAppearanceChoices()
