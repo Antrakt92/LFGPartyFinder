@@ -692,12 +692,16 @@ do
     assert(group.filledRoles.tank and group.unknownRoles.tank and not group.openRoles.tank,
         "an incomplete leader row cannot make the leader's own tank slot look open")
     visible = {classFilename="WARRIOR"}
-    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
-    advance(0.2)
-    group = addon.groups[1]
-    assert(group.filledRoles.tank and not group.openRoles.tank and group.unknownRoles.tank
-        and not group.members[4].leader and not group.members[4].role,
-        "a known leader rules out a zero total without identifying an anonymous player")
+    for _, reported in ipairs({true, false}) do
+        roleCounts[101].TANK = reported and 0 or nil
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+        advance(0.2)
+        group = addon.groups[1]
+        assert(group.filledRoles.tank and not group.filledRoles.healer and not group.openRoles.tank
+            and group.unknownRoles.tank and not group.members[4].leader and not group.members[4].role,
+            "partial totals must leave space for the known leader without identifying an anonymous player")
+    end
+    roleCounts[101].TANK = 0
     visible = {name=tank.name, isLeader=true, assignedRole="HEALER", classFilename="WARRIOR"}
     fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
     advance(0.2)
@@ -713,6 +717,35 @@ do
         and #addon.FilterGroups({group}, {}, nil, {PRIEST=true}) == 1
         and #addon.FilterGroups({group}, {}, nil, {WARRIOR=true}) == 0,
         "complete a partial leader row from the matching leader exactly once")
+    local rows = C_LFGList.GetSearchResultPlayerInfo
+    C_LFGList.GetSearchResultPlayerInfo = function(id, index)
+        if id == 101 and index == 1 then return {isLeader=true, classFilename="WARRIOR"} end
+        return rows(id, index)
+    end
+    roleCounts[101] = {TANK=2, HEALER=0, DAMAGER=2, TANK_REMAINING=0, HEALER_REMAINING=1, DAMAGER_REMAINING=0}
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    group = addon.groups[1]
+    local copies = 0
+    for _, member in ipairs(group.members) do
+        if member.name == tank.name then copies = copies + 1 end
+    end
+    assert(copies == 1 and not group.openRoles.healer and group.unknownRoles.healer,
+        "two leader flags during a transfer cannot duplicate a leader or confirm an opening")
+    visible = {classFilename="WARRIOR"}
+    roleCounts[101] = totals
+    for _, class in ipairs({"DRUID", "WARRIOR"}) do
+        C_LFGList.GetSearchResultPlayerInfo = function(id, index)
+            if id == 101 and index == 1 then return {assignedRole="TANK", classFilename=class} end
+            return rows(id, index)
+        end
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+        advance(0.2)
+        group = addon.groups[1]
+        assert((group.openRoles.healer == true) == (class == "WARRIOR"),
+            "an anonymous tank can account for the known leader only if their classes agree")
+    end
+    C_LFGList.GetSearchResultPlayerInfo = rows
     for _, present in ipairs({false, true}) do
         visible = present and tank or nil
         fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)

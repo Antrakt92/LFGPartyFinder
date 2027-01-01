@@ -703,60 +703,67 @@ local function RosterMember(info, index)
     end
 end
 
+local function MayBeLeader(member, leader)
+    return member.leader ~= false and (not member.name or not leader.name or member.name == leader.name)
+        and (not member.class or not leader.class or member.class == leader.class)
+end
+
 local function GroupRoster(entry, counts, leader)
     local members, knownRoles = {}, {}
     local count, limit = entry.count, math.min(entry.count, 10)
-    local assigned = 0
-    local function add(member)
-        members[#members + 1] = member
+    local details = leader and read(leader.isLeader, "boolean") == true and RosterMember(leader)
+    local identified, missingLeader = nil, details
+    for index = 1, limit do
+        local member = RosterMember(read(C_LFGList.GetSearchResultPlayerInfo(entry.id, index), "table"), index)
+        if member then
+            members[#members + 1] = member
+            if member.leader ~= false then missingLeader = false end
+            if member.leader then
+                if identified then
+                    -- A leadership transfer can temporarily flag both players.
+                    identified.leader, member.leader, counts, details = nil, nil, nil, nil
+                else
+                    identified = member
+                end
+            end
+        end
+    end
+    if missingLeader and #members < limit then
+        -- Every known row is a non-leader. There is room for the separate record.
+        members[#members + 1] = details
+    elseif identified and details then
+        if not MayBeLeader(identified, details) or (identified.role and details.role and identified.role ~= details.role) then
+            counts, details = nil, nil
+        else
+            identified.role = identified.role or details.role
+            identified.class = identified.class or details.class
+            identified.name = identified.name or details.name
+            identified.className = identified.className or details.className
+            identified.specName = identified.specName or details.specName
+        end
+    end
+    local assigned, unplacedRole = 0, details and details.role
+    for _, member in ipairs(members) do
         if member.role then
+            if member.role == unplacedRole and MayBeLeader(member, details) then unplacedRole = nil end
             knownRoles[member.role] = (knownRoles[member.role] or 0) + 1
             assigned = assigned + 1
         end
     end
-    local details = leader and read(leader.isLeader, "boolean") == true and RosterMember(leader)
-    local missingLeader = details
-    for index = 1, limit do
-        local member = RosterMember(read(C_LFGList.GetSearchResultPlayerInfo(entry.id, index), "table"), index)
-        if member then
-            -- The same leader may arrive in two partial records. Fill only
-            -- compatible fields and never infer an opening from a conflict.
-            if member.leader and details then
-                if (member.name and details.name and member.name ~= details.name)
-                    or (member.class and details.class and member.class ~= details.class)
-                    or (member.role and details.role and member.role ~= details.role) then
-                    counts, details = nil, nil
-                else
-                    member.role = member.role or details.role
-                    member.class = member.class or details.class
-                    member.name = member.name or details.name
-                    member.className = member.className or details.className
-                    member.specName = member.specName or details.specName
-                end
-            end
-            add(member)
-            if member.leader ~= false then missingLeader = false end
-        end
-    end
-    -- The leader record can arrive before their individual roster row. Only
-    -- combine independent rows when every visible player is a non-leader.
-    if missingLeader and #members < limit then add(missingLeader) end
-    -- A leader may be one of the unidentified rows. Their known role still
-    -- contradicts a zero total, without assigning it to any particular row.
-    local leaderRole = details and details.role
 
     -- Roster and totals can update in separate events. Conflicting totals
     -- cannot establish vacancies or fill in missing members' roles.
     local noRole = counts and read(counts.NOROLE, "number") or 0
-    local unassigned = count - assigned - noRole
+    -- Reserve a slot for a known leader without guessing which anonymous row is theirs.
+    local unassigned = count - assigned - noRole - (unplacedRole and 1 or 0)
     if noRole < 0 or noRole % 1 ~= 0 or unassigned < 0 then counts = nil end
     if counts then
         for index, role in ipairs(addon.roles) do
             local total = read(counts[role.token], "number")
-            local known = knownRoles[index] or 0
+            local known = (knownRoles[index] or 0) + (unplacedRole == index and 1 or 0)
             if total then
                 unassigned = unassigned - (total - known)
-                if total < known or unassigned < 0 or total % 1 ~= 0 or (total == 0 and leaderRole == index) then
+                if total < known or unassigned < 0 or total % 1 ~= 0 then
                     counts = nil
                     break
                 end
@@ -779,7 +786,7 @@ local function GroupRoster(entry, counts, leader)
     for index, role in ipairs(addon.roles) do
         local total = counts and read(counts[role.token], "number") or 0
         local remaining = counts and read(counts[role.token .. "_REMAINING"], "number")
-        filled[role.key] = total > 0 or knownRoles[index] ~= nil or (assigned < count and leaderRole == index)
+        filled[role.key] = total > 0 or knownRoles[index] ~= nil or (assigned < count and unplacedRole == index)
         if remaining and remaining >= 0 and remaining % 1 == 0 then
             open[role.key] = remaining > 0
             reported = reported + remaining
