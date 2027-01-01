@@ -1602,6 +1602,17 @@ local function SameListingOptions(a, b)
         and a.newPlayerFriendly == b.newPlayerFriendly
 end
 
+local function NeedsDraftReview(listing, edit, draft)
+    if not listing or draft == "" then return false end
+    if draft == nil then return true end
+    -- Stock may recompute dirty on reopening, or retain posted text after Unlist.
+    local source = nativeCommentOwner == edit and nativeCommentSource
+    if source == "posted" and draft == nativeCommentText then return false end
+    if source == "user" and (nativeCommentText == nil or draft == nativeCommentText) then return true end
+    return not isReadable(listing.dirty) or listing.dirty or not listing.IsAnyActivitySelected
+        or read(listing:IsAnyActivitySelected(), "boolean") ~= false
+end
+
 function addon.CreateListing(intent)
     if preparingListing then return false, "A listing is already active or being created." end
     local activities, _, catalogComplete = addon.SelectedActivities()
@@ -1616,18 +1627,7 @@ function addon.CreateListing(intent)
     local edit = NativeListingEdit()
     local draft = addon.NativeListingComment()
     local reviewDraft = "Review the open Blizzard listing draft before listing."
-    if listing and draft ~= "" then
-        if draft == nil then return false, reviewDraft end
-        -- Stock can recompute dirty on reopening, and still show posted text after Unlist.
-        local source = nativeCommentOwner == edit and nativeCommentSource
-        local edited = source == "user" and (nativeCommentText == nil or draft == nativeCommentText)
-        local occupied = read(listing.dirty, "boolean") == true
-            or (listing.IsAnyActivitySelected and read(listing:IsAnyActivitySelected(), "boolean") == true)
-        local posted = source == "posted" and draft == nativeCommentText
-        if edited or (not posted and occupied) then
-            return false, reviewDraft
-        end
-    end
+    if NeedsDraftReview(listing, edit, draft) then return false, reviewDraft end
     local data = addon.ListingData(activities)
     local grouped = addon.ListingState()
     local selection = addon.ActivitySetKey(activities, grouped)
@@ -1641,7 +1641,7 @@ function addon.CreateListing(intent)
     -- the selected dungeons or who is allowed to list the party.
     local function conflict(expected)
         if listing ~= LFGListingFrame or edit ~= NativeListingEdit()
-            or addon.NativeListingComment() ~= expected then return reviewDraft end
+            or addon.NativeListingComment() ~= expected or NeedsDraftReview(listing, edit, expected) then return reviewDraft end
         if grouped ~= addon.ListingState() or partyRevision ~= addon.partyRevision then return changedSelection end
         if roles then
             local native = addon.NativeListingRoles()

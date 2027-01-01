@@ -192,6 +192,7 @@ function addon.CreateListingForm(ui)
     local function IsCurrentComposer(draft, restoring)
         local listing = draft.listing
         if not IsCurrentEditor(listing, draft.edit) then return false end
+        if draft.grouped and draft.partyRevision ~= addon.partyRevision then return false end
         -- A later edit owns the native form, even if it ended with the same text.
         if draft.detachedRevision and draft.detachedRevision ~= editRevisions[draft.edit] then return false end
         -- A failed preparation can lose Post before the editor ever opens.
@@ -240,6 +241,11 @@ function addon.CreateListingForm(ui)
         local grouped, active, waiting = addon.ListingState()
         -- A newer accepted post owns the native form even before its active entry arrives.
         if waiting or active == true or (grouped ~= nil and grouped ~= draft.grouped) then return end
+        if grouped then
+            local leader = read(UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME), "boolean")
+            if leader == nil then return false end
+            if not leader then return end
+        end
         local complete = active ~= nil and grouped ~= nil and not addon.HasUnreadableListingRoleDraft(draft.roleChange)
         local rawCategory = listing:GetCategorySelection()
         local category = read(rawCategory, "number")
@@ -440,7 +446,7 @@ function addon.CreateListingForm(ui)
         local draft = nativeDraft
         -- Check ownership of the pending Post while the original editor is still mounted.
         local comment = draft and RecoverNativeDraftComment(draft)
-        if draft then draft.detachedRevision = editRevisions[draft.edit] end
+        if draft then draft.detachedRevision = draft.inputRevision or editRevisions[draft.edit] end
         nativeDraft = nil
         if inlineComposer then
             CloseInlineComposer()
@@ -567,6 +573,7 @@ function addon.CreateListingForm(ui)
                 if not draft or draft.listing ~= current or not current.ActivityView:IsVisible() then return end
                 -- WoW can reuse the same field before the listing or roster update arrives.
                 local matches = NativeDraftContextMatches(draft)
+                if matches ~= false then draft.inputRevision = editRevisions[self] end
                 if not matches then
                     draft.unreadableUserEdit = inlineComposer and matches == nil or nil
                     if inlineComposer then
@@ -689,7 +696,7 @@ function addon.CreateListingForm(ui)
         local data = addon.ListingData(activities)
         local friendlyButton = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
         local draft = { edit = edit, post = post, commentFrame = view.Comment, listing = listing,
-            data = data, grouped = grouped, activities = activities,
+            data = data, grouped = grouped, partyRevision = addon.partyRevision, activities = activities,
             roles = grouped == false and roles or nil, text = "" }
         local function occupied()
             if not isReadable(listing.dirty) or listing.dirty then return true end

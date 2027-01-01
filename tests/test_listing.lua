@@ -282,6 +282,20 @@ for _, dirty in ipairs({ true, false }) do
         and #publications == 0 and previousDraft == "previous native draft",
         "quick listing preserves an unsent native comment and leaves its roles alone")
 end
+do
+    local access, unreadable = canaccessvalue, {}
+    canaccessvalue = function(value) return value ~= unreadable and access(value) end
+    for _, dirty in ipairs({true, false}) do
+        LFGListingFrame.dirty = dirty and unreadable or false
+        LFGListingFrame.IsAnyActivitySelected = function() if dirty then return false end return unreadable end
+        assert(not addon.CreateListing() and not cleared and roleWrites == writesBeforeMissingCreate
+            and #publications == 0 and previousDraft == "previous native draft",
+            "unknown draft ownership must not be interpreted as clean")
+    end
+    LFGListingFrame.dirty = false
+    LFGListingFrame.IsAnyActivitySelected = function() return true end
+    canaccessvalue = access
+end
 previousDraft = nil
 assert(not addon.CreateListing() and not cleared and roleWrites == writesBeforeMissingCreate and #publications == 0,
     "quick listing preserves a selected native draft when its comment cannot be read")
@@ -1012,6 +1026,21 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 assert(not select(3, addon.ListingState()) and submit.enabled)
 assert(nativeComment == "Already submitted from the Blizzard form")
 cleared = false
+do
+    local setRoles = C_LFGListRoles.SetRoles
+    C_LFGListRoles.SetRoles = function(roles, limit)
+        local accepted = setRoles(roles, limit)
+        commentChanged(edit, true)
+        return accepted
+    end
+    assert(not addon.CreateListing() and not cleared and #publications == directPublications
+        and nativeComment == "Already submitted from the Blizzard form",
+        "retyping even the posted text while setting roles protects the new native draft")
+    C_LFGListRoles.SetRoles = setRoles
+    active = true
+    LFGListingFrame:LoadActiveEntry()
+    active = false
+end
 assert(addon.CreateListing() and cleared and nativeComment == "" and #publications == directPublications + 1,
     "quick relisting clears text from a confirmed old listing while native activities remain selected")
 directPublications = #publications
@@ -2484,6 +2513,33 @@ end
 rejectedInlinePost(false)
 rejectedInlinePost(true)
 rejectedInlinePost(true, true)
+do
+    local oldLeader = leader
+    for _, transition in ipairs({"loss", "unreadable", "replacement"}) do
+        grouped, leader = true, true
+        local typed = startInlinePost()
+        find("Button", "Players").scripts.OnClick()
+        if transition == "replacement" then
+            finderEvents.scripts.OnEvent(finderEvents, "GROUP_LEFT", LE_PARTY_CATEGORY_HOME)
+            finderEvents.scripts.OnEvent(finderEvents, "GROUP_JOINED", LE_PARTY_CATEGORY_HOME)
+        elseif transition == "unreadable" then
+            leader = nil
+        else
+            leader = false
+        end
+        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ENTRY_CREATION_FAILED")
+        assert(nativeComment == typed and #nativeActivities == 2,
+            "a rejected post cannot clear another leader's draft: " .. transition)
+        if transition == "unreadable" then
+            leader = true
+            addon.Refresh()
+            assert(nativeComment == "" and #nativeActivities == 0,
+                "ownership can be confirmed after a temporary read failure")
+        end
+        grouped, leader, nativeComment = false, oldLeader, ""
+        resetDraftAfterRefresh()
+    end
+end
 
 for _, refreshBeforeClose in ipairs({ true, false }) do
     local typed = startInlinePost()
@@ -2505,6 +2561,19 @@ for _, refreshBeforeClose in ipairs({ true, false }) do
         "a refused post releases its own recovered draft after the editor closes")
 end
 
+do
+    local typed = startInlinePost()
+    nativeComment = ""
+    commentChanged(edit, false)
+    nativeComment = typed
+    commentChanged(edit, false)
+    find("Button", "Players").scripts.OnClick()
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ENTRY_CREATION_FAILED")
+    assert(nativeComment == typed and #nativeActivities == 2,
+        "replacement before leaving Settings also transfers ownership of identical text")
+    nativeComment = ""
+    resetDraftAfterRefresh()
+end
 -- Stock callbacks can load another draft with the same text during cleanup.
 for _, step in ipairs({ "clear", "focus" }) do
     for _, post in ipairs({ false, true }) do
