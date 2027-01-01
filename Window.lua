@@ -240,7 +240,9 @@ local function StyleMenuFont(option, useBaseline)
     option:AddInitializer(function(frame)
         local label = frame.fontString
         if not label then return end
-        originals[frame] = label:GetFontObject()
+        originals[label] = originals[label] or {
+            face = label:GetFontObject(), width = read(label:GetWidth(true), "number"),
+        }
         label:SetFontObject(menuFont)
         -- Blizzard measured this row using its original font. The replacement
         -- can have wider glyphs even when there is plenty of space in the menu.
@@ -248,14 +250,18 @@ local function StyleMenuFont(option, useBaseline)
         if value then label:SetTextToFit(value) end
     end)
     option:AddResetter(function(frame)
-        local original = originals[frame]
-        if original then frame.fontString:SetFontObject(original) end
-        originals[frame] = nil
+        local label = frame.fontString
+        local original = originals[label]
+        if not original then return end
+        if original.face then label:SetFontObject(original.face) end
+        if original.width then label:SetWidth(original.width) end
+        originals[label] = nil
     end)
+    return originals
 end
 
 local function StyleSearchOption(option, selected, name, range, useBaseline, rightInset)
-    StyleMenuFont(option, useBaseline or addon.DefaultFont() or addon.NeedsContentFont(name))
+    local originals = StyleMenuFont(option, useBaseline or addon.DefaultFont() or addon.NeedsContentFont(name))
     option:AddInitializer(function(frame, description)
         local font = frame.fontString
         if selected(description:GetData()) then
@@ -276,7 +282,14 @@ local function StyleSearchOption(option, selected, name, range, useBaseline, rig
             levels:SetPoint("RIGHT", -4 - extra, 0)
             extra = extra + (read(levels:GetUnboundedStringWidth(), "number") or 44) + 16
         end
-        return 31 + (read(font:GetUnboundedStringWidth(), "number") or 155) + extra, 22
+        local width = read(font:GetUnboundedStringWidth(), "number")
+        local original = originals and originals[font]
+        if original and original.width and width and width > 0 then
+            -- SetTextToFit can round down and wrap the last glyph outside a single-line row.
+            width = math.ceil(width) + 2
+            font:SetWidth(width)
+        end
+        return 31 + (width or 155) + extra, 22
     end)
 end
 

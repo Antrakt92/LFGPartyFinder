@@ -512,6 +512,34 @@ russian.initializer(russianRow, russian)
 assert(russianRow.fontString.sizedFace and russianRow.fontString.sizedFace == russianRow.fontString.activeFace,
     "measure the menu text after switching to the multilingual face")
 russian.resetter(russianRow)
+do
+    local expected = { enUS=47.5, deDE=53.6, koKR=37.95 }
+    for _, option in ipairs(language.options) do
+        local measured = expected[option.id]
+        if measured then
+            local rows = {}
+            for _, original in ipairs({ 0, 61 }) do
+                local row = CreateFrame("Frame")
+                local label = row:CreateFontString()
+                row.fontString, row.originalWidth = label, original
+                label:SetText(option.label)
+                function label:GetUnboundedStringWidth() return measured end
+                function label:SetTextToFit() self:SetWidth(math.floor(measured)) end
+                label:SetWidth(original)
+                local total = option.initializer(row, option)
+                assert(label:GetWidth() >= measured + 1 and total >= label:GetWidth() + 30,
+                    "leave room for the last character in " .. option.label)
+                assert(option.initializer(row, option) == total, "repainting an open menu must not grow a row")
+                rows[#rows + 1] = row
+            end
+            for index = #rows, 1, -1 do
+                local row = rows[index]
+                option.resetter(row)
+                assert(row.fontString:GetWidth() == row.originalWidth, "menu width leaked to the next owner")
+            end
+        end
+    end
+end
 local savedMessage = addon.ListingMessage("inviteText")
 russian.enter()
 assert(addon.Translate("Settings") == "设置")
