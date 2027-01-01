@@ -1369,6 +1369,7 @@ local function BuildSettings(parent)
     local function clearPreview(owner, option)
         if not hovered or owner and hovered.owner ~= owner or option and hovered.option ~= option then return end
         hovered = nil
+        addon.EndAppearancePreview()
         queueAppearance()
     end
     local function previewOption(owner, option, locale, face)

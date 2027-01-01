@@ -82,6 +82,39 @@ for _, option in ipairs(language.options) do
 end
 language:CloseMenu()
 
+do
+    local players = find("Button", addon.Translate("Players"))
+    local function preview()
+        language:OpenMenu()
+        for _, option in ipairs(language.options) do
+            if option.id == "koKR" then option.enter(); break end
+        end
+        tick()
+        assert(addon.Translate("Settings") ~= addon.TranslateCommitted("Settings"))
+        language:CloseMenu()
+    end
+    preview()
+    font:OpenMenu()
+    tick()
+    assert(font.options[1].label == addon.TranslateCommitted("Automatic")
+        and font.options[2].label == addon.TranslateCommitted("Install or enable Antrakt Fonts for more choices."),
+        "opening fonts before the deferred repaint must not capture the hover language")
+    font:CloseMenu()
+    preview()
+    language:OpenMenu()
+    tick()
+    assert(language.options[1].label == addon.TranslateCommitted("Game language"))
+    language:CloseMenu()
+    preview()
+    players.scripts.OnClick()
+    local filter = find("DropdownButton", "RU")
+    filter:OpenMenu()
+    tick()
+    assert(filter.options[1].label == addon.TranslateCommitted("All languages"))
+    filter:CloseMenu()
+    find("Button", "设置").scripts.OnClick()
+end
+
 local function fontRecord(id, name, scripts)
     scripts.id, scripts.name, scripts.file = id, name, id .. ".ttf"
     scripts.path = "Interface\\AddOns\\AntraktFonts\\fonts\\" .. scripts.file
@@ -499,6 +532,26 @@ assert(sample:GetFont() ~= cjk.path and addon.db.interfaceFont == cjk.id)
 assert(addon.db.searchLanguages.ruRU and addon.db.listingComment == "备注 — сохранён")
 assert(askEdit:GetText() == "" and addon.db.askText == "" and addon.ListingMessage("askText") == "",
     "an intentionally blank join message stays blank across migration and a language change")
+
+do
+    language:OpenMenu()
+    language.options[1].enter()
+    tick()
+    assert(sample:GetFont() == cjk.path)
+    language:CloseMenu()
+    font:OpenMenu()
+    local row = CreateFrame("Frame")
+    row.fontString = row:CreateFontString()
+    row.AttachTexture = row.CreateTexture
+    function row.fontString:SetFontObject(face) self.activeFace = face end
+    local automatic = font.options[1]
+    automatic.initializer(row, automatic)
+    tick()
+    assert(automatic.label == addon.TranslateCommitted("Automatic") and row.fontString.activeFace
+        and row.fontString.activeFace:GetFont() == baseline.path and sample:GetFont() == baseline.path,
+        "both text and script coverage follow the saved language in a new menu")
+    font:CloseMenu()
+end
 
 language:OpenMenu()
 local russianInvite = addon.ListingMessage("inviteText")

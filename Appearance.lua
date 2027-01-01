@@ -281,7 +281,17 @@ function addon.TrackFont(control, previewOnly)
     end
 end
 
+-- A different menu can open before the next frame. Stop supplying
+-- preview values immediately and defer live font changes until that frame.
+local repaintPending
+function addon.EndAppearancePreview()
+    if previewLanguage or previewFont ~= nil then
+        previewLanguage, previewFont, repaintPending = nil, nil, true
+    end
+end
+
 local function ApplyFonts()
+    repaintPending = nil
     local font = addon.EffectiveFont()
     for control, original in pairs(fonts) do
         original.failures = 0
@@ -294,7 +304,7 @@ end
 
 function addon.SetAppearancePreview(language, font)
     if language == "auto" then language = clientLanguage() end
-    if font == previewFont and language == previewLanguage then return end
+    if not repaintPending and font == previewFont and language == previewLanguage then return end
     previewFont, previewLanguage = font, language
     ApplyFonts()
 end
