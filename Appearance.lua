@@ -280,25 +280,33 @@ function addon.PaintContentFont(control, value, freeText)
     end
 end
 
--- Measure a fixed-width label once per text, width and appearance. A wide
--- display face must not reduce a short action to a couple of letters.
+-- Measure a fixed-width label once per text, width and appearance. Use
+-- the default only if it can show more text than the selected face.
 function addon.FitCaption(control, width, content)
     local original = fonts[control]
     if not original or original.painting then return end
-    local text = read(control:GetText(), "string")
+    local text = read(content, "string") or read(control:GetText(), "string")
     if text and original.fittedText == text and original.fittedWidth == width then
         if original.failures > 0 then ApplyTrackedFont(control, original, original.contentFont) end
-        return
-    end
-    original.fittedText = nil
-    addon.PaintContentFont(control, content)
-    if not text or original.needsContentFont or original.failures > 0 then return end
-    local size = original.contentFont and read(control:GetUnboundedStringWidth(), "number")
-    if original.contentFont and (not size or size <= 0) then return end
-    original.fittedText, original.fittedWidth = text, width
-    if size and size > width then
+    else
+        original.fittedText, original.preferredWidth = nil, nil
+        addon.PaintContentFont(control, content)
+        if not text or original.needsContentFont or original.failures > 0 then return end
+        local size = original.contentFont and read(control:GetUnboundedStringWidth(), "number")
+        if original.contentFont and (not size or size <= 0) then return end
+        original.fittedText, original.fittedWidth = text, width
+        if not size or size <= width then return end
         local fallback = addon.DefaultFont()
-        if fallback ~= original.contentFont then ApplyTrackedFont(control, original, fallback) end
+        if fallback == original.contentFont then return end
+        original.preferredWidth = size
+        ApplyTrackedFont(control, original, fallback)
+    end
+    -- Font loading and its metrics can become available on separate frames.
+    if original.preferredWidth and original.failures == 0 then
+        local compact = read(control:GetUnboundedStringWidth(), "number")
+        if not compact or compact <= 0 then return end
+        if compact >= original.preferredWidth then ApplyTrackedFont(control, original, addon.EffectiveFont()) end
+        original.preferredWidth = nil
     end
 end
 

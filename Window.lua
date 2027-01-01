@@ -752,13 +752,20 @@ local function SetContentText(control, value, freeText)
     control:SetText(value)
 end
 
-local function PaintCard(card, entry, index, fontPadding)
+local function SetCardText(control, value, space, fit)
+    local width = math.max(1, space)
+    control:SetWidth(width)
+    if not fit then return SetContentText(control, value) end
+    control:SetText(value)
+    addon.FitCaption(control, width, value)
+end
+
+local function PaintCard(card, entry, index, fontPadding, fit)
     card.entry = entry
     card.fresh:SetShown(not not addon.IsNewListing(entry))
     if card.fresh:IsShown() then parts.freshCards[#parts.freshCards + 1] = card end
     local color = NameColor(entry)
     card.name:SetTextColor(color.r, color.g, color.b)
-    SetContentText(card.name, DisplayName(entry))
     local width = card:GetWidth()
     local textWidth = math.max(1, width - actionWidth - 11)
     local extra = entry.listedDungeons and #entry.listedDungeons - 1 or 0
@@ -766,13 +773,11 @@ local function PaintCard(card, entry, index, fontPadding)
     card.dungeon:SetPoint("TOPLEFT", 6, dungeonY)
     card.extraDungeons:SetPoint("TOPRIGHT", -actionWidth - 5, dungeonY)
     card.zone:SetPoint("TOPLEFT", 6, dungeonY - 13 - fontPadding)
-    SetContentText(card.dungeon, entry.activity and entry.activity.name or L("Unknown dungeon"))
     card.extraDungeons:SetText(extra > 0 and ("+" .. extra) or "")
     local badgeSpace = extra > 0 and (MeasuredTextWidth(card.extraDungeons, 16) + 4) or 0
-    card.dungeon:SetWidth(math.max(1, textWidth - badgeSpace))
+    SetCardText(card.dungeon, entry.activity and entry.activity.name or L("Unknown dungeon"), textWidth - badgeSpace, fit)
     local zone = entry.area or L(card.members and "Unknown" or "Unknown zone")
-    SetContentText(card.zone, card.members and L("Leader zone: %s", zone) or zone)
-    card.zone:SetWidth(textWidth)
+    SetCardText(card.zone, card.members and L("Leader zone: %s", zone) or zone, textWidth, fit)
     local tint = index % 2 == 0 and 0.012 or 0
     card:SetBackdropColor(0.101 + tint, 0.090 + tint, 0.074 + tint, 1)
     local isNearby = card.detail ~= nil and entry.rank ~= nil
@@ -790,6 +795,7 @@ local function PaintCard(card, entry, index, fontPadding)
         card.playstyle:SetShown(playstyle ~= nil)
         if playstyle then
             local widthLimit = textWidth * 0.43
+            if fit then addon.FitCaption(card.playstyle, widthLimit) end
             local styleWidth = math.min(MeasuredTextWidth(card.playstyle, 64), widthLimit)
             card.playstyle:SetWidth(styleWidth)
             card.playstyle:SetPoint("TOPRIGHT", -titleRight, -7)
@@ -802,7 +808,7 @@ local function PaintCard(card, entry, index, fontPadding)
             nameWidth = nameWidth - friendlyFlagSize - 4
         end
     end
-    card.name:SetWidth(math.max(1, nameWidth))
+    SetCardText(card.name, DisplayName(entry), nameWidth, fit)
     card:SetBackdropBorderColor(0.66, 0.56, 0.29, isNearby and 1 or 0)
     if card.detail then
         card.detail:SetPoint("TOPLEFT", 6, -22 - fontPadding)
@@ -920,6 +926,7 @@ local function RenderResults()
     local columnsShown = 0
     local fontHeight = GameFontHighlightSmall and select(2, GameFontHighlightSmall:GetFont())
     local fontPadding = math.max(0, (read(fontHeight, "number") or 10) - 10)
+    local fit = addon.EffectiveFont() ~= addon.DefaultFont()
     if currentView == "groups" then
         local groups = parts.visibleGroups or {}
         local rowHeight = groupCardHeight + 3 * fontPadding
@@ -939,7 +946,7 @@ local function RenderResults()
             card.action:SetHeight(rowHeight - 2)
             card:SetPoint("TOPLEFT", (index - 1) % groupColumns * (width + groupGap),
                 -math.floor((index - 1) / groupColumns) * (rowHeight + groupGap))
-            PaintCard(card, entry, index, fontPadding)
+            PaintCard(card, entry, index, fontPadding, fit)
             card:Show()
         end
         HideUnusedCards(parts.groupCards, count)
@@ -996,7 +1003,7 @@ local function RenderResults()
                 card.action:SetHeight(playerHeight - 2)
                 card:ClearAllPoints()
                 card:SetPoint("TOPLEFT", 0, -(index - 1) * playerRowHeight)
-                PaintCard(card, entry, index, fontPadding)
+                PaintCard(card, entry, index, fontPadding, fit)
                 card:Show()
             end
             HideUnusedCards(column.cards, used)

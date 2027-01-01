@@ -116,6 +116,42 @@ seedPlayers(7)
 assertPage(5, 3, width, height, spacing)
 seedPlayers(2)
 assertPage(1, 2, width, height, spacing)
+do
+    local entry = addon.players[1]
+    local wide = { path = "Wide.ttf" }
+    local slim = { path = "Condensed.ttf" }
+    local measurements, writes = 0, 0
+    local name, set = firstCard.name, firstCard.name.SetFont
+    function name:GetUnboundedStringWidth()
+        measurements = measurements + 1
+        local n = #self:GetText()
+        return n * (self:GetFont() == wide.path and 12 or self:GetFont() == slim.path and 4 or 6)
+    end
+    function name:SetFont(...)
+        writes = writes + 1
+        return set(self, ...)
+    end
+    addon.Refresh()
+    assert(measurements == 0, "native names should not require any extra measurements")
+    addon.SetAppearancePreview(nil, wide)
+    entry.comment, entry.rank = "Looking for a healer", 1
+    addon.Refresh()
+    assert(name:GetFont() == "Blizzard.ttf", "leave a recognizable name between nearby and comment markers")
+    local samples, paints = measurements, writes
+    for _ = 1, 25 do addon.Refresh() end
+    assert(samples == measurements and paints == writes, "no font churn on unchanged cards")
+    entry.name = "Ash"
+    addon.Refresh()
+    assert(name:GetFont() == wide.path, "a short new name restores the chosen face")
+    addon.SetAppearancePreview(nil, slim)
+    entry.name = "Stormwind Legend"
+    addon.Refresh()
+    assert(name:GetFont() == slim.path, "never replace a condensed face with a wider one")
+    name.SetFont, name.GetUnboundedStringWidth = nil, nil
+    addon.SetAppearancePreview(nil)
+    entry.name, entry.comment, entry.rank = "Player 1", nil, nil
+    addon.Refresh()
+end
 panel:SetWidth(474)
 panel.scripts.OnSizeChanged(panel)
 assertPage(1, 2, width + 5, height, spacing + 5)

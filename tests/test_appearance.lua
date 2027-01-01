@@ -601,6 +601,31 @@ do
     addon.SetAppearancePreview(nil)
 end
 
+do
+    addon.SetAppearancePreview("ruRU", roman)
+    local label = CreateFrame("FontString")
+    addon.TrackFont(label)
+    local cold, attempts = false, 0
+    function label:GetUnboundedStringWidth()
+        attempts = attempts + 1
+        if self:GetFont() == roman.path then return 74 end
+        if not cold then return 120 end
+    end
+    for _, mode in ipairs({ "rejected", "cold" }) do
+        label:SetText(mode)
+        cold = mode == "cold"
+        if not cold then rejectedTestFont = baseline.path end
+        addon.FitCaption(label, 50)
+        rejectedTestFont, cold = nil, false
+        addon.FitCaption(label, 50)
+        assert(label:GetFont() == roman.path, "retry the width comparison after " .. mode .. " fallback")
+        local settled = attempts
+        for _ = 1, 25 do addon.FitCaption(label, 50) end
+        assert(settled == attempts)
+    end
+    addon.SetAppearancePreview(nil)
+end
+
 -- A tab click can precede the timer that restores the language after a hover.
 for _, tab in ipairs({ "Players", "Groups" }) do
     language:OpenMenu()
