@@ -650,7 +650,6 @@ local function BuildCard(parent, width, group)
         if mouseButton == "RightButton" and upInside then OpenCardMenu(self, entry) end
     end)
     card.name = text(card, "", "GameFontHighlightSmall")
-    card.name:SetPoint("TOPLEFT", 6, -7)
     card.name:SetWordWrap(false)
     card.commentMark = card:CreateTexture(nil, "ARTWORK")
     card.commentMark:SetSize(15, 15)
@@ -662,15 +661,11 @@ local function BuildCard(parent, width, group)
     card.nearby:SetPoint("LEFT", card.name, "LEFT", -9, 0)
     card.nearby:SetColorTexture(1, 0.72, 0.25, 1)
     card.dungeon = text(card, "", "GameFontHighlightSmall")
-    local dungeonY = group and -22 or -36
-    card.dungeon:SetPoint("TOPLEFT", 6, dungeonY)
     card.dungeon:SetWordWrap(false)
     card.dungeon:SetTextColor(unpack(dungeonColor))
     card.extraDungeons = text(card, "", "GameFontHighlightSmall")
-    card.extraDungeons:SetPoint("TOPRIGHT", -actionWidth - 5, dungeonY)
     card.extraDungeons:SetTextColor(unpack(dungeonColor))
     card.zone = text(card, "", "GameFontHighlightSmall")
-    card.zone:SetPoint("TOPLEFT", 6, dungeonY - 13)
     card.zone:SetWordWrap(false)
     card.zone:SetTextColor(unpack(detailColor))
     if group then
@@ -702,7 +697,6 @@ local function BuildCard(parent, width, group)
         card.memberOverflow:SetTextColor(unpack(detailColor))
     else
         card.detail = text(card, "", "GameFontHighlightSmall")
-        card.detail:SetPoint("TOPLEFT", 6, -22)
         card.detail:SetWordWrap(false)
         card.detail:SetTextColor(unpack(detailColor))
         card.icons = {}
@@ -755,6 +749,10 @@ local function PaintCard(card, entry, index, fontPadding)
     local width = card:GetWidth()
     local textWidth = math.max(1, width - actionWidth - 11)
     local extra = entry.listedDungeons and #entry.listedDungeons - 1 or 0
+    local dungeonY = card.detail and (-36 - 2 * fontPadding) or (-22 - fontPadding)
+    card.dungeon:SetPoint("TOPLEFT", 6, dungeonY)
+    card.extraDungeons:SetPoint("TOPRIGHT", -actionWidth - 5, dungeonY)
+    card.zone:SetPoint("TOPLEFT", 6, dungeonY - 13 - fontPadding)
     SetContentText(card.dungeon, entry.activity and entry.activity.name or L("Unknown dungeon"))
     card.extraDungeons:SetText(extra > 0 and ("+" .. extra) or "")
     local badgeSpace = extra > 0 and (MeasuredTextWidth(card.extraDungeons, 16) + 4) or 0
@@ -795,10 +793,6 @@ local function PaintCard(card, entry, index, fontPadding)
     card:SetBackdropBorderColor(0.66, 0.56, 0.29, isNearby and 1 or 0)
     if card.detail then
         card.detail:SetPoint("TOPLEFT", 6, -22 - fontPadding)
-        local dungeonY = -36 - 2 * fontPadding
-        card.dungeon:SetPoint("TOPLEFT", 6, dungeonY)
-        card.extraDungeons:SetPoint("TOPRIGHT", -actionWidth - 5, dungeonY)
-        card.zone:SetPoint("TOPLEFT", 6, -49 - 3 * fontPadding)
         card.detail:SetText(entry.level and tostring(entry.level) or "")
         card.detail:SetWidth(math.max(1, width - actionWidth - 52))
         local shown = 0
@@ -813,10 +807,6 @@ local function PaintCard(card, entry, index, fontPadding)
             end
         end
     else
-        local dungeonY = -22 - fontPadding
-        card.dungeon:SetPoint("TOPLEFT", 6, dungeonY)
-        card.extraDungeons:SetPoint("TOPRIGHT", -actionWidth - 5, dungeonY)
-        card.zone:SetPoint("TOPLEFT", 6, -35 - 2 * fontPadding)
         local members = entry.rosterSlots or entry.members or {}
         local memberCount = math.min(#members, visibleMemberSlots)
         local overflow = entry.count - visibleMemberSlots
@@ -2357,10 +2347,7 @@ loader:SetScript("OnEvent", function(_, event, addonName)
     elseif event == "PLAYER_REGEN_DISABLED" then
         addon.Refresh()
     elseif event == "PLAYER_LOGOUT" then
-        if not InCombatLockdown() then
-            listingForm.Logout()
-        end
-        return
+        listingForm.Logout()
     elseif event == "PLAYER_REGEN_ENABLED" then
         if not addon.db then return end
         addon.Refresh()

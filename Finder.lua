@@ -494,22 +494,13 @@ local function BeginSearchDrain(remainingCompletions, opening)
     end)
 end
 
-local function ConsumeUnownedSearchCompletion()
-    if foreignSearch then
-        foreignSearch.remainingCompletions = foreignSearch.remainingCompletions - 1
-        -- The first completion can belong to the older request. Keep the
-        -- newer native search's deadline until all expected replies arrive.
-        if foreignSearch.remainingCompletions > 0 then return true end
-        foreignSearch = nil
-    elseif drainingSearch then
-        drainingSearch.remainingCompletions = drainingSearch.remainingCompletions - 1
-        if drainingSearch.remainingCompletions > 0 then return true end
-        drainingSearch = nil
-    else
-        return false
-    end
+local function ConsumeUnownedSearchCompletion(owner)
+    -- The first completion can belong to the older request. Keep the
+    -- newer native search's deadline until all expected replies arrive.
+    owner.remainingCompletions = owner.remainingCompletions - 1
+    if owner.remainingCompletions > 0 then return end
+    if owner == foreignSearch then foreignSearch = nil else drainingSearch = nil end
     FinishSearchWait()
-    return true
 end
 
 function addon.SearchFromClick()
@@ -1171,7 +1162,8 @@ end
 
 ProcessSearchCompletion = function(received, request, snapshot, inline)
     local owner = foreignSearch or drainingSearch
-    if not inline and ConsumeUnownedSearchCompletion() then
+    if not inline and owner then
+        ConsumeUnownedSearchCompletion(owner)
         -- The secure hook may have taken ownership between the event and
         -- this replay. Keep the optional reply window just once.
         if owner.opening and EmptyOpeningReply(snapshot) then

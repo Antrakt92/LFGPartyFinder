@@ -651,8 +651,8 @@ function addon.CreateListingForm(ui)
                 if field then addon.ObserveNativeListingComment(field, false) end
             end)
         end
-        hooksecurefunc(listing, "UpdatePostButtonEnableState", RefreshNativePostPending)
         hooksecurefunc(listing, "UpdatePostButtonEnableState", function(self)
+            RefreshNativePostPending()
             if nativeDraft and nativeDraft.listing == self and inlineComposer then
                 RefreshCommentEditor()
             end
@@ -1123,7 +1123,6 @@ function addon.CreateListingForm(ui)
         parts.commentRetry = retry
         composer:Hide()
         parts.commentComposer = composer
-        return pane
     end
 
     function form.PaintLabels()
