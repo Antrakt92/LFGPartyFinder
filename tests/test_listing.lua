@@ -2082,6 +2082,43 @@ local function resetDraftAfterRefresh()
     LFGListingFrame:SetDirty(false)
     C_LFGListRoles.SetRoles({ tank = false, healer = true, dps = false }, false)
 end
+do
+    local selectTab, visible, enabled = LFGParentFrameTab1_OnClick, LFGListingFrame.IsVisible, edit.IsEnabled
+    local saved = addon.db.listingComment
+    for _, opened in ipairs({ false, true }) do
+        settings.scripts.OnClick()
+        assertInline()
+        nativeComment = "Manual"
+        commentChanged(edit, true)
+        LFGListingFrame.IsVisible = function() return false end
+        LFGParentFrameTab1_OnClick = function()
+            if not opened then return end
+            LFGListingFrame.IsVisible = visible
+            edit.IsEnabled = function() return false end
+            LFGListingFrame:UpdatePostButtonEnableState()
+            edit.IsEnabled = enabled
+        end
+        find("Button", "Open Blizzard form").scripts.OnClick()
+        LFGParentFrameTab1_OnClick, LFGListingFrame.IsVisible = selectTab, visible
+        assert(nativeComment == "Manual" and nativeCategory == addon.dungeonCategory and #nativeActivities == 2,
+            "refreshing Post while opening Blizzard must not erase the draft")
+        if opened then
+            assertRestored()
+            assert(not settings:IsVisible())
+            nativeComment = ""
+            resetDraftAfterRefresh()
+            SlashCmdList.PARTYFINDERFOREVER("")
+        else
+            assertInline()
+            find("Button", "Players").scripts.OnClick()
+            assertRestored()
+            assert(nativeCategory == nil and nativeComment == "" and #nativeActivities == 0,
+                "abandoning an editor after a failed handoff still returns the borrowed form")
+        end
+        find("Button", "Players").scripts.OnClick()
+    end
+    addon.db.listingComment, listingError = saved, nil
+end
 for _, change in ipairs({ "disabled", "leader", "active" }) do
     settings.scripts.OnClick()
     assertInline()

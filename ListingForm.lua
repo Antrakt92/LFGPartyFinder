@@ -634,7 +634,7 @@ function addon.CreateListingForm(ui)
         parts.commentHint:Hide()
         pane:Show()
         parts.commentFallback:Show()
-        return true
+        return inlineComposer == composer
     end
 
     local function ListingError(reason)
@@ -1111,14 +1111,19 @@ function addon.CreateListingForm(ui)
                 ListingError("Open Group Finder after combat.")
                 return
             end
+            -- Switching tabs can disable the editor and close it synchronously.
+            -- Protect the outgoing text and selection before Blizzard refreshes Post.
+            local outgoing = nativeDraft
+            local original = outgoing and outgoing.original
+            if outgoing then outgoing.original = nil end
             if not (LFGListingFrame and LFGListingFrame:IsVisible()) and not ShowListingTab() then
+                if outgoing and outgoing == nativeDraft then outgoing.original = original end
                 ListingError("WoW could not refresh the listing form.")
                 return
             end
             local draft = nativeDraft
             local comment = RecoverNativeDraftComment(draft)
             CloseInlineComposer()
-            if draft then draft.original = nil end
             ui.hideWindow()
             if draft then pcall(draft.edit.SetFocus, draft.edit) end
             if comment ~= nil then addon.SaveListingComment(comment) end
