@@ -1989,6 +1989,43 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assertRestored()
 actualPost.ClearAllPoints, actualPost.SetPoint = clearPostPoints, setPostPoint
 do
+    for _, fault in ipairs({"error", "unchanged", "after", "temporary", "anchor"}) do
+        settings.scripts.OnClick()
+        assertInline()
+        local attempts, key = 0, fault == "anchor" and "SetPoint" or "SetFrameStrata"
+        local original = actualPost[key]
+        actualPost[key] = function(...)
+            attempts = attempts + 1
+            if fault == "temporary" and attempts == 3 then return original(...) end
+            if fault == "after" then original(...) end
+            if fault ~= "unchanged" then error("injected layout failure") end
+        end
+        find("Button", "Players").scripts.OnClick()
+        for _ = 1, 10 do addon.Refresh() end
+        local expected = fault == "after" and 1 or fault == "temporary" and 3 or 5
+        assert(attempts == expected, fault .. " unexpected restore attempts: " .. attempts)
+        actualPost[key] = original
+        if fault == "anchor" then
+            local other = CreateFrame("Button", nil, LFGParentFrame)
+            other:SetEnabled(true)
+            LFGListingFrame.PostButton = other
+            addon.Refresh()
+            assert(other.enabled, "a replacement post must not inherit a detached anchor lock")
+            LFGListingFrame.PostButton = actualPost
+            addon.Refresh()
+            assert(not actualPost.enabled and nativeCategory == addon.dungeonCategory,
+                "Post stays locked until Blizzard restores the detached anchor")
+            actualPost:ClearAllPoints()
+            actualPost:SetPoint("BOTTOMRIGHT", -24, 19)
+            addon.Refresh()
+        else
+            actualPost:SetFrameStrata("MEDIUM")
+        end
+        assertRestored()
+        assert(not nativeCategory and #nativeActivities == 0, "return the draft after settling " .. fault)
+    end
+end
+do
     local setNativeRoles = C_LFGListRoles.SetRoles
     for _, clearCategory in ipairs({ false, true }) do
         settings.scripts.OnClick()
@@ -2812,6 +2849,21 @@ assert(addon.db.listingComment == "Recovered at handoff." and nativeComment == a
     "handing off an owned draft saves its recovered comment and keeps the text in the stock form despite a focus refusal")
 SlashCmdList.PARTYFINDERFOREVER("settings")
 assertInline()
+do
+    local put = actualPost.SetPoint
+    actualPost.SetPoint = function() end
+    find("Button", "Open Blizzard form").scripts.OnClick()
+    local before = nativePostClicks
+    clickNativePost()
+    assert(not actualPost.enabled and nativePostClicks == before and not select(3, addon.ListingState()),
+        "native Post cannot act during a failed handoff")
+    actualPost.SetPoint = put
+    addon.Refresh()
+    assertRestored()
+    assert(actualPost.enabled)
+    SlashCmdList.PARTYFINDERFOREVER("settings")
+    assertInline()
+end
 find("Button", "Open Blizzard form").scripts.OnClick()
 assertRestored()
 assert(focused and not submit:IsVisible(), "normal native focus still works")

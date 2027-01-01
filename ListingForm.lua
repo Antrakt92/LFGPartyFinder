@@ -43,13 +43,30 @@ function addon.CreateListingForm(ui)
         return true
     end
 
+    local function LayoutBlocked(listing)
+        if not deferredComposer then return false end
+        local comment = listing.ActivityView and listing.ActivityView.Comment
+        for _, original in ipairs(deferredComposer.frames) do
+            if not original.restored and (original.frame == listing.PostButton or original.frame == comment) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function LockButton(control)
+        if pendingButtons[control] and control.IsEnabled and read(control:IsEnabled(), "boolean") == false then return end
+        pendingButtons[control] = true
+        control:SetEnabled(false)
+    end
+
     local function RefreshNativePostPending()
         local listing = LFGListingFrame
         if not listing or not observedListings[listing] or InCombatLockdown() then return end
         local post = listing.PostButton
         local grouped, active, waiting = addon.ListingState()
         local loading = inlineComposer and inlineComposer.dungeonsLoading and nativeDraft and nativeDraft.listing == listing
-        local blocked = waiting or loading or deferredComposer
+        local blocked = waiting or loading or LayoutBlocked(listing)
         if post and not blocked and pendingButtons[post] then
             blocked = not isReadable(listing.dirty)
                 or (grouped ~= false and listing.dirty and not NativePartyActivitiesReadable(listing))
@@ -60,13 +77,11 @@ function addon.CreateListingForm(ui)
             end
         end
         if post and blocked and type(post.SetEnabled) == "function" then
-            pendingButtons[post] = true
-            post:SetEnabled(false)
+            LockButton(post)
         end
         local back = listing.UpdateBackButtonEnableState and listing.BackButton
         if waiting and active == true and back then
-            pendingButtons[back] = true
-            back:SetEnabled(false)
+            LockButton(back)
         elseif back and pendingButtons[back] then
             pendingButtons[back] = nil
             listing:UpdateBackButtonEnableState()
@@ -81,7 +96,7 @@ function addon.CreateListingForm(ui)
 
 
     local function CommentAnchorsMatch(frame, points)
-        if frame:GetNumPoints() ~= #points then return false end
+        if read(frame:GetNumPoints(), "number") ~= #points then return false end
         for _, expected in ipairs(points) do
             local point, relative, relativePoint, x, y = frame:GetPointByName(expected[1])
             if read(point, "string") ~= expected[1] or not isReadable(relative) or relative ~= expected[2]
@@ -98,22 +113,41 @@ function addon.CreateListingForm(ui)
         if not CommentAnchorsMatch(frame, points) then error("Native frame could not be anchored") end
     end
 
+    local restoreLimit = 5
+    local function LayersMatch(original)
+        local frame = original.frame
+        return read(frame:GetFrameStrata(), "string") == original.strata
+            and read(frame:GetFrameLevel(), "number") == original.level
+    end
+
     RestoreDeferredComposer = function()
-        if not deferredComposer or restoringComposer then return end
+        local composer = deferredComposer
+        if not composer or restoringComposer then return end
         restoringComposer = true
-        local restored = true
-        for _, original in ipairs(deferredComposer.frames) do
-            local frame = original.frame
-            local anchors = pcall(SetCommentAnchors, frame, original.points)
-            local strata = pcall(frame.SetFrameStrata, frame, original.strata)
-            local level = pcall(frame.SetFrameLevel, frame, original.level)
-            local readStrata, actualStrata = pcall(frame.GetFrameStrata, frame)
-            local readLevel, actualLevel = pcall(frame.GetFrameLevel, frame)
-            restored = restored and anchors and strata and level and readStrata and readLevel
-                and read(actualStrata, "string") == original.strata and read(actualLevel, "number") == original.level
+        local anchored, restored = true, true
+        for _, original in ipairs(composer.frames) do
+            if not original.restored then
+                local frame = original.frame
+                if not composer.stopped then
+                    pcall(SetCommentAnchors, frame, original.points)
+                    pcall(frame.SetFrameStrata, frame, original.strata)
+                    pcall(frame.SetFrameLevel, frame, original.level)
+                end
+                -- A setter can succeed before a later stock callback raises.
+                local readable, matches = pcall(CommentAnchorsMatch, frame, original.points)
+                local checked, layers = pcall(LayersMatch, original)
+                original.restored = readable and matches and checked and layers
+                anchored = anchored and readable and matches
+                restored = restored and original.restored
+            end
         end
         restoringComposer = nil
-        if restored then deferredComposer = nil end
+        if not restored and not composer.stopped and not InCombatLockdown() then
+            composer.attempts = (composer.attempts or 0) + 1
+            composer.stopped = composer.attempts >= restoreLimit
+        end
+        -- After repeated failures, wait for the stock anchors without more writes.
+        if restored or (anchored and composer.stopped) then deferredComposer = nil end
     end
 
     local function CloseInlineComposer()
@@ -126,6 +160,7 @@ function addon.CreateListingForm(ui)
         parts.commentHint:Show()
         deferredComposer = composer
         RestoreDeferredComposer()
+        if deferredComposer then RefreshNativePostPending() end
     end
 
     local function NativeDraftMatches(listing, data, allowUnreadable, partialCount)
@@ -327,7 +362,7 @@ function addon.CreateListingForm(ui)
     -- persistent setter failure. Waiting for readable state costs no attempts.
     local function StopRestoring(draft, key, refusal)
         draft[key] = (draft[key] or 0) + 1
-        return refusal ~= addon.nativeRestoreRefusal or draft[key] >= 5
+        return refusal ~= addon.nativeRestoreRefusal or draft[key] >= restoreLimit
     end
 
     local function RestoreNativeDraft(draft, category, comment)
@@ -484,7 +519,9 @@ function addon.CreateListingForm(ui)
                 local level = read(frame:GetFrameLevel(), "number")
                 if not strata or not level then error("Native frame layer unavailable") end
                 local points = {}
-                for index = 1, frame:GetNumPoints() do
+                local pointCount = read(frame:GetNumPoints(), "number")
+                if not pointCount then error("Native frame anchors unavailable") end
+                for index = 1, pointCount do
                     local point, relative, relativePoint, x, y = frame:GetPoint(index)
                     if not read(point, "string") or not isReadable(relative) or not relative
                         or not read(relativePoint, "string") or not read(x, "number") or not read(y, "number") then
