@@ -109,9 +109,9 @@ local function GroupFinderRule(parent, y)
     line:SetPoint("RIGHT", parent, "TOPRIGHT", -8, -y)
 end
 
-local function text(parent, label, style, previewOnly)
+local function text(parent, label, style)
     local control = parent:CreateFontString(nil, "ARTWORK", style or "GameFontNormal")
-    addon.TrackFont(control, previewOnly)
+    addon.TrackFont(control)
     control:SetJustifyH("LEFT")
     control:SetText(L(label))
     if label ~= "" then labels[control] = label end
@@ -193,17 +193,27 @@ local function SearchDropdown(parent, label, width, alignRight)
     return dropdown
 end
 
-local menuFont, menuFontPath
-local function StyleMenuFont(option, useBaseline)
-    if not useBaseline or not CreateFont then return end
+local menuFont, menuFace, menuRetryAt
+local function SharedMenuFont()
     local baseline = addon.BaselineFont()
-    if not baseline then return end
-    local path = baseline.path
-    if menuFontPath ~= path then
-        menuFont = menuFont or CreateFont("LFGPartyFinderMenuFont")
-        if not addon.ApplyMenuFont(menuFont, GameFontHighlight, path) then return end
-        menuFontPath = path
+    if not baseline or not CreateFont or not GameFontHighlight then return end
+    if menuFace ~= baseline then
+        menuFace, menuRetryAt = baseline, 0
+    elseif not menuRetryAt then
+        return menuFont
     end
+    if GetTime() < menuRetryAt then return end
+    menuFont = menuFont or CreateFont("LFGPartyFinderMenuFont")
+    if not menuFont or not addon.ApplyMenuFont(menuFont, GameFontHighlight, baseline.path) then
+        menuRetryAt = GetTime() + 1
+        return
+    end
+    menuRetryAt = nil
+    return menuFont
+end
+
+local function StyleMenuFont(option, useBaseline)
+    if not useBaseline or not SharedMenuFont() then return end
     local originals = {}
     option:AddInitializer(function(frame)
         local label = frame.fontString
@@ -305,8 +315,7 @@ end
 
 local function CountLabel(frame, id)
     local label = frame:AttachFontString()
-    local face = id == 0 and addon.DefaultFont()
-    label:SetFontObject(face and face.path == menuFontPath and menuFont or GameFontHighlightSmall)
+    label:SetFontObject(id == 0 and addon.DefaultFont() and SharedMenuFont() or GameFontHighlightSmall)
     label:SetPoint("RIGHT", -25, 0)
     label:SetJustifyH("RIGHT")
     label:SetWidth(id == 0 and 136 or 57)
@@ -1266,7 +1275,7 @@ local function BuildSettings(parent)
     local font = SearchDropdown(pane, "Automatic", 167)
     font:SetPoint("LEFT", language, "RIGHT", 12, 0)
     text(pane, "Font"):SetPoint("BOTTOMLEFT", font, "TOPLEFT", 0, 4)
-    local sample = text(pane, "", "GameFontHighlightSmall", true)
+    local sample = text(pane, "", "GameFontHighlightSmall")
     local templates = {}
     local hovered, queued, commitPending
     local function layoutTemplates()
@@ -1297,7 +1306,6 @@ local function BuildSettings(parent)
 
     local function paintSample()
         sample:SetText(L("Font preview") .. " - 123")
-        addon.PaintFont(sample, addon.EffectiveFont())
     end
     local function paintLabels()
         listingForm.PaintLabels()
@@ -1319,9 +1327,9 @@ local function BuildSettings(parent)
         local selectedLanguage
         local chosen = addon.db.interfaceLanguage
         for _, locale in ipairs(addon.searchLocales) do
-            if locale[1] == chosen then selectedLanguage = addon.LanguageLabel(locale); break end
+            if locale[1] == chosen then selectedLanguage = addon.LanguageLabel(locale, language.Text); break end
         end
-        languageLabel = selectedLanguage or addon.LanguageLabel()
+        languageLabel = selectedLanguage or addon.LanguageLabel(nil, language.Text)
         language:OverrideText(languageLabel)
         local selectedFont = addon.SelectedFont()
         fontLabel = selectedFont and selectedFont.name or L("Automatic")
@@ -1387,12 +1395,13 @@ local function BuildSettings(parent)
             commitPending = true
             queueAppearance()
         end
-        local automatic = menu:CreateRadio(addon.LanguageLabel(), selected, selectLanguage, "auto")
+        local plain = not SharedMenuFont()
+        local automatic = menu:CreateRadio(addon.LanguageLabel(nil, language.Text, plain), selected, selectLanguage, "auto")
         StyleSearchOption(automatic, selected, nil, nil, true)
         previewOption(language, automatic, "auto")
         menu:CreateDivider()
         for _, locale in ipairs(addon.searchLocales) do
-            local option = menu:CreateRadio(addon.LanguageLabel(locale), selected, selectLanguage, locale[1])
+            local option = menu:CreateRadio(addon.LanguageLabel(locale, language.Text, plain), selected, selectLanguage, locale[1])
             StyleSearchOption(option, selected, nil, nil, true)
             previewOption(language, option, locale[1])
         end
@@ -1455,6 +1464,12 @@ local function BuildSettings(parent)
     end)
     language:RegisterCallback("OnMenuClose", function() clearPreview(language) end)
     font:RegisterCallback("OnMenuClose", function() clearPreview(font) end)
+    pane:HookScript("OnShow", function()
+        if addon.RetryPendingFonts() then
+            layoutTemplates()
+            paintAppearanceChoices()
+        end
+    end)
     pane:HookScript("OnHide", function() clearPreview() end)
     paintAppearanceChoices()
     paintSample()
@@ -2010,9 +2025,10 @@ local function BuildContents()
         StyleSearchOption(all, allLanguages)
         all:SetSelectionIgnored()
         menu:CreateDivider()
+        local plain = not SharedMenuFont()
         local function selected(code) return addon.db.searchLanguages[code] == true end
         for _, locale in ipairs(addon.searchLocales) do
-            local option = menu:CreateCheckbox(addon.LanguageLabel(locale), selected,
+            local option = menu:CreateCheckbox(addon.LanguageLabel(locale, languageFilter.Text, plain), selected,
                 function(code)
                     local selected = addon.db.searchLanguages
                     selected[code] = not selected[code] or nil
@@ -2163,6 +2179,7 @@ local function AddNativeLauncher()
     local nativeTabs = { parent.ListingTab, parent.BrowsingTab, parent.WhoListingTab }
     local selectionAlpha = {}
     window:SetScript("OnShow", function()
+        if currentView ~= "settings" then addon.RetryPendingFonts() end
         for _, tab in ipairs(nativeTabs) do
             local texture = tab.SelectedTexture
             local alpha = texture and read(texture:GetAlpha(), "number")

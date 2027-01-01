@@ -6,6 +6,7 @@ local regional = { ruRU = "cyrillic", zhCN = "hans", zhTW = "hant", koKR = "hang
 local localeAliases = { enGB = "enUS" }
 local translations = addon.translations
 local fonts = setmetatable({}, { __mode = "k" })
+local pendingFonts = setmetatable({}, { __mode = "k" })
 local catalog, catalogLanguage, sharedBaseline, clientFonts, previewFont, previewLanguage
 
 local function clientLanguage()
@@ -113,12 +114,13 @@ function addon.BaselineFont()
     return sharedBaseline
 end
 
--- A client without the shared font may only have its own alphabet and Latin.
+-- A client unable to load the shared font may only have its own alphabet and Latin.
 -- Leave a readable way to select another language and return to the game locale.
 local latinNames = { ruRU = "Russian", koKR = "Korean", zhCN = "Chinese (Simplified)", zhTW = "Chinese (Traditional)" }
-function addon.LanguageLabel(locale)
+function addon.LanguageLabel(locale, control, plainMenu)
     local code = locale and locale[1] or addon.InterfaceLanguage()
-    if latinNames[code] and code ~= clientLanguage() and not addon.BaselineFont() then
+    if latinNames[code] and code ~= clientLanguage()
+        and (plainMenu or not addon.BaselineFont() or pendingFonts[control]) then
         if locale then return latinNames[code] end
         return translate(clientLanguage(), "Game language")
     end
@@ -235,6 +237,17 @@ local function ApplyTrackedFont(control, original, font)
     original.contentFont = font
     original.failures = addon.PaintFont(control, font) and 0 or math.min(2, original.failures + 1)
     if original.failures == 2 then original.retryAfter = GetTime() + 1 end
+    if not original.previewOnly then pendingFonts[control] = original.failures > 0 and original or nil end
+end
+
+-- Retry static labels on demand. Pooled tooltip lines get a new owner and
+-- choose their own face each time they are shown.
+function addon.RetryPendingFonts()
+    if not next(pendingFonts) then return end
+    for control, original in pairs(pendingFonts) do
+        ApplyTrackedFont(control, original, original.contentFont)
+    end
+    return true
 end
 
 local function ContentFont(needsContentFont, selected, text)
@@ -275,10 +288,8 @@ function addon.TrackFont(control, previewOnly)
     -- repaint, but never override a face until we know how to restore it.
     local original = { failures = 0, previewOnly = previewOnly }
     fonts[control] = original
-    if captureOriginal(control, original) and not previewOnly then
-        local font = addon.EffectiveFont()
-        if font then ApplyTrackedFont(control, original, font) end
-    end
+    local font = not previewOnly and addon.EffectiveFont()
+    if font then ApplyTrackedFont(control, original, font) else captureOriginal(control, original) end
 end
 
 -- A different menu can open before the next frame. Stop supplying

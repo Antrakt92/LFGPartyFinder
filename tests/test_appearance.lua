@@ -401,6 +401,11 @@ for _, fault in ipairs({ "height", "effects" }) do
     menuFontFault = fault
     addon.RefreshAppearance()
     language:OpenMenu()
+    for _, row in ipairs(language.options) do
+        if row.id == "ruRU" then
+            assert(row.label == "Russian", "use a readable label if the menu rejected the shared face")
+        end
+    end
     local option, row = language.options[2], CreateFrame("Frame")
     row.fontString = row:CreateFontString()
     function row.fontString:SetFontObject(face) self.activeFace = face end
@@ -572,6 +577,37 @@ assert(sample:GetFont() == cjk.path)
 rejectedTestFont = cjk.path
 addon.RefreshAppearance()
 assert(inviteEdit:GetFont() ~= cjk.path)
+do
+    local getTime, now = GetTime, 20
+    GetTime = function() return now end
+    local heading = find("FontString", addon.Translate("Settings"))
+    local function reopen()
+        find("Button", addon.Translate("Players")).scripts.OnClick()
+        find("Button", addon.Translate("Settings")).scripts.OnClick()
+    end
+    rejectedTestFont = nil
+    now = now + 2
+    reopen()
+    assert(sample:GetFont() == cjk.path and heading:GetFont() == cjk.path and inviteEdit:GetFont() == cjk.path,
+        "reopening settings must retry a temporarily unavailable face for static widgets")
+    local original, attempts = heading.SetFont, 0
+    heading.SetFont = function(self, path, ...)
+        if path == cjk.path then attempts = attempts + 1; return false end
+        return original(self, path, ...)
+    end
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(heading:GetFont() == "Blizzard.ttf" and addon.db.interfaceFont == cjk.id)
+    for _ = 1, 5 do reopen() end
+    assert(attempts == 2, "rapid tab changes must respect font backoff")
+    now = now + 2
+    reopen()
+    assert(attempts == 3)
+    heading.SetFont = original
+    now = now + 2
+    reopen()
+    assert(heading:GetFont() == cjk.path)
+    GetTime = getTime
+end
 AntraktFonts.GetCatalog = function() error("unavailable") end
 loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
 assert(addon.SelectedFont() == nil and addon.db.interfaceFont == cjk.id)
@@ -619,6 +655,29 @@ assert(inviteEdit:GetFont() == "Blizzard.ttf" and addon.db.interfaceFont == part
 addon.db.interfaceLanguage = nil
 addon.db.interfaceFont = nil
 addon.RefreshAppearance()
+
+do
+    local getTime, now = GetTime, 50
+    GetTime = function() return now end
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    local players = find("Button", addon.Translate("Players"))
+    local settings = find("Button", addon.Translate("Settings"))
+    addon.db.interfaceLanguage, rejectedTestFont = "koKR", baseline.path
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(language.label == "Korean" and language.Text:GetFont() == "Blizzard.ttf",
+        "a file in the catalog is not proof that the selected language can be drawn")
+    language:OpenMenu()
+    assert(language.options[1].label == "Game language", "keep a readable way back to the client language")
+    language:CloseMenu()
+    rejectedTestFont, now = nil, now + 2
+    players.scripts.OnClick()
+    settings.scripts.OnClick()
+    assert(language.label == "한국어" and language.Text:GetFont() == baseline.path and addon.InterfaceLanguage() == "koKR",
+        "restore native language labels when the shared font loads")
+    addon.db.interfaceLanguage = nil
+    loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    GetTime = getTime
+end
 
 for _, locale in ipairs(addon.searchLocales) do
     clientLanguage = locale[1]
