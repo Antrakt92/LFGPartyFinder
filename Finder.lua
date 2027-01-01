@@ -11,7 +11,7 @@ local listingPending, preparingListing, uncertainCreate, deferredQuickRoleRestor
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
 local listingRoleRevision, listingFailureRevision = 0, 0
 local cardAttempt
-addon.partyRevision = 0
+addon.partyRevision, addon.listingRevision = 0, 0
 
 addon.defaults = {
     inviteWhisper = true,
@@ -251,6 +251,17 @@ function addon.SelectedActivities(available, complete)
     return result, false, complete
 end
 
+-- Display order can change as the catalog refreshes. Compare selections
+-- independently of that order and preserve it in calls to Blizzard.
+function addon.ActivitySetKey(entries, includeCapacity)
+    local ids = {}
+    for i, entry in ipairs(entries) do
+        ids[i] = includeCapacity and (entry.id .. ":" .. (entry.capacity or "?")) or entry.id
+    end
+    table.sort(ids)
+    return table.concat(ids, ",")
+end
+
 function addon.SetAutomaticDungeonSelection(enabled)
     local available, complete = addon.Activities()
     local before = addon.SelectedActivities(available, complete)
@@ -258,10 +269,7 @@ function addon.SetAutomaticDungeonSelection(enabled)
     addon.db.manualDungeonSelection = not enabled
 
     local after = addon.SelectedActivities(available, complete)
-    if #before ~= #after then addon.SelectionChanged(); return end
-    for index, entry in ipairs(before) do
-        if entry.id ~= after[index].id then addon.SelectionChanged(); return end
-    end
+    if addon.ActivitySetKey(before) ~= addon.ActivitySetKey(after) then addon.SelectionChanged(); return end
     if addon.Refresh then addon.Refresh() end
 end
 
@@ -281,15 +289,6 @@ function addon.ToggleActivity(id)
     saved[id] = not saved[id] or nil
     addon.db.manualDungeonSelection = true
     addon.SelectionChanged()
-end
-
--- Display order can change as the catalog refreshes. Compare selections
--- independently of that order and preserve it in calls to Blizzard.
-local function ActivitySetKey(entries)
-    local ids = {}
-    for i, entry in ipairs(entries) do ids[i] = entry.id end
-    table.sort(ids)
-    return table.concat(ids, ",")
 end
 
 local function QuerySnapshot(entries)
@@ -552,7 +551,7 @@ function addon.Search(isViewOpen, onInterrupted)
         return background, true
     end
     local languages = SearchLanguageFilter()
-    local scope = { ActivitySetKey(selected) }
+    local scope = { addon.ActivitySetKey(selected) }
     for _, locale in ipairs(addon.searchLocales) do
         if languages[locale[1]] then scope[#scope + 1] = locale[1] end
     end
@@ -1383,6 +1382,12 @@ function addon.SaveListingComment(value)
     changed()
 end
 
+local function HomePartySize(grouped)
+    if not GetNumGroupMembers then return end
+    local count = ReadCount(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
+    if count and (count > 0) == grouped then return count end
+end
+
 function addon.CanManageListing(grouped)
     return grouped == false or (grouped == true and
         read(UnitIsGroupLeader("player", LE_PARTY_CATEGORY_HOME), "boolean") == true)
@@ -1401,9 +1406,9 @@ function addon.CanCreateListing(activities, catalogComplete, ownPending)
     if #activities == 0 then return nil, "Choose a dungeon first." end
     local max = Constants and Constants.LFGConstsExposed and Constants.LFGConstsExposed.GROUP_FINDER_MAX_ACTIVITY_CAPACITY
     if max and #activities > max then return nil, "Too many dungeons selected." end
+    local count = HomePartySize(grouped)
+    if not count then return nil, "Could not verify an open slot in your party." end
     if grouped then
-        local count = ReadPositiveInteger(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
-        if not count then return nil, "Could not verify an open slot in your party." end
         for _, activity in ipairs(activities) do
             local capacity = activity.capacity
             if not capacity then return nil, "Wait for the dungeon list to load before listing." end
@@ -1533,6 +1538,7 @@ function addon.RemoveListing()
     if waiting or active ~= true then return false, "No active listing is ready to remove." end
     if InCombatLockdown() then return false, "Finish combat before unlisting." end
     if not addon.CanManageListing(grouped) then return false, "Only the party leader can unlist the group." end
+    if not HomePartySize(grouped) then return false, "Listing selections changed." end
     if not RequestListingChange("remove", C_LFGList.RemoveListing, nil) then
         return false, "WoW could not remove the listing. Try again."
     end
@@ -1548,7 +1554,12 @@ if type(C_LFGList.RemoveListing) == "function" then
     end)
 end
 
-function addon.CreateListing()
+local function SameListingOptions(a, b)
+    return a.generalPlaystyle == b.generalPlaystyle and a.voiceMode == b.voiceMode
+        and a.newPlayerFriendly == b.newPlayerFriendly
+end
+
+function addon.CreateListing(intent)
     if preparingListing then return false, "A listing is already active or being created." end
     local activities, _, catalogComplete = addon.SelectedActivities()
     local allowed, reason, detail = addon.CanCreateListing(activities, catalogComplete)
@@ -1575,17 +1586,20 @@ function addon.CreateListing()
         end
     end
     local data = addon.ListingData(activities)
-    local selection = ActivitySetKey(activities)
     local grouped = addon.ListingState()
+    local selection = addon.ActivitySetKey(activities, grouped)
     local roles = not grouped and addon.EffectiveListingRoles(grouped, false)
+    local changedSelection = "Listing selections changed."
+    if intent and (selection ~= intent.selection or not SameListingOptions(data, intent.options)
+        or (not grouped and not addon.ListingRolesMatch(roles, intent.roles))) then return false, changedSelection end
     if not grouped and not addon.HasAnyRole(roles) then return false, "Choose at least one listing role." end
+    local partyRevision = addon.partyRevision
     -- Both native writes may synchronously run callbacks that change the draft,
     -- the selected dungeons or who is allowed to list the party.
     local function conflict(expected)
         if listing ~= LFGListingFrame or edit ~= NativeListingEdit()
             or addon.NativeListingComment() ~= expected then return reviewDraft end
-        local changedSelection = "Listing selections changed."
-        if grouped ~= addon.ListingState() then return changedSelection end
+        if grouped ~= addon.ListingState() or partyRevision ~= addon.partyRevision then return changedSelection end
         if roles then
             local native = addon.NativeListingRoles()
             if (native and not addon.ListingRolesMatch(native, roles))
@@ -1594,9 +1608,7 @@ function addon.CreateListing()
         local current, _, complete = addon.SelectedActivities()
         local ready, message, value = addon.CanCreateListing(current, complete)
         if not ready then return value and L(message, value) or message end
-        local options = addon.ListingData(current)
-        if ActivitySetKey(current) ~= selection or options.generalPlaystyle ~= data.generalPlaystyle
-            or options.voiceMode ~= data.voiceMode or options.newPlayerFriendly ~= data.newPlayerFriendly then
+        if addon.ActivitySetKey(current, grouped) ~= selection or not SameListingOptions(data, addon.ListingData(current)) then
             return changedSelection
         end
     end
@@ -1772,14 +1784,14 @@ function addon.Act(entry, expectedAction, context)
     if now < nextAction then return nil, "Please wait two seconds between actions." end
 
     if entry.count == 1 then
-        local count = ReadCount(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
+        local count = HomePartySize(inParty)
         local capacity = entry.activity and entry.activity.capacity
         local suggest = action == "suggest"
         if not suggest and read(C_PartyInfo.CanInvite(), "boolean") ~= true then
             return false, "You cannot invite players right now."
         end
         local full = read(C_PartyInfo.IsPartyFull(LE_PARTY_CATEGORY_HOME), "boolean")
-        if count == nil or full == nil or (count > 0) ~= inParty then
+        if count == nil or full == nil then
             return false, "Could not verify an open slot in your party."
         end
         if inParty then
@@ -1957,6 +1969,7 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "PLAYER_LEVEL_UP" or event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" or event == "LFG_LIST_AVAILABILITY_UPDATE" then
         if not addon.db then return end
         if event == "LFG_LIST_ACTIVE_ENTRY_UPDATE" then
+            addon.listingRevision = addon.listingRevision + 1
             deferredQuickRoleRestore = nil
             local active = read(C_LFGList.HasActiveEntryInfo(), "boolean")
             if listingPending and listingPending.active == active then

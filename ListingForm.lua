@@ -903,11 +903,7 @@ function addon.CreateListingForm(ui)
                 RefreshNativePostPending()
                 if draft ~= nativeDraft or composer ~= inlineComposer then return end
             end
-            local ids = nativeDraft.data.activityIDs
-            local changed = #selected ~= #ids
-            for index, activity in ipairs(selected) do
-                if activity.id ~= ids[index] then changed = true; break end
-            end
+            local changed = addon.ActivitySetKey(selected) ~= addon.ActivitySetKey(nativeDraft.activities)
             if allowed and (not nativeDraft.onRefused or ownPending) and not changed and grouped == nativeDraft.grouped
                 and current and (ownPending or loading or enabled)
                 and NativeDraftMatches(nativeDraft.listing, nativeDraft.data)

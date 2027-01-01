@@ -65,7 +65,7 @@ end }
 function IsInGroup() return grouped end
 function UnitIsGroupLeader() return leader end
 local groupSize, combat = 2, false
-function GetNumGroupMembers() return groupSize end
+function GetNumGroupMembers() if grouped then return groupSize end return 0 end
 function InCombatLockdown() return combat end
 local activityInfo = C_LFGList.GetActivityInfoTable
 local partialDungeons = false
@@ -169,6 +169,61 @@ assert(redStatus())
 local createListing = C_LFGList.CreateListing
 local clearCreationFields = C_LFGList.ClearCreationTextFields
 local writesBeforeMissingCreate = roleWrites
+do
+    local getActivities, savedRoles = C_LFGList.GetAvailableActivities, addon.db.listingRoles
+    local function press()
+        listingError = nil
+        submit.scripts.OnMouseDown(submit, "LeftButton")
+    end
+    local function reject(change)
+        submit.scripts.OnClick(submit, "LeftButton")
+        assert(#publications == 0 and removals == 0 and not cleared and roleWrites == writesBeforeMissingCreate and listingError,
+            change .. " during a held click must not alter roles, clear text or publish")
+    end
+    active = true
+    press()
+    reject("A List Me label that has not caught up with a new listing")
+    active = false
+    addon.Refresh()
+    grouped, leader = true, true
+    press()
+    reject("A List Me label that has not caught up with joining a party")
+    grouped, leader = false, false
+    addon.Refresh()
+    press()
+    C_LFGList.GetAvailableActivities = function() return {3,4,2,5} end
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    reject("A dungeon disappearing")
+    C_LFGList.GetAvailableActivities = getActivities
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    addon.db.listingRoles, inferred = nil, "tank"
+    for _, notify in ipairs({true, false}) do
+        inferred = "tank"
+        addon.Refresh()
+        press()
+        inferred = "healer"
+        if notify then finderEvents.scripts.OnEvent(finderEvents, "PLAYER_TALENT_UPDATE") end
+        reject("An automatic role change")
+        assert(myRoles[2]:GetChecked() and not myRoles[1]:GetChecked(),
+            "a rejected click must repaint a silently changed role so the next click can confirm it")
+    end
+    addon.db.listingRoles, inferred = savedRoles, "dps"
+    addon.Refresh()
+    press()
+    addon.db.listingNewPlayerFriendly = false
+    reject("A listing option changing")
+    addon.db.listingNewPlayerFriendly = true
+    press()
+    finderEvents.scripts.OnEvent(finderEvents, "GROUP_JOINED", LE_PARTY_CATEGORY_HOME)
+    finderEvents.scripts.OnEvent(finderEvents, "GROUP_LEFT", LE_PARTY_CATEGORY_HOME)
+    reject("A different party")
+    local count = GetNumGroupMembers
+    function GetNumGroupMembers() return 2 end
+    press()
+    reject("Conflicting party information")
+    GetNumGroupMembers = count
+    listingError = nil
+end
 partialDungeons = true
 local partialListing, partialReason = addon.CreateListing()
 assert(partialListing == false and partialReason == "Wait for the dungeon list to load before listing."
@@ -257,6 +312,7 @@ end
 LFGListingFrame = nativeDraftBeforeFailure
 C_LFGList.ClearCreationTextFields = clearCreationFields
 C_LFGList.CreateListing = function() return false end
+submit.scripts.OnMouseDown(submit, "LeftButton")
 submit.scripts.OnClick(submit)
 assert(nativeRoles.healer and not nativeRoles.tank, "explicit refusal restores the prior native roles")
 do
@@ -456,6 +512,21 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 assert(find("Button", "Unlist") == submit and submit.enabled and not addon.CreateListing())
 assert(friendly:GetChecked() and not friendly.enabled, "active listing displays the published flag")
 assert(greenStatus(), "active listing shows a pulsing indicator")
+do
+    local before = removals
+    submit.scripts.OnMouseDown(submit, "LeftButton")
+    for _, state in ipairs({false, true}) do
+        active = state
+        finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
+    end
+    submit.scripts.OnClick(submit, "LeftButton")
+    assert(removals == before and not select(3, addon.ListingState()),
+        "a held click cannot remove a replacement listing")
+    local count = GetNumGroupMembers
+    function GetNumGroupMembers() return 3 end
+    assert(not addon.RemoveListing() and removals == before, "conflicting party data cannot authorize unlisting")
+    GetNumGroupMembers = count
+end
 active = false
 finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 local publish = C_LFGList.CreateListing
@@ -540,17 +611,32 @@ do
     assert(not ok and message == "Could not verify an open slot in your party." and not cleared,
         "unreadable group size must not clear a draft or send a request")
     groupSize = 2
+    addon.Refresh()
+    submit.scripts.OnMouseDown(submit, "LeftButton")
+    groupSize = 5
     local limit = 0
     C_LFGList.GetActivityInfoTable = function(id)
         local row = info(id)
         if row then row.maxNumPlayers = limit end
         return row
     end
+    finderEvents.scripts.OnEvent(finderEvents, "GROUP_ROSTER_UPDATE")
+    submit.scripts.OnClick(submit, "LeftButton")
+    assert(not cleared and #publications == 1, "a five-seat party cannot use a lost limit to post while full")
+    groupSize = 2
     local selected = addon.SelectedActivities()
     assert(addon.CanCreateListing(selected, true), "a supplied zero limit is distinct from missing data")
     limit = nil
     assert(not addon.CreateListing() and not cleared and #publications == 1)
     limit = 5
+    C_LFGList.ClearCreationTextFields = function()
+        clear()
+        finderEvents.scripts.OnEvent(finderEvents, "GROUP_LEFT", LE_PARTY_CATEGORY_HOME)
+        finderEvents.scripts.OnEvent(finderEvents, "GROUP_JOINED", LE_PARTY_CATEGORY_HOME)
+    end
+    assert(not addon.CreateListing() and cleared and #publications == 1,
+        "a native callback cannot transfer a listing request to a replacement party")
+    cleared = false
     C_LFGList.ClearCreationTextFields = function()
         clear()
         groupSize = nil
@@ -1262,6 +1348,18 @@ nativeComment = "First run, please wait for mana."
 commentChanged(edit, true)
 local savedDraft = nativeComment
 assert(addon.db.listingComment == savedDraft)
+do
+    local first = C_LFGList.GetActivityInfoTable(1)
+    first.orderIndex = 1
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assert(addon.SelectedActivities()[1].id == 3)
+    assert(nativeComment == savedDraft and addon.db.listingComment == savedDraft,
+        "reordering the same dungeons must not discard a native comment")
+    assertInline()
+    first.orderIndex = 0
+    finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
+    assertInline()
+end
 do
     local enabled = edit.IsEnabled
     partialDungeons = true

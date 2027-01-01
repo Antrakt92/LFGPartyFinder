@@ -1142,6 +1142,7 @@ function addon.Refresh()
     if showListing then
         local buttonLabel = grouped and "List Party" or "List Me"
         local canManage = addon.CanManageListing(grouped)
+        parts.createListing.grouped, parts.createListing.active = grouped, active
         parts.updateListingTooltip(grouped, canManage)
         local friendly = addon.db.listingNewPlayerFriendly
         if active == true then
@@ -1529,19 +1530,31 @@ local function BuildListingControls(parent)
         local intent = pressed
         pressed = nil
         local grouped, active, waiting = addon.ListingState()
-        if waiting or (intent and (intent.waiting or intent.active ~= active or intent.grouped ~= grouped)) then return end
-        if active == true then
-            local ok, reason = addon.RemoveListing()
-            if not ok then listingForm.ShowError(reason) end
-            return
+        if waiting then return end
+        local ok, reason
+        if intent and (intent.waiting or intent.active ~= active or intent.grouped ~= grouped
+            or intent.party ~= addon.partyRevision or intent.listing ~= addon.listingRevision) then
+            reason = "Listing selections changed."
+        elseif active == true then
+            ok, reason = addon.RemoveListing()
+        else
+            ok, reason = addon.CreateListing(intent)
         end
-        local ok, reason = addon.CreateListing()
-        if not ok then listingForm.ShowError(reason) end
+        if not ok then
+            addon.Refresh()
+            listingForm.ShowError(reason)
+        end
     end, toolbarButtonHeight)
-    submit:SetScript("OnMouseDown", function(_, key)
+    submit:SetScript("OnMouseDown", function(self, key)
         if key ~= "LeftButton" then return end
-        local grouped, active, waiting = addon.ListingState()
-        pressed = { grouped = grouped, active = active, waiting = waiting }
+        -- Use the action currently painted even if the native event has not arrived yet.
+        pressed = { grouped = self.grouped, active = self.active, waiting = not self:IsEnabled(),
+            party = addon.partyRevision, listing = addon.listingRevision }
+        if self.active == false then
+            pressed.selection = addon.ActivitySetKey(parts.selectedActivities, self.grouped)
+            pressed.options = addon.ListingData(parts.selectedActivities)
+            pressed.roles = parts.listingRoles
+        end
     end)
     submit:SetPoint("RIGHT", options, "LEFT", -6, 0)
     local caption = submit:GetFontString()
@@ -1700,11 +1713,7 @@ local function BuildContents()
             parts.activityMenuEntries = nil
             addon.db.showAllLevels = not addon.db.showAllLevels
             local after = addon.SelectedActivities()
-            local ids = {}
-            for _, entry in ipairs(before) do ids[entry.id] = true end
-            local changed = #before ~= #after
-            for _, entry in ipairs(after) do if not ids[entry.id] then changed = true end end
-            if changed then
+            if addon.ActivitySetKey(before) ~= addon.ActivitySetKey(after) then
                 ResetResultsPosition()
                 addon.SelectionChanged()
             else

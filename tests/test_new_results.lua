@@ -34,7 +34,7 @@ find("Button", "Players").scripts.OnClick()
 receive(1)
 assert(sounds == 0 and not find("FontString", "A").parent.fresh:IsVisible())
 do
-    local info, isGrouped = C_LFGList.GetSearchResultPlayerInfo, IsInGroup
+    local info, isGrouped, members = C_LFGList.GetSearchResultPlayerInfo, IsInGroup, GetNumGroupMembers
     local role = "DAMAGER"
     function IsInGroup() return true end
     function IsInRaid() return false end
@@ -69,7 +69,7 @@ do
     receive(1,2,3)
     assert(sounds == 1, "an intentionally disabled filter must still allow new listing sounds")
     IsInGroup, C_LFGList.GetSearchResultPlayerInfo = isGrouped, info
-    IsInRaid, GetNumGroupMembers, UnitIsGroupLeader, UnitGroupRolesAssigned = nil, nil, nil, nil
+    IsInRaid, GetNumGroupMembers, UnitIsGroupLeader, UnitGroupRolesAssigned = nil, members, nil, nil
     receive(1)
     sounds = 0
 end

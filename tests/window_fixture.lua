@@ -71,6 +71,7 @@ function methods:SetDisabledCheckedTexture(texture)
 end
 function methods:GetDisabledCheckedTexture() return self.disabledTick end
 function methods:SetEnabled(enabled) self.enabled = enabled end
+function methods:IsEnabled() return self.enabled ~= false end
 function methods:SetSize(width, height) self.width, self.height = width, height end
 function methods:SetWidth(width) self.width = width end
 function methods:GetWidth() return self.width end
@@ -240,6 +241,7 @@ C_LFGList = {
     RemoveListing = function() return C_LFGList.removeListingMock() end,
 }
 function IsInGroup() return false end
+function GetNumGroupMembers() return 0 end
 function UnitGetAvailableRoles() return true, true, true end
 function InCombatLockdown() return false end
 GameTooltip = { GetOwner = function() end }
