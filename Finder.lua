@@ -457,11 +457,12 @@ local function FlushSearchEvents()
     if events.notify then events.notify() end
 end
 
-local function BeginSearchDrain(remainingCompletions)
+local function BeginSearchDrain(remainingCompletions, opening)
     -- Native search events have no request ID. Wait briefly for the
     -- outstanding retired or overlapping requests before dispatching again.
     local alreadyDraining = drainingSearch and drainingSearch.remainingCompletions or 0
-    local drain = { remainingCompletions = alreadyDraining + remainingCompletions }
+    local drain = { remainingCompletions = alreadyDraining + remainingCompletions,
+        opening = opening or (drainingSearch and drainingSearch.opening) }
     drainingSearch = drain
     C_Timer.After(searchDrainGrace, function()
         if drainingSearch ~= drain then return end
@@ -585,7 +586,7 @@ function addon.Search(isViewOpen, onInterrupted)
             FlushSearchEvents()
             if pending ~= request then return end
             pending = nil
-            BeginSearchDrain(1)
+            BeginSearchDrain(1, request.isViewOpen ~= nil)
             if not request.discard and not request.keepStatus then
                 WaitForSearch(nil, "No response. Click Search to try again.")
             end
@@ -609,12 +610,14 @@ if type(C_LFGList.Search) == "function" then
             end
             deferredOwnedCompletions = nil
         end
+        local opening = (pending and pending.isViewOpen ~= nil) or (foreignSearch and foreignSearch.opening)
+            or (drainingSearch and drainingSearch.opening)
         if foreignSearch then outstanding = outstanding + foreignSearch.remainingCompletions end
         if drainingSearch then
             outstanding = outstanding + drainingSearch.remainingCompletions
             drainingSearch = nil
         end
-        local token = { remainingCompletions = outstanding + 1 }
+        local token = { remainingCompletions = outstanding + 1, opening = opening }
         if possibleInlineReply and outstanding == 0 then possibleInlineReply.owner = token end
         possibleInlineReply = nil
         foreignSearch = token
@@ -636,7 +639,7 @@ if type(C_LFGList.Search) == "function" then
             FlushSearchEvents()
             if foreignSearch ~= token then return end
             foreignSearch = nil
-            BeginSearchDrain(token.remainingCompletions)
+            BeginSearchDrain(token.remainingCompletions, token.opening)
         end)
     end)
 end
@@ -669,26 +672,41 @@ end
 local roleIndex = {}
 for index, role in ipairs(addon.roles) do roleIndex[role.token] = index end
 
-local function GroupRoster(id, count, counts)
+local function RosterMember(info, index)
+    if not info then return end
+    local name, class = read(info.name, "string"), read(info.classFilename, "string")
+    local className = read(info.className, "string")
+    local role = roleIndex[read(info.assignedRole, "string") or ""]
+    if name or class or className or role then
+        return { index = index, name = name, class = class, className = className, role = role,
+            specName = ListingSpecialization(info, class), leader = read(info.isLeader, "boolean") }
+    end
+end
+
+local function GroupRoster(entry, counts, leader)
     local members, knownRoles = {}, {}
-    local limit = math.min(count, 10)
+    local count, limit = entry.count, math.min(entry.count, 10)
     local assigned = 0
-    for index = 1, limit do
-        local info = read(C_LFGList.GetSearchResultPlayerInfo(id, index), "table")
-        if info then
-            local name = read(info.name, "string")
-            local class = read(info.classFilename, "string")
-            local className = read(info.className, "string")
-            local role = roleIndex[read(info.assignedRole, "string") or ""]
-            if name or class or className or role then
-                members[#members + 1] = { index = index, name = name, class = class, className = className,
-                    role = role, specName = ListingSpecialization(info, class), leader = read(info.isLeader, "boolean") }
-                if role then
-                    knownRoles[role] = (knownRoles[role] or 0) + 1
-                    assigned = assigned + 1
-                end
-            end
+    local function add(member)
+        members[#members + 1] = member
+        if member.role then
+            knownRoles[member.role] = (knownRoles[member.role] or 0) + 1
+            assigned = assigned + 1
         end
+    end
+    local missingLeader = leader and read(leader.isLeader, "boolean") == true
+    for index = 1, limit do
+        local member = RosterMember(read(C_LFGList.GetSearchResultPlayerInfo(entry.id, index), "table"), index)
+        if member then
+            add(member)
+            if member.leader ~= false then missingLeader = false end
+        end
+    end
+    -- The leader record can arrive before their individual roster row. Only
+    -- combine independent rows when every visible player is a non-leader.
+    if missingLeader and #members < limit then
+        local member = RosterMember(leader)
+        if member then add(member) end
     end
 
     -- Roster and totals can update in separate events. Conflicting totals
@@ -733,7 +751,8 @@ local function GroupRoster(id, count, counts)
             unknown[role.key] = true
         end
     end
-    return members, filled, open, unknown, reported
+    entry.members, entry.filledRoles, entry.openRoles = members, filled, open
+    return counts, unknown, reported
 end
 
 local standardPartySize = 5
@@ -803,11 +822,10 @@ local function StandardRoster(members, count, activity, counts)
     if occupied == count then return slots end
 end
 
-local function GroupHasSpace(count, activities, required)
-    local size = count + (required or 1)
+local function GroupHasSpace(count, activities)
     for _, activity in ipairs(activities) do
         local capacity = activity.capacity
-        if not capacity or capacity <= 0 or size <= capacity then return true end
+        if not capacity or capacity <= 0 or count < capacity then return true end
     end
     return #activities == 0
 end
@@ -940,15 +958,14 @@ local function CollectResults(query, snapshot)
                 else
                     local counts = C_LFGList.GetSearchResultMemberCounts and read(C_LFGList.GetSearchResultMemberCounts(id), "table")
                     entry.newPlayerFriendly = read(result.newPlayerFriendly, "boolean")
-                    local unknown, reported
-                    entry.members, entry.filledRoles, entry.openRoles, unknown, reported = GroupRoster(id, count, counts)
+                    local consistent, unknown, reported = GroupRoster(entry, counts, member)
                     entry.memberClasses, entry.hasCompleteClasses = GroupClassSummary(entry.members, counts, count, class)
-                    entry.rosterSlots = StandardRoster(entry.members, count, entry.activity, counts)
+                    entry.rosterSlots = StandardRoster(entry.members, count, entry.activity, consistent)
                     if not GroupHasSpace(count, listedDungeons) then
                         entry.openRoles = {}
-                    elseif not GroupHasSpace(count, listedDungeons, reported) then
-                        -- Vacancy totals can lag behind a roster update. Keep confirmed
-                        -- members, but don't promote or alert on an impossible opening.
+                    elseif entry.activity and entry.activity.capacity and count + reported > entry.activity.capacity then
+                        -- A larger secondary dungeon cannot establish a vacancy
+                        -- for the dungeon shown on this card.
                         entry.openRoles = {}
                         entry.unknownRoles = { tank = true, healer = true, dps = true }
                     elseif next(unknown) and GroupHasSpace(count + reported, listedDungeons) then
@@ -1049,23 +1066,13 @@ local function SameResultIDs(left, right)
     return true
 end
 
-local function FinishSearch(request, snapshot)
-    local players, groups, unavailable, otherActivities = CollectResults(request.activities, snapshot)
-    -- Received supplies no request ID. A response known to cover only other
-    -- activities cannot complete this request, even if it arrived after a timeout.
-    if otherActivities then return end
-    pending = nil
-    request.receivedAt = snapshot.receivedAt
-    activeQuery, activeResults = request.activities, snapshot
-    if unavailable or #players > 0 or #groups > 0 or request.keepStatus or not request.isViewOpen or not request.isViewOpen() then
-        ShowResults(request, players, groups, unavailable)
-        return
-    end
-
-    -- The native result event is shared and supplies no request ID. Give the
-    -- first empty response time to settle without another protected call.
+local function SettleOpeningSearch(request)
+    -- A second reply can arrive even if the player changed languages or
+    -- closed the view before the first empty event was processed.
     settlingSearch = request
-    addon.status = "Checking for listings…"
+    if not request.discard and not request.keepStatus and request.isViewOpen() then
+        addon.status = "Checking for listings…"
+    end
     changed()
     C_Timer.After(1, function()
         if settlingSearch ~= request then return end
@@ -1086,8 +1093,43 @@ local function FinishSearch(request, snapshot)
     end)
 end
 
+local function FinishSearch(request, snapshot)
+    local players, groups, unavailable, otherActivities = CollectResults(request.activities, snapshot)
+    -- Received supplies no request ID. A response known to cover only other
+    -- activities cannot complete this request, even if it arrived after a timeout.
+    if otherActivities then return end
+    pending = nil
+    request.receivedAt = snapshot.receivedAt
+    activeQuery, activeResults = request.activities, snapshot
+    if request.isViewOpen and not unavailable and #players == 0 and #groups == 0 then
+        SettleOpeningSearch(request)
+    else
+        ShowResults(request, players, groups, unavailable)
+    end
+end
+
+local function EmptyOpeningReply(snapshot)
+    if not snapshot or not snapshot.complete then return false end
+    for _, id in ipairs(snapshot.ids) do
+        local raw = C_LFGList.GetSearchResultInfo(id)
+        if not isReadable(raw) then return false end
+        local info = read(raw, "table")
+        if info and read(info.isDelisted, "boolean") ~= true then return false end
+    end
+    return true
+end
+
 ProcessSearchCompletion = function(received, request, snapshot, inline)
-    if not inline and ConsumeUnownedSearchCompletion() then return end
+    local owner = foreignSearch or drainingSearch
+    if not inline and ConsumeUnownedSearchCompletion() then
+        -- The secure hook may have taken ownership between the event and
+        -- this replay. Keep the optional reply window just once.
+        if owner.opening and EmptyOpeningReply(snapshot) then
+            owner.opening = nil
+            SettleOpeningSearch({ discard = true })
+        end
+        return
+    end
     if received and request and settlingSearch == request then
         request.settledReply = snapshot
         return
@@ -1098,6 +1140,10 @@ ProcessSearchCompletion = function(received, request, snapshot, inline)
         return
     end
     pending = nil
+    if request.isViewOpen and EmptyOpeningReply(snapshot) then
+        SettleOpeningSearch(request)
+        return
+    end
     if not received and not request.discard then
         if not request.keepStatus then addon.status = "Search failed. Try again." end
         if not inline and request.onInterrupted then request.onInterrupted() end
@@ -1127,8 +1173,8 @@ local function ObserveSearchCompletion(received)
         return
     end
     local request = pending or (not foreignSearch and settlingSearch or nil)
-    -- Discarded requests never become current again. Only an owned, current response needs its IDs.
-    local snapshot = received and request and not request.discard and ResultSnapshot(GetTime())
+    local owner = foreignSearch or drainingSearch
+    local snapshot = received and (request or (owner and owner.opening)) and ResultSnapshot(GetTime())
     local deferred
     if request then
         -- The native post-hook can run before a deferred completion is replayed.
@@ -1137,7 +1183,6 @@ local function ObserveSearchCompletion(received)
         deferredOwnedCompletions = deferred
     else
         -- Surplus completions predate any new search started before replay.
-        local owner = foreignSearch or drainingSearch
         if received and not owner then
             -- A synchronous native reply precedes the secure post-hook. Only
             -- pair an isolated event with a single call in this frame. Never

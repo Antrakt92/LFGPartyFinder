@@ -102,7 +102,52 @@ do
     assert(#matches == 1 and matches[1] == group and uncertain[group],
         "known members stay filterable while the open roles are inconsistent")
     assert(not group.openRoles.dps and not group.openRoles.healer)
+    addon.db.fitsMe = false
+    receive(1)
+    receive(1,2)
+    assert(sounds == 2 and find("Button", "Groups (2)"),
+        "turning off Fits me must not turn impossible openings into alerts")
+    addon.db.fitsMe = true
+    local info, leader = C_LFGList.GetSearchResultInfo, C_LFGList.GetSearchResultLeaderInfo
+    local catalog = C_LFGList.GetActivityInfoTable
+    local saved, manual = addon.db.activities, addon.db.manualDungeonSelection
+    addon.db.activities, addon.db.manualDungeonSelection = {[1]=true, [2]=true}, true
+    C_LFGList.GetSearchResultInfo = function(id)
+        local row = info(id)
+        row.activityIDs = {2,1}
+        return row
+    end
+    C_LFGList.GetSearchResultLeaderInfo = function() return { areaName="Scarlet Graveyard" } end
+    for _, capacity in ipairs({false, 5, 10}) do
+        C_LFGList.GetActivityInfoTable = function(id)
+            local data = catalog(id)
+            if id ~= 2 then return data end
+            local other = {}
+            for k, v in pairs(data) do other[k] = v end
+            other.maxNumPlayers = capacity or nil
+            return other
+        end
+        receive(1)
+        receive(1,2)
+        local second = addon.groups[2]
+        local _, uncertain = addon.FilterGroups(addon.groups, {}, {dps=true})
+        assert(second.activity.id == 1 and not second.openRoles.dps and uncertain[second] and sounds == 2,
+            "a second dungeon cannot validate two vacancies in the displayed 4/5 party")
+    end
+    C_LFGList.GetActivityInfoTable = catalog
+    C_LFGList.GetSearchResultInfo, C_LFGList.GetSearchResultLeaderInfo = info, leader
+    addon.db.activities, addon.db.manualDungeonSelection = saved, manual
     C_LFGList.GetSearchResultMemberCounts = originalCounts
+    C_LFGList.GetSearchResultInfo = function(id)
+        local row = info(id)
+        row.numMembers = 3
+        return row
+    end
+    receive(1)
+    receive(1,2)
+    assert(sounds == 3, "a confirmed damage opening still matches when the other roles are missing")
+    C_LFGList.GetSearchResultInfo = info
+    sounds = 2
     receive(1)
 end
 addon.HideListing({count=4, target="B", partyGUID="p2"})

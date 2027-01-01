@@ -663,6 +663,40 @@ assert(#matches == 5 and matches[1] == first and matches[2].id == 103 and matche
     "keep incomplete vacancy data separate at the end and exclude known-full groups")
 assert(not uncertain[first] and not uncertain[partial])
 do
+    local leader, player = C_LFGList.GetSearchResultLeaderInfo, C_LFGList.GetSearchResultPlayerInfo
+    local totals = roleCounts[101]
+    local tank = {name="Group 101", isLeader=true, assignedRole="TANK", classFilename="WARRIOR"}
+    local visible
+    C_LFGList.GetSearchResultLeaderInfo = function(id)
+        if id == 101 then return tank end
+        return leader(id)
+    end
+    C_LFGList.GetSearchResultPlayerInfo = function(id, index)
+        if id ~= 101 then return player(id, index) end
+        if index == 2 then return visible end
+        return {isLeader=false, assignedRole="DAMAGER", classFilename="MAGE"}
+    end
+    roleCounts[101] = {TANK=0, HEALER=1, DAMAGER=3, TANK_REMAINING=1, HEALER_REMAINING=0, DAMAGER_REMAINING=0}
+    fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+    advance(0.2)
+    local group = addon.groups[1]
+    assert(group.filledRoles.tank and not group.filledRoles.healer and not group.openRoles.tank
+        and group.unknownRoles.tank and not group.rosterSlots,
+        "a known tank leader missing from the player rows invalidates the stale tank vacancy")
+    assert(group.hasCompleteClasses and group.memberClasses.WARRIOR and #group.members == 4)
+    assert(#addon.FilterGroups({group}, {healer=true}) == 0 and #addon.FilterGroups({group}, {tank=true}) == 1)
+    roleCounts[101] = totals
+    for _, present in ipairs({false, true}) do
+        visible = present and tank or nil
+        fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
+        advance(0.2)
+        group = addon.groups[1]
+        assert(#group.members == 4 and group.members[1].leader and group.members[2].role == 3)
+        assert(group.rosterSlots[2].vacant and group.openRoles.healer, "count the leader once on recovery")
+    end
+    C_LFGList.GetSearchResultLeaderInfo, C_LFGList.GetSearchResultPlayerInfo = leader, player
+end
+do
     -- Individual roles update before the aggregate counts when a member changes roles.
     assignedRoles[101][2] = "HEALER"
     fire("LFG_LIST_SEARCH_RESULT_UPDATED", 101)
@@ -1523,6 +1557,71 @@ do
         assert(#addon.players == 1 and addon.players[1].id == 301)
     end
     addon.db.searchLanguages = languages
+    addon.SelectionChanged()
+end
+
+-- The language can change on either side of the event, including while its
+-- processing waits for the secure hook. A shared empty response is not final.
+do
+    local prior = addon.db.searchLanguages
+    for _, stage in ipairs({ "before event", "before replay", "hidden", "combat" }) do
+        addon.db.searchLanguages = { enUS = true }
+        addon.SelectionChanged()
+        local open = true
+        assert(addon.Search(function() return open end))
+        local sent = #requests
+        local function change()
+            addon.db.searchLanguages = { ruRU = true }
+            addon.SelectionChanged()
+        end
+        if stage == "before event" then change() end
+        if stage == "hidden" then open = false end
+        if stage == "combat" then combat = true; assert(not addon.SearchFromClick()) end
+        visibleIDs = {}
+        fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+        if stage == "before replay" then change() end
+        advance(0.25)
+        if stage == "combat" then combat = false; fire("PLAYER_REGEN_ENABLED") end
+        if stage == "hidden" or stage == "combat" then open = true; change() end
+        local accepted, retry = addon.SearchFromClick()
+        assert(not accepted and retry and #requests == sent, "early dispatch during " .. stage)
+        receive(3)
+        assert(#addon.players == 0 and not addon.SearchReceivedAt(), "old language visible during " .. stage)
+        advance(0.75)
+        assert(addon.SearchFromClick() and #requests == sent + 1 and requests[#requests].languages.ruRU)
+        receive(1)
+        assert(#addon.players == 1 and addon.players[1].id == 1 and addon.players[1].target)
+    end
+    addon.db.searchLanguages = prior
+    addon.SelectionChanged()
+end
+
+for _, stage in ipairs({ "native before event", "native before replay", "removed row", "delisted row", "timeout grace" }) do
+    local prior = addon.db.searchLanguages
+    addon.db.searchLanguages = {enUS=true}
+    addon.SelectionChanged()
+    assert(addon.Search(canContinueAutomaticSearch))
+    addon.db.searchLanguages = {ruRU=true}
+    addon.SelectionChanged()
+    if stage == "timeout grace" then advance(searchDeadline + 0.5) end
+    if stage == "native before event" then C_LFGList.Search(2, 0, 0, nil, false, nil, {30}) end
+    result(910, "Gone", 10)
+    results[910].isDelisted = true
+    visibleIDs = stage == "removed row" and {911} or stage == "delisted row" and {910} or {}
+    fire("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    if stage == "native before replay" then C_LFGList.Search(2, 0, 0, nil, false, nil, {30}) end
+    local sent = #requests
+    advance(0.125)
+    if stage:find("native") then receive(2) end
+    advance(0.125)
+    assert(not addon.SearchFromClick() and #requests == sent, "late opening reply still possible: " .. stage)
+    receive(3)
+    advance(0.75)
+    assert(#addon.players == 0 and not addon.SearchReceivedAt())
+    resumeWithClick(sent)
+    receive(1)
+    assert(#addon.players == 1 and addon.players[1].id == 1)
+    addon.db.searchLanguages = prior
     addon.SelectionChanged()
 end
 

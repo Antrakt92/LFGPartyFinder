@@ -1168,7 +1168,10 @@ function addon.NotifyNewMatch()
     local function hasNew(entries)
         for _, entry in ipairs(entries) do
             if addon.IsNewListing(entry) and not parts.uncertainGroups[entry] and not addon.ContactHistory(entry) then
-                return true
+                -- With Fits me off an unverified group has no question mark.
+                -- Partial totals can still confirm a specific open role.
+                local open = entry.openRoles
+                if not entry.unknownRoles or open.tank or open.healer or open.dps then return true end
             end
         end
     end
