@@ -2061,7 +2061,11 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
         changed()
     else
-        if event == "GROUP_JOINED" or event == "GROUP_LEFT" or event == "PARTY_LEADER_CHANGED" then
+        -- The listing belongs to the home group. A separate instance
+        -- group may come and go without changing that draft.
+        local membership = event == "GROUP_JOINED" or event == "GROUP_LEFT"
+        local category = membership and read((...), "number")
+        if event == "PARTY_LEADER_CHANGED" or (membership and (not category or category ~= LE_PARTY_CATEGORY_INSTANCE)) then
             addon.partyRevision = addon.partyRevision + 1
             deferredQuickRoleRestore = nil
         elseif event == "GROUP_ROSTER_UPDATE" then

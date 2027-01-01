@@ -1728,6 +1728,28 @@ do
     LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, previousStyle)
     listing.voiceMode, nativeView.friendly = previousVoice, previousFlag
 end
+do
+    local oldHome, oldInstance = LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE
+    LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = 1, 2
+    local oldSaved = addon.db.listingComment
+    for _, event in ipairs({ "GROUP_JOINED", "GROUP_LEFT" }) do
+        settings.scripts.OnClick()
+        assertInline()
+        nativeComment = "While in queue"
+        commentChanged(edit, true)
+        finderEvents.scripts.OnEvent(finderEvents, event, LE_PARTY_CATEGORY_INSTANCE)
+        assertInline()
+        find("Button", "Players").scripts.OnClick()
+        assert(nativeComment == "" and #nativeActivities == 0 and addon.db.listingComment == "While in queue",
+            "an instance party event must not orphan the unchanged home draft")
+    end
+    local before = addon.partyRevision
+    finderEvents.scripts.OnEvent(finderEvents, "GROUP_LEFT", LE_PARTY_CATEGORY_HOME)
+    finderEvents.scripts.OnEvent(finderEvents, "GROUP_JOINED")
+    assert(addon.partyRevision == before + 2, "home or unknown transitions still invalidate previous actions")
+    LE_PARTY_CATEGORY_HOME, LE_PARTY_CATEGORY_INSTANCE = oldHome, oldInstance
+    addon.db.listingComment = oldSaved
+end
 -- If the user changes a setting after we cleaned the dirty flag, a
 -- subsequent retry no longer owns the draft, even if the last value matches.
 do
