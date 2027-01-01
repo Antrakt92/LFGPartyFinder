@@ -89,6 +89,26 @@ LFGVanilla_ToggleFrame()
 assert(not LFGParentFrame:IsShown())
 
 LFGParentFrame:Hide()
+do
+    local parent, loadUI, toggle, errors = LFGParentFrame, GroupFinderVanillaStyle_LoadUI, LFGVanilla_ToggleFrame, UIErrorsFrame
+    local message
+    UIErrorsFrame = { AddMessage = function(_, text) message = text end }
+    LFGParentFrame = nil
+    GroupFinderVanillaStyle_LoadUI = function() error("delayed Group Finder load") end
+    SlashCmdList.PARTYFINDERFOREVER("settings")
+    assert(message and not addonPanel:IsVisible())
+    GroupFinderVanillaStyle_LoadUI = function() LFGParentFrame = parent end
+    for _, fail in ipairs({ true, false }) do
+        message = nil
+        LFGVanilla_ToggleFrame = function() if fail then error("tab unavailable") end end
+        SlashCmdList.PARTYFINDERFOREVER("settings")
+        assert(message and not addonPanel:IsVisible())
+    end
+    LFGVanilla_ToggleFrame, GroupFinderVanillaStyle_LoadUI, UIErrorsFrame = toggle, loadUI, errors
+    LFGVanilla_ToggleFrame(1)
+    assert(visibleButton("Players"), "a failed slash command must not disable the next key press")
+    LFGVanilla_ToggleFrame(1)
+end
 addon.openedBefore = nil
 addon.Search = function() error("opening Settings must not start the default player search") end
 SlashCmdList.PARTYFINDERFOREVER("settings")

@@ -1296,26 +1296,20 @@ local function SelectView(view, focusComment)
     SearchOnFirstOpen()
 end
 
-local function OpenNativeListing(keepOverlay)
+local function OpenGroupFinder()
     if InCombatLockdown() then
         print(title .. ": " .. L("Open Group Finder after combat."))
         return
     end
     addon.EndNativeDraft()
-    if not LFGParentFrame then GroupFinderVanillaStyle_LoadUI() end
-    if not LFGVanilla_ToggleFrame then return end
-    if LFGParentFrame and LFGParentFrame:IsShown() then
-        LFGParentFrameTab1_OnClick()
-    else
-        openingNativeFromAddon = true
-        local ok, reason = pcall(LFGVanilla_ToggleFrame, 1)
-        openingNativeFromAddon = nil
-        if not ok then error(reason, 0) end
-    end
-    if LFGParentFrame and LFGParentFrame:IsVisible() then
-        if window and not keepOverlay then window:Hide() end
-        return true
-    end
+    openingNativeFromAddon = true
+    local ok = pcall(function()
+        if not LFGParentFrame then GroupFinderVanillaStyle_LoadUI() end
+        if LFGParentFrame and not LFGParentFrame:IsShown() then LFGVanilla_ToggleFrame(1) end
+    end)
+    openingNativeFromAddon = nil
+    if ok and LFGParentFrame and LFGParentFrame:IsVisible() then return true end
+    listingForm.ShowError("WoW could not refresh the listing form.")
 end
 
 local function BuildSettings(parent)
@@ -2317,7 +2311,6 @@ local function AddNativeLauncher()
 end
 
 listingForm = addon.CreateListingForm({
-    openNativeListing = OpenNativeListing,
     getWindow = function() return window end,
     isSettingsVisible = function() return window:IsVisible() and currentView == "settings" end,
     hideWindow = function() window:Hide() end,
@@ -2358,7 +2351,7 @@ SLASH_PARTYFINDERFOREVER1 = "/pff"
 SlashCmdList.PARTYFINDERFOREVER = function(message)
     local view = type(message) == "string" and message:match("^%s*settings%s*$") and "settings" or nil
     if not LFGParentFrame or not LFGParentFrame:IsShown() then
-        if not OpenNativeListing() then return end
+        if not OpenGroupFinder() then return end
     end
     if showEmbedded then showEmbedded(view) end
 end

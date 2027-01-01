@@ -1140,6 +1140,19 @@ settings.scripts.OnClick()
 assert(nativeCategory == 9 and nativeActivities[1] == 5 and nativeComment == "Unrelated Blizzard draft")
 assert(roleWrites == writesBeforeSettings and find("Button", "Open Blizzard form"),
     "visiting Settings preserves an unrelated Blizzard draft")
+do
+    local selectTab, visible = LFGParentFrameTab1_OnClick, LFGListingFrame.IsVisible
+    LFGListingFrame.IsVisible = function() return false end
+    for _, fail in ipairs({ true, false }) do
+        LFGParentFrameTab1_OnClick = function() if fail then error("tab unavailable") end end
+        listingError = nil
+        find("Button", "Open Blizzard form").scripts.OnClick()
+        assert(settings:IsVisible() and listingError and nativeCategory == 9 and nativeActivities[1] == 5
+            and nativeComment == "Unrelated Blizzard draft", "do not lose a foreign draft on a failed tab switch")
+    end
+    listingError = nil
+    LFGParentFrameTab1_OnClick, LFGListingFrame.IsVisible = selectTab, visible
+end
 combat = true
 loader.scripts.OnEvent(loader, "PLAYER_REGEN_DISABLED")
 find("Button", "Open Blizzard form").scripts.OnClick()
@@ -1930,7 +1943,67 @@ assert(find("Button", "Open Blizzard form"):IsVisible())
 LFGListingFrame.SetActivity = setActivity
 find("Button", "Players").scripts.OnClick()
 
+for _, missed in ipairs({ 1, 2 }) do
+    local count = 0
+    LFGListingFrame.SetActivity = function(...)
+        count = count + 1
+        if count ~= missed then return setActivity(...) end
+    end
+    settings.scripts.OnClick()
+    LFGListingFrame.SetActivity = setActivity
+    assertRestored()
+    assert(count == missed and nativeCategory == nil and LFGListingFrame.selectedActivities == 0 and nativeRoles.healer
+        and not LFGListingFrame.dirty, "roll back the prefix if a native activity was skipped")
+    assert(find("Button", "Open Blizzard form"))
+    find("Button", "Players").scripts.OnClick()
+end
+
+-- If the stock tab or its activity view is late, Settings remains usable.
+for _, failure in ipairs({ "tab", "listing", "view" }) do
+    local selectTab, visible, shown = LFGParentFrameTab1_OnClick, LFGListingFrame.IsVisible, nativeView.IsShown
+    local writes = roleWrites
+    if failure == "tab" then LFGParentFrameTab1_OnClick = function() error("activities not loaded") end
+    elseif failure == "listing" then LFGListingFrame.IsVisible = function() return false end
+    else nativeView.IsShown = function() return false end end
+    settings.scripts.OnClick()
+    LFGParentFrameTab1_OnClick, LFGListingFrame.IsVisible, nativeView.IsShown = selectTab, visible, shown
+    assertRestored()
+    assert(nativeCategory == nil and LFGListingFrame.selectedActivities == 0 and nativeRoles.healer)
+    assert(failure == "view" or writes == roleWrites, "wait for the stock tab before changing roles")
+    assert(find("Button", "Open comment field"), "missing immediate retry for " .. failure).scripts.OnClick()
+    assertInline()
+    find("Button", "Players").scripts.OnClick()
+    assertRestored()
+end
+
 local updateNativeActivities = LFGListingActivityView_UpdateActivities
+-- The stock tab may redirect the player while its controls are being prepared.
+for _, stage in ipairs({ "tab", "menu", "rows", "layout" }) do
+    local selectTab, setPoint = LFGParentFrameTab1_OnClick, actualPost.SetPoint
+    local writes = roleWrites
+    local function leave() find("Button", "Players").scripts.OnClick() end
+    if stage == "tab" then
+        LFGParentFrameTab1_OnClick = leave
+    elseif stage == "menu" then
+        nativeView.PlayStyleDropdown = { GenerateMenu = leave }
+    elseif stage == "rows" then
+        LFGListingActivityView_UpdateActivities = leave
+    else
+        actualPost.SetPoint = function(...)
+            actualPost.SetPoint = setPoint
+            setPoint(...)
+            leave()
+        end
+    end
+    settings.scripts.OnClick()
+    LFGParentFrameTab1_OnClick = selectTab
+    LFGListingActivityView_UpdateActivities, nativeView.PlayStyleDropdown = updateNativeActivities, nil
+    assertRestored()
+    assert(submit:IsVisible() and not focused and not nativeCategory and nativeRoles.healer
+        and #nativeActivities == 0, "return the draft after leaving Settings during " .. stage)
+    if stage == "tab" then assert(roleWrites == writes) end
+end
+
 do
     local setEnabled, nested = actualPost.SetEnabled, false
     LFGListingActivityView_UpdateActivities = function() partialDungeons = true end

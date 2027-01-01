@@ -10,7 +10,6 @@ function addon.CreateListingForm(ui)
     local pendingButtons = setmetatable({}, { __mode = "k" })
     local deferredNativeDraft, deferredComposer, restoringComposer
     local OpenListingDetails, RefreshCommentEditor, ReleaseDetachedDraft, RestoreDeferredComposer
-    local OpenNativeListing = ui.openNativeListing
     local Tooltip, ShowTooltip, HideTooltip = ui.tooltip, ui.showTooltip, ui.hideTooltip
     local button, text, SetContentText = ui.button, ui.text, ui.setContentText
 
@@ -591,7 +590,7 @@ function addon.CreateListingForm(ui)
 
     local function ShowInlineComposer(comment, post)
         local pane = parts.commentComposer
-        if not pane or not ui.getWindow():IsVisible() or not post or not post:IsVisible() then return false end
+        if not pane or not ui.isSettingsVisible() or not post or not post:IsVisible() then return false end
         local composer = { frames = {} }
         local ok = pcall(function()
             for _, frame in ipairs({ comment, post }) do
@@ -624,7 +623,8 @@ function addon.CreateListingForm(ui)
             PositionCommentControls(composer)
         end)
         if #composer.frames > 0 then inlineComposer = composer end
-        if not ok then
+        -- Native layout callbacks can leave Settings while the controls are moving.
+        if not ok or not ui.isSettingsVisible() then
             CloseInlineComposer()
             return false
         end
@@ -772,6 +772,17 @@ function addon.CreateListingForm(ui)
         end)
     end
 
+    local function ShowListingTab()
+        return not InCombatLockdown() and pcall(LFGParentFrameTab1_OnClick)
+            and LFGListingFrame and LFGListingFrame:IsVisible()
+    end
+
+    local function OfferCommentRetry(reason)
+        parts.commentBlocked = true
+        RefreshCommentEditor()
+        if parts.commentRetry:IsShown() then SetCommentHint(reason) end
+    end
+
     OpenListingDetails = function(focus)
         if inlineComposer then
             if focus and nativeDraft then pcall(nativeDraft.edit.SetFocus, nativeDraft.edit) end
@@ -849,9 +860,9 @@ function addon.CreateListingForm(ui)
         local function controlsChanged()
             return not IsCurrentComposer(draft) or listing.ActivityView ~= view
         end
-        if not OpenNativeListing(true) or not listing:IsVisible() or controlsChanged() then
-            SetCommentHint("WoW's comment field is unavailable.")
-            parts.commentBlocked = true
+        addon.EndNativeDraft()
+        if not ShowListingTab() or controlsChanged() or not ui.isSettingsVisible() then
+            OfferCommentRetry("WoW's comment field is unavailable.")
             return
         end
 
@@ -872,7 +883,8 @@ function addon.CreateListingForm(ui)
                 end
             end
             local function canContinue()
-                return ownedSelectionCount() ~= nil and addon.ListingState() == grouped and addon.CanCreateListing(activities, true)
+                return ownedSelectionCount() == (attempting or placed) and ui.isSettingsVisible()
+                    and addon.ListingState() == grouped and addon.CanCreateListing(activities, true)
             end
             local ok, prepared = pcall(function()
                 listing:SetCategorySelection(addon.dungeonCategory)
@@ -893,8 +905,8 @@ function addon.CreateListingForm(ui)
                     -- Post button. A late catalog failure can interrupt that refresh.
                     attempting = i
                     listing:SetActivity(id, true, true, true)
-                    placed, attempting = i, nil
                     if not canContinue() then return false end
+                    placed, attempting = i, nil
                 end
                 draft.wrotePlaystyle = true
                 LFGListingActivityView_OnPlayStyleSelectedInternal(view, data.generalPlaystyle)
@@ -928,10 +940,7 @@ function addon.CreateListingForm(ui)
         if view:IsShown() then
             if not pcall(LFGListingActivityView_UpdateActivities, view) or controlsChanged() or not view:IsVisible() then
                 ReleaseNativeDraft(draft)
-                SetCommentHint("WoW could not refresh the listing form.")
-                parts.commentBlocked = true
-                local currentEdit, currentPost = NativeControls(LFGListingFrame)
-                parts.commentRetry:SetShown(not deferredNativeDraft and currentEdit ~= nil and currentPost ~= nil)
+                OfferCommentRetry("WoW could not refresh the listing form.")
                 return
             end
             -- A row refresh can change the selection without replacing any controls.
@@ -997,8 +1006,7 @@ function addon.CreateListingForm(ui)
             end
         else
             ReleaseNativeDraft(draft)
-            SetCommentHint("WoW's comment field is unavailable.")
-            parts.commentBlocked = true
+            OfferCommentRetry("WoW's comment field is unavailable.")
         end
     end
 
@@ -1103,13 +1111,14 @@ function addon.CreateListingForm(ui)
                 ListingError("Open Group Finder after combat.")
                 return
             end
+            if not (LFGListingFrame and LFGListingFrame:IsVisible()) and not ShowListingTab() then
+                ListingError("WoW could not refresh the listing form.")
+                return
+            end
             local draft = nativeDraft
             local comment = RecoverNativeDraftComment(draft)
             CloseInlineComposer()
             if draft then draft.original = nil end
-            if not LFGListingFrame or not LFGListingFrame:IsVisible() then
-                LFGParentFrameTab1_OnClick()
-            end
             ui.hideWindow()
             if draft then pcall(draft.edit.SetFocus, draft.edit) end
             if comment ~= nil then addon.SaveListingComment(comment) end
