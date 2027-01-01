@@ -1381,13 +1381,27 @@ function addon.ListingState()
     return grouped, read(C_LFGList.HasActiveEntryInfo(), "boolean"), listingPending
 end
 
+-- Match the stock voice menu without losing a saved preference when
+-- Discord is temporarily unavailable on this client.
+function addon.ListingVoice()
+    local query = C_Discord and C_Discord.IsVoiceEnabled
+    local available = false
+    if type(query) == "function" then
+        local ok, enabled = pcall(query)
+        available = ok and read(enabled, "boolean") == true
+    end
+    local voice = addon.db.listingVoice
+    if voice == "Discord" and not available then voice = "None" end
+    return voice, available
+end
+
 function addon.ListingData(activities)
     local ids = {}
     for _, entry in ipairs(activities) do ids[#ids + 1] = entry.id end
     local playstyles = Enum.LFGEntryGeneralPlaystyle
     local voices = Enum.LFGEntryVoiceMode
     return { activityIDs = ids, generalPlaystyle = playstyles[addon.db.listingPlaystyle] or playstyles.FunRelaxed,
-        voiceMode = voices[addon.db.listingVoice] or voices.None,
+        voiceMode = voices[addon.ListingVoice()] or voices.None,
         newPlayerFriendly = addon.db.listingNewPlayerFriendly == true }
 end
 

@@ -1638,10 +1638,13 @@ local function BuildListingControls(parent)
                 function(choice) addon.db.listingPlaystyle = choice end, key))
         end
         local voice = LocalMenuText(menu:CreateButton(L("Voice chat")))
+        local current, discord = addon.ListingVoice()
         for _, value in ipairs({ {"None", "None"}, {"Discord", "Discord"},
             {"Legacy", "In-game"}, {"Custom", "Custom"} }) do
-            LocalMenuText(voice:CreateRadio(L(value[2]), function(choice) return addon.db.listingVoice == choice end,
-                function(choice) addon.db.listingVoice = choice end, value[1]))
+            if value[1] ~= "Discord" or discord then
+                LocalMenuText(voice:CreateRadio(L(value[2]), function(choice) return current == choice end,
+                    function(choice) current, addon.db.listingVoice = choice, choice end, value[1]))
+            end
         end
         menu:CreateDivider()
         LocalMenuText(menu:CreateButton(L("Comment…"), function()

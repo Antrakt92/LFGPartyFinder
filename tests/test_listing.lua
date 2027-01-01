@@ -591,24 +591,53 @@ assert(not select(3, addon.ListingState()) and submit.enabled,
     "the next refused creation does not inherit ambiguity after confirmed removal")
 C_LFGList.CreateListing = publish
 table.remove(deferred, 1)()
-local menuItems = {}
+local menuItems, menuSelected = {}, {}
 local function menuItem(data)
     local options = {}
     menuItems[data] = options
-    return { CreateRadio = function(_, _, _, click, key) options[key] = click end }
+    return { CreateRadio = function(_, _, selected, click, key)
+        options[key] = click
+        if data == "Voice chat" and selected(key) then menuSelected[key] = true end
+    end }
 end
 local openComment
-gear.generator(nil, {
-    CreateButton = function(_, label, click)
-        assert(label ~= "Add comment…" and label ~= "Saved comment…")
-        if label == "Comment…" then openComment = click end
-        return menuItem(label)
-    end,
-    CreateDivider = function() end,
-})
+local function openOptions()
+    menuSelected = {}
+    gear.generator(nil, {
+        CreateButton = function(_, label, click)
+            assert(label ~= "Add comment…" and label ~= "Saved comment…")
+            if label == "Comment…" then openComment = click end
+            return menuItem(label)
+        end,
+        CreateDivider = function() end,
+    })
+end
+C_Discord = { IsVoiceEnabled = function() return true end }
+openOptions()
 menuItems.Playstyle.Learning("Learning")
 menuItems["Voice chat"].Discord("Discord")
 addon.InitializeSettings()
+do
+    local voiceEnabled = C_Discord
+    submit.scripts.OnMouseDown(submit, "LeftButton")
+    C_Discord = nil
+    cleared = false
+    submit.scripts.OnClick(submit)
+    assert(not cleared and #publications == 1, "do not submit a different voice mode after a press")
+    for _, disabled in ipairs({ false, {}, { IsVoiceEnabled = function() return false end },
+        { IsVoiceEnabled = function() error("unavailable") end }, { IsVoiceEnabled = function() end } }) do
+        C_Discord = disabled
+        openOptions()
+        local options = menuItems["Voice chat"]
+        assert(options.None and options.Legacy and options.Custom and not options.Discord and menuSelected.None)
+        assert(addon.ListingData({}).voiceMode == Enum.LFGEntryVoiceMode.None and addon.db.listingVoice == "Discord",
+            "Discord availability affects this listing, not the saved preference")
+    end
+    C_Discord = voiceEnabled
+    openOptions()
+    assert(menuItems["Voice chat"].Discord and menuSelected.Discord and not menuSelected.None
+        and addon.ListingData({}).voiceMode == Enum.LFGEntryVoiceMode.Discord)
+end
 grouped = true
 assert(not addon.CreateListing() and #publications == 1)
 leader = true
