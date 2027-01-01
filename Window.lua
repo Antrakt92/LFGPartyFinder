@@ -1150,7 +1150,6 @@ function addon.Refresh()
     end
     local searchLanguageLabel = SearchLanguageLabel(addon.db.searchLanguages)
     parts.languageFilter:OverrideText(searchLanguageLabel)
-    addon.PaintContentFont(parts.languageFilter.Text, searchLanguageLabel)
     local hasRoomRoles = addon.HasAnyRole(roles)
     local fitsMe = hasRoomRoles and addon.db.fitsMe == true
     parts.roomFilter:SetEnabled(hasRoomRoles)
@@ -1202,13 +1201,12 @@ function addon.Refresh()
     local label = activities[1] and activities[1].name or L("Choose dungeons")
     if #activities > 1 then label = label .. " +" .. (#activities - 1) end
     parts.activity:OverrideText(label)
-    addon.PaintContentFont(parts.activity.Text, label)
     if currentView == "settings" then listingForm.RefreshEditor(activities, complete) end
     local showListing = currentView ~= "settings" and (#activities > 0 or active == true or waiting ~= nil)
     parts.listingControls:SetShown(showListing)
     parts.myRoles:SetShown(currentView == "groups" or (showListing and grouped == false))
     parts.myRolesLabel:SetText(L(listedSolo and "Listed" or "My roles"))
-    parts.layoutToolbar()
+    parts.layoutToolbar(searchLanguageLabel, label)
     for _, role in ipairs(addon.roles) do
         local check = parts.roleChoices[role.key]
         check:SetChecked(roles ~= nil and roles[role.key] == true)
@@ -1233,7 +1231,7 @@ function addon.Refresh()
         end
         local label = L(buttonLabel)
         parts.createListing:SetText(label)
-        addon.PaintContentFont(parts.createListing:GetFontString(), waiting and label)
+        addon.FitCaption(parts.createListing:GetFontString(), parts.createListing:GetWidth() - 20, waiting and label)
         parts.createListing:SetEnabled(canManage and active ~= nil and not waiting)
         parts.updateListingStatus(active)
     end
@@ -1902,6 +1900,7 @@ local function BuildContents()
         caption:ClearAllPoints()
         caption:SetPoint("LEFT", 20, 0)
         caption:SetPoint("RIGHT", -5, 0)
+        caption:SetWordWrap(false)
     end
     nearby.tick = nearby:CreateTexture(nil, "ARTWORK")
     nearby.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
@@ -1970,6 +1969,7 @@ local function BuildContents()
         roomCaption:ClearAllPoints()
         roomCaption:SetPoint("LEFT", 19, 0)
         roomCaption:SetPoint("RIGHT", -4, 0)
+        roomCaption:SetWordWrap(false)
     end
     room.tick = room:CreateTexture(nil, "ARTWORK")
     room.tick:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
@@ -1994,16 +1994,18 @@ local function BuildContents()
     end)
     parts.styleFilter = styleFilter
     parts.groupFilter = groupFilter
-    parts.layoutToolbar = function()
+    parts.layoutToolbar = function(languageText, dungeonText)
         local languages = parts.languageFilter
         if languages and languages.Text then
             -- Keep the class buttons in place. Give the icon's inset to long labels.
+            addon.FitCaption(languages.Text, languages:GetWidth() - 32, languageText or languages.Text:GetText())
             local showIcon = MeasuredTextWidth(languages.Text, 0) + 50 <= languages:GetWidth()
             languages.chatIcon:SetShown(showIcon)
             languages.Text:SetPoint("LEFT", showIcon and 26 or 8, 0)
         end
         if styleFilter:IsShown() and styleFilter.Text then
             -- Leave room for the label insets and arrow, even in longer translations.
+            addon.FitCaption(styleFilter.Text, 122)
             local width = math.ceil(MeasuredTextWidth(styleFilter.Text, 0)) + 30
             styleFilter:SetWidth(math.max(styleWidth, math.min(154, width)))
         end
@@ -2014,12 +2016,23 @@ local function BuildContents()
             parts.createListing:SetWidth(buttonWidth)
             activity:SetWidth(dungeonWidth - 2 * (buttonWidth - toolbarButtonWidth))
         end
+        if activity.Text then
+            addon.FitCaption(activity.Text, activity:GetWidth() - 32, dungeonText or activity.Text:GetText())
+        end
+        addon.FitCaption(search:GetFontString(), buttonWidth - 8)
+        addon.FitCaption(caption, nearby:GetWidth() - 25)
+        addon.FitCaption(needsCaption, needs:GetWidth() - 16)
+        addon.FitCaption(roomCaption, room:GetWidth() - 23)
+        addon.FitCaption(parts.myRolesLabel, parts.myRolesLabel:GetWidth())
+        addon.FitCaption(parts.resetFilters:GetFontString(), parts.resetFilters:GetWidth() - 8)
+        for _, tab in pairs(parts.tabs) do addon.FitCaption(tab:GetFontString(), tab:GetWidth() - 8) end
         local width = read(window:GetWidth(), "number")
         local available = (width and width > 0 and width or 454) - roleInset - friendlyInset
             - parts.myRoles:GetWidth() - parts.newPlayerFriendly:GetWidth() - 2 * roleGap
         local iconRowWidth = 90
         local function layout(label, checks, action, minimum, maximum)
             local limit = math.max(1, available - iconRowWidth - action:GetWidth())
+            addon.FitCaption(label, math.min(limit, maximum) - 2)
             local labelWidth = math.min(limit, maximum, math.max(minimum, math.ceil(MeasuredTextWidth(label, 0)) + 2))
             label:SetWidth(labelWidth)
             label:SetWordWrap(false)

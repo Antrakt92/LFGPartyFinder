@@ -555,6 +555,52 @@ find("Button", "设置")
 assert(commentHint:GetText() == "WoW 的备注栏不可用。")
 assert(sample:GetFont() == cjk.path)
 
+do
+    local findRoles = find("FontString", addon.Translate("Find roles"))
+    local myRoles = find("FontString", addon.Translate("My roles"))
+    local wide, writes, set = true, 0, findRoles.SetFont
+    function findRoles:GetUnboundedStringWidth()
+        return wide and self:GetFont() == cjk.path and 105 or 46
+    end
+    function findRoles:SetFont(...)
+        writes = writes + 1
+        return set(self, ...)
+    end
+    function myRoles:GetUnboundedStringWidth() return 55 end
+    addon.Refresh()
+    assert(findRoles:GetFont() == "Blizzard.ttf" and myRoles:GetFont() == cjk.path,
+        "an oversized role caption needs a readable face without changing the others")
+    local first = writes
+    for _ = 1, 25 do addon.Refresh() end
+    assert(writes == first, "repeated refreshes must not switch between the two fonts")
+    wide = false
+    addon.RefreshAppearance()
+    addon.Refresh()
+    assert(findRoles:GetFont() == cjk.path, "retry the preferred face when its metrics change")
+    findRoles.GetUnboundedStringWidth, findRoles.SetFont, myRoles.GetUnboundedStringWidth = nil, nil, nil
+end
+
+do
+    addon.SetAppearancePreview("ruRU", roman)
+    local label = CreateFrame("FontString")
+    addon.TrackFont(label)
+    label:SetText("Записать группу")
+    function label:GetUnboundedStringWidth() return self:GetFont() == roman.path and 135 or 78 end
+    rejectedTestFont = baseline.path
+    addon.FitCaption(label, 92)
+    rejectedTestFont = nil
+    addon.FitCaption(label, 92)
+    assert(label:GetFont() == baseline.path, "a failed fallback must recover for the same translated caption")
+    addon.FitCaption(label, 150)
+    assert(label:GetFont() == roman.path, "more space restores the preferred face")
+    addon.FitCaption(label, 92)
+    label:SetText("Снять")
+    label.GetUnboundedStringWidth = function() return 55 end
+    addon.FitCaption(label, 92)
+    assert(label:GetFont() == roman.path, "a shorter action must not inherit the previous fallback")
+    addon.SetAppearancePreview(nil)
+end
+
 -- A tab click can precede the timer that restores the language after a hover.
 for _, tab in ipairs({ "Players", "Groups" }) do
     language:OpenMenu()

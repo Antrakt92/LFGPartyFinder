@@ -280,6 +280,28 @@ function addon.PaintContentFont(control, value, freeText)
     end
 end
 
+-- Measure a fixed-width label once per text, width and appearance. A wide
+-- display face must not reduce a short action to a couple of letters.
+function addon.FitCaption(control, width, content)
+    local original = fonts[control]
+    if not original or original.painting then return end
+    local text = read(control:GetText(), "string")
+    if text and original.fittedText == text and original.fittedWidth == width then
+        if original.failures > 0 then ApplyTrackedFont(control, original, original.contentFont) end
+        return
+    end
+    original.fittedText = nil
+    addon.PaintContentFont(control, content)
+    if not text or original.needsContentFont or original.failures > 0 then return end
+    local size = original.contentFont and read(control:GetUnboundedStringWidth(), "number")
+    if original.contentFont and (not size or size <= 0) then return end
+    original.fittedText, original.fittedWidth = text, width
+    if size and size > width then
+        local fallback = addon.DefaultFont()
+        if fallback ~= original.contentFont then ApplyTrackedFont(control, original, fallback) end
+    end
+end
+
 function addon.TrackFont(control, previewOnly)
     if not control or fonts[control] or not control.GetFont or not control.SetFont then return end
     -- The first measurement may be unavailable. Keep the control for the next
@@ -304,6 +326,7 @@ local function ApplyFonts()
     local font = addon.EffectiveFont()
     for control, original in pairs(fonts) do
         original.failures = 0
+        original.fittedText = nil
         if not original.previewOnly then
             local effective = ContentFont(original.needsContentFont, font)
             ApplyTrackedFont(control, original, effective)
