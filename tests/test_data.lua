@@ -107,6 +107,15 @@ assert(#others.SHAMAN == 1 and others.SHAMAN[1].id == 4)
 assert(#others.UNKNOWN == 1 and others.UNKNOWN[1].id == 5)
 assert(others.DRUID and #others.DRUID == 1 and others.DRUID[1].id == 6, "unknown healing role stays visible")
 assert(total == 5 and nearbyCount == 2, "both counts respect role filters")
+do
+    local tied = {
+        { id = 9, name = "Same", class = "MAGE", rank = 1 },
+        { id = 2, name = "Same", class = "MAGE", rank = 1 },
+    }
+    local sorted = addon.GroupPlayers(tied, {})
+    assert(sorted.MAGE[1] == tied[2] and sorted.MAGE[2] == tied[1],
+        "rows with identical visible names keep a stable order without reordering the search")
+end
 nearby, others, total, nearbyCount = addon.GroupPlayers(players, { healer = true }, { DRUID = true }, true)
 assert(#nearby.SHAMAN == 2 and not next(others), "Nearby-only shows only the nearby class buckets")
 assert(total == 4 and nearbyCount == 2, "Nearby-only does not alter counts before the proximity filter")

@@ -977,6 +977,20 @@ assert(#addon.players == 0 and addon.status == "Selection changed. Search again.
     "a confirmed inactive listing removes its off-level activity from the query")
 
 local fullCatalog = C_LFGList.GetAvailableActivities
+do
+    local second = activities[30]
+    activities[30] = activities[10]
+    C_LFGList.GetAvailableActivities = function() return { 30, 10 } end
+    for _, id in ipairs({ 10, 30 }) do
+        PartyFinderForeverDB = { activities = { [id] = true } }
+        addon.InitializeSettings()
+        local picked, automatic = addon.SelectedActivities()
+        assert(picked[1].id == id and automatic == (id == 10),
+            "legacy defaults with the same translated name must keep the manually chosen ID")
+    end
+    activities[30], C_LFGList.GetAvailableActivities = second, fullCatalog
+end
+
 C_LFGList.GetAvailableActivities = function() return { 30, restrictedActivity } end
 PartyFinderForeverDB = { activities = { [30] = true } }
 addon.InitializeSettings()
@@ -1215,6 +1229,10 @@ end
 assert(not excludesClass("HUNTER"), "contradictory aggregate counts cannot prove class absence with a partial roster")
 classCounts = { MAGE = 1, WARRIOR = 2 }
 assert(excludesClass("HUNTER") and not excludesClass("WARRIOR"), "consistent aggregate counts fill missing roster data")
+for _, invalid in ipairs({ -1, 0.5, 4, math.huge, 0 / 0 }) do
+    classCounts.HUNTER = invalid
+    assert(not excludesClass("HUNTER"), "invalid class totals cannot establish absence")
+end
 classCounts.HUNTER = restrictedActivity
 assert(not excludesClass("HUNTER"), "an unreadable class count cannot prove class absence")
 classRows, classCounts = { "MAGE", "MAGE", "WARRIOR" }, { HUNTER = 1, MAGE = 1, WARRIOR = 1 }

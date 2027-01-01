@@ -259,6 +259,16 @@ addon.InitializeSettings()
 local results = { { id=1, name="Current", count=1, class="MAGE" } }
 addon.players, addon.searchResultState, addon.status = results, "complete", nil
 addon.Refresh()
+do
+    local saved, manual = addon.db.activities, addon.db.manualDungeonSelection
+    addon.db.activities = { [1] = true }
+    for _, auto in ipairs({ false, true }) do
+        addon.SetAutomaticDungeonSelection(auto)
+        assert(addon.players == results and not addon.status and addon.db.manualDungeonSelection == (not auto),
+            "restoring the same dungeon must not retire the current search")
+    end
+    addon.db.activities, addon.db.manualDungeonSelection = saved, manual
+end
 languages:PickOption(1)
 assert(not next(addon.db.searchLanguages) and not addon.status and addon.players == results,
     "switching from eleven saved languages to All must not invalidate the same query")

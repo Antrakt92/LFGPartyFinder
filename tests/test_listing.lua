@@ -1976,6 +1976,32 @@ for _, failure in ipairs({ "tab", "listing", "view" }) do
     assertRestored()
 end
 
+-- Missing native anchors or interrupted layout must always leave a working way back.
+for _, frame in ipairs({ actualPost, actualComment }) do
+    local get = frame.GetPoint
+    frame.GetPoint = function() return "BOTTOM", nil, "TOP", 0, 0 end
+    settings.scripts.OnClick()
+    frame.GetPoint = get
+    assertRestored()
+    assert(find("Button", "Open Blizzard form"))
+    assert(nativeCategory == nil and nativeRoles.healer)
+    find("Button", "Players").scripts.OnClick()
+    settings.scripts.OnClick()
+    assertInline()
+    frame:ClearAllPoints()
+    local set = frame.SetPoint
+    frame.SetPoint = function()
+        frame.SetPoint = set
+        error("native view was refreshed during layout")
+    end
+    nativeShown()
+    assertRestored()
+    assert(nativeCategory == nil and nativeRoles.healer)
+    assert(find("Button", "Open comment field")).scripts.OnClick()
+    assertInline()
+    find("Button", "Players").scripts.OnClick()
+end
+
 local updateNativeActivities = LFGListingActivityView_UpdateActivities
 -- The stock tab may redirect the player while its controls are being prepared.
 for _, stage in ipairs({ "tab", "menu", "rows", "layout" }) do
@@ -2745,6 +2771,12 @@ addon.db.listingComment = "Newly typed comment"
 reference.scripts.OnEnter(reference)
 assert(tooltipOwner == reference and tooltipLine == longComment:gsub("|", "||") and tooltipWrap,
     "the Settings tooltip wraps the entire escaped reference shown when the editor opened")
+reference.scripts.OnLeave(reference)
+assert(not tooltipOwner, "moving off the draft must dismiss its tooltip")
+tooltipOwner = actualPost
+reference.scripts.OnLeave(reference)
+assert(tooltipOwner == actualPost, "a late leave must not hide another control's tooltip")
+reference.scripts.OnEnter(reference)
 addon.EndNativeDraft()
 assert(not tooltipOwner and not reference:IsVisible(), "unmounting the editor dismisses its tooltip")
 addon.db.listingComment = savedDraft
