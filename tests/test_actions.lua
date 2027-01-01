@@ -78,6 +78,28 @@ local function assertAction(kind, target, pattern)
 end
 
 do
+    local getAvailable = C_LFGList.GetAvailableActivities
+    local function removeSelectedDungeon() return {2} end
+    for _, action in ipairs({addon.Refresh, addon.Act, addon.OpenWhisper}) do
+        C_LFGList.GetAvailableActivities = removeSelectedDungeon
+        action(solo)
+        assert(#calls == 0 and #addon.players == 0 and #addon.groups == 0,
+            "a catalog change without an event must invalidate cards before displaying or contacting them")
+        C_LFGList.GetAvailableActivities = getAvailable
+        completeSearch()
+        solo, group = assert(addon.players[1]), assert(addon.groups[1])
+    end
+    C_LFGList.GetAvailableActivities = function() return {2,1} end
+    addon.Refresh()
+    assert(solo.target and #addon.players == 1, "reordering the same dungeons keeps the search usable")
+    C_LFGList.GetAvailableActivities = function() end
+    assert(not addon.OpenWhisper(group) and #calls == 0 and not solo.target,
+        "a temporarily unreadable catalog must also stop old contacts")
+    C_LFGList.GetAvailableActivities = getAvailable
+    completeSearch()
+    solo, group = assert(addon.players[1]), assert(addon.groups[1])
+end
+do
     local function expectNoInvite()
         local ok, reason = addon.Act(solo)
         assert(ok == false and reason and #calls == 0 and not addon.ContactHistory(solo),
@@ -441,6 +463,11 @@ do
     inferred = "dps"
     release()
     assert(#calls == 0 and errorText, "a transient talent change must not send a different role")
+    press("Group leader")()
+    assert(calls[1] and calls[1].dps and not calls[1].tank,
+        "the first retry must use the visible new role without waiting for a talent event")
+    assertAction("request", "Group leader")
+    now = now + 2
     inferred = "tank"
     addon.db.askText = "Ready"
     openMenu("Group leader")

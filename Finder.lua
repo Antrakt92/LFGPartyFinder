@@ -362,10 +362,14 @@ local function SearchBusy()
         or (settlingSearch and settlingSearch.discard)
 end
 
-function addon.SelectionChanged()
+local function InvalidateSelection()
     if pending then pending.discard = true end
     ResetSearchResults("Selection changed. Search again.")
     if SearchBusy() then WaitForSearch(nil, addon.status) end
+end
+
+function addon.SelectionChanged()
+    InvalidateSelection()
     changed()
 end
 
@@ -383,6 +387,7 @@ end
 
 local function MarkSelectionUncertain()
     selectionUncertain = true
+    if not addon.status then addon.status = catalogLoadingStatus end
     ClearResultTargets()
 end
 
@@ -392,33 +397,48 @@ function addon.SearchReceivedAt()
     end
 end
 
+local function SameSelection(query, activities)
+    -- SelectedActivities only returns unique IDs.
+    local count = 0
+    for _ in pairs(query) do count = count + 1 end
+    if count ~= #activities then return false end
+    for _, entry in ipairs(activities) do
+        if not query[entry.id] then return false end
+    end
+    return true
+end
+
+-- A catalog change can predate its event. Check the actual selection again
+-- before painting or using cards, even when unrelated listing data is loading.
+function addon.ValidateResultSelection(activities, complete)
+    if not next(activeQuery) or SameSelection(activeQuery, activities) then return true end
+    if complete then
+        InvalidateSelection()
+    else
+        MarkSelectionUncertain()
+    end
+    return false
+end
+
 local function ReconcileQuerySelection(refreshMetadata)
     local query = pending and not pending.discard and pending.activities or activeQuery
     local hasQuery = next(query) ~= nil
     local awaitingChoice = addon.status == "Choose a dungeon to search."
     if not hasQuery and addon.status ~= catalogLoadingStatus and not awaitingChoice then return true end
-    local available, complete = addon.Activities()
+    local selectedActivities, _, complete = addon.SelectedActivities()
     if not complete then
         MarkSelectionUncertain()
-        if not addon.status then addon.status = catalogLoadingStatus end
         changed()
         return false
     end
     local recovered = selectionUncertain == true
     selectionUncertain = nil
     if not hasQuery then
-        if awaitingChoice and #addon.SelectedActivities(available, complete) == 0 then return true end
+        if awaitingChoice and #selectedActivities == 0 then return true end
         addon.status = PreviousResultsStatus()
         return true
     end
-    local selected, selectedActivities = {}, addon.SelectedActivities(available, complete)
-    for _, entry in ipairs(selectedActivities) do
-        if not query[entry.id] then addon.SelectionChanged(); return false end
-        selected[entry.id] = true
-    end
-    for id in pairs(query) do
-        if not selected[id] then addon.SelectionChanged(); return false end
-    end
+    if not SameSelection(query, selectedActivities) then addon.SelectionChanged(); return false end
     if recovered and addon.status == catalogLoadingStatus then
         if activeResults.ids then addon.status = nil else addon.status = PreviousResultsStatus() end
     end
@@ -1730,6 +1750,8 @@ local function ActionTarget(entry)
     if selectionUncertain or not entry or not entry.target or entry.own then return end
     local destination = entry.activity and entry.activity.id
     if not destination or not activeQuery[destination] or not activeResults.seen or not activeResults.seen[entry.id] then return end
+    local selected, _, complete = addon.SelectedActivities()
+    if not addon.ValidateResultSelection(selected, complete) then changed(); return end
     local current = read(C_LFGList.GetSearchResultInfo(entry.id), "table")
     if not current or read(current.leaderName, "string") ~= entry.target or read(current.hasSelf, "boolean") ~= false
         or read(current.numMembers, "number") ~= entry.count or read(current.isDelisted, "boolean") ~= false then return end
@@ -1770,6 +1792,12 @@ function addon.ResolveCardAction(entry)
     return message == "" and "request" or "joinMessage", message
 end
 
+local function ActionChanged()
+    -- Some role and party changes reach the API before the UI event.
+    changed()
+    return false, "The listing action changed. Try again."
+end
+
 function addon.Act(entry, expectedAction, context)
     if InCombatLockdown() then return false, "Finish combat before inviting or asking to join." end
     local now = GetTime()
@@ -1779,7 +1807,7 @@ function addon.Act(entry, expectedAction, context)
     if action == "unavailable" then return false, "You cannot invite players right now." end
     if (expectedAction and action ~= expectedAction) or (context and (context.grouped ~= inParty
         or context.revision ~= addon.partyRevision or context.message ~= message)) then
-        return false, "The listing action changed. Try again."
+        return ActionChanged()
     end
     if now < nextAction then return nil, "Please wait two seconds between actions." end
 
@@ -1821,7 +1849,7 @@ function addon.Act(entry, expectedAction, context)
     else
         local roles = action == "request" and addon.EffectiveListingRoles(addon.ListingState())
         if action == "request" and context and roles ~= context.roles and not addon.ListingRolesMatch(roles, context.roles) then
-            return false, "The listing action changed. Try again."
+            return ActionChanged()
         end
         nextAction = now + 2
         if action == "request" then

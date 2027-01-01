@@ -1055,6 +1055,7 @@ function addon.Refresh()
     local grouped, active, waiting = addon.ListingState()
     local available, complete = addon.Activities()
     local activities, automatic = addon.SelectedActivities(available, complete)
+    addon.ValidateResultSelection(activities, complete)
     local party, partyUncertain = addon.PartyNeeds(grouped, activities)
     PaintPartyNeeds(party)
     local missing = addon.db.missingRoles and party and party.missing
