@@ -1026,6 +1026,18 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_ACTIVE_ENTRY_UPDATE")
 assert(not select(3, addon.ListingState()) and submit.enabled)
 assert(nativeComment == "Already submitted from the Blizzard form")
 cleared = false
+do
+    LFGListingFrame:SetAllActivities(false)
+    LFGListingFrame:SetDirty(false)
+    nativeComment = "A programmatically loaded new draft"
+    commentChanged(edit, false)
+    assert(not addon.CreateListing() and not cleared and #publications == directPublications,
+        "an updated comment is not stale posted text even after Blizzard resets the form flags")
+    active = true
+    LFGListingFrame:LoadActiveEntry()
+    active = false
+    LFGListingFrame:SetActivity(5, true)
+end
 for _, change in ipairs({"retyped", "reloaded", "replaced"}) do
     local setRoles = C_LFGListRoles.SetRoles
     C_LFGListRoles.SetRoles = function(roles, limit)
@@ -1607,6 +1619,86 @@ LFGUtil_GetFilteredActivities = function(category, group)
     return activities
 end
 enforceStockActivityReads = true
+-- Restoration needs a positive readback even if the native setter returned normally.
+do
+    local listing = LFGListingFrame
+    local friendly = listing.NewPlayerFriendlyButton.CheckButton
+    local previousStyle, previousVoice, previousFlag = nativeView.generalPlaystyle, listing.voiceMode, nativeView.friendly
+    for _, step in ipairs({
+        {listing, "SetDirty"}, {listing, "SetAllActivities"}, {listing, "SetCategorySelection"},
+        {_G, "LFGListingActivityView_OnPlayStyleSelectedInternal"}, {friendly, "SetChecked"},
+    }) do
+        for _, fault in ipairs({"error", "unchanged", "after"}) do
+            local owner, key = unpack(step)
+            local original, attempts = owner[key], 0
+            listing:SetCategorySelection(9)
+            LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, Enum.LFGEntryGeneralPlaystyle.Expert)
+            listing.voiceMode, nativeView.friendly = Enum.LFGEntryVoiceMode.Custom, true
+            settings.scripts.OnClick()
+            assertInline()
+            owner[key] = function(...)
+                attempts = attempts + 1
+                if fault == "after" then
+                    original(...)
+                elseif attempts == 3 then
+                    return original(...)
+                elseif fault == "unchanged" then
+                    return
+                end
+                error("injected failure in " .. key)
+            end
+            find("Button", "Players").scripts.OnClick()
+            for _ = 1, 8 do addon.Refresh() end
+            owner[key] = original
+            assert(attempts == (fault == "after" and 1 or 3) and not listing.dirty
+                and nativeCategory == 9 and #nativeActivities == 0 and nativeView.friendly
+                and listing.voiceMode == Enum.LFGEntryVoiceMode.Custom and style == Enum.LFGEntryGeneralPlaystyle.Expert,
+                key .. " did not settle after " .. fault .. " (" .. attempts .. " attempts)")
+        end
+    end
+    local getCategorySelection, setCategorySelection = listing.GetCategorySelection, listing.SetCategorySelection
+    local accessible, hidden = canaccessvalue, {}
+    canaccessvalue = function(value) return value ~= hidden and accessible(value) end
+    for _, delayed in ipairs({ true, false }) do
+        listing:SetCategorySelection(9)
+        listing.voiceMode, nativeView.friendly = Enum.LFGEntryVoiceMode.Custom, true
+        settings.scripts.OnClick()
+        assertInline()
+        local pendingRead, attempts = false, 0
+        listing.GetCategorySelection = function(self)
+            if pendingRead then pendingRead = false; return hidden end
+            return getCategorySelection(self)
+        end
+        listing.SetCategorySelection = function(self, category)
+            attempts = attempts + 1
+            pendingRead = true
+            if delayed then setCategorySelection(self, category) end
+        end
+        local badDropdown = { GenerateMenu = function() error("refresh interrupted") end }
+        nativeView.PlayStyleDropdown, nativeView.VoiceChatDropdown = badDropdown, badDropdown
+        find("Button", "Players").scripts.OnClick()
+        for _ = 1, 24 do addon.Refresh() end
+        nativeView.PlayStyleDropdown, nativeView.VoiceChatDropdown = nil, nil
+        listing.GetCategorySelection, listing.SetCategorySelection = getCategorySelection, setCategorySelection
+        assert(attempts == (delayed and 1 or 5) and nativeCategory == (delayed and 9 or addon.dungeonCategory)
+            and listing.voiceMode == Enum.LFGEntryVoiceMode.Custom and nativeView.friendly,
+            "a delayed category readback cannot repeat success or remove the retry limit")
+    end
+    -- Unreadable state is not evidence that the draft is still ours.
+    listing:SetCategorySelection(9)
+    settings.scripts.OnClick()
+    assertInline()
+    local originalDirty = listing.dirty
+    listing.dirty = hidden
+    find("Button", "Players").scripts.OnClick()
+    assert(listing.dirty == hidden and #nativeActivities == 2, "cleanup must wait for a readable dirty flag")
+    listing.dirty = originalDirty
+    addon.Refresh()
+    assert(nativeCategory == 9 and #nativeActivities == 0)
+    canaccessvalue = accessible
+    LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, previousStyle)
+    listing.voiceMode, nativeView.friendly = previousVoice, previousFlag
+end
 LFGListingFrame:SetCategorySelection(9)
 settings.scripts.OnClick()
 assertInline()

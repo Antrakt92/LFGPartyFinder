@@ -1609,9 +1609,11 @@ local function NeedsDraftReview(listing, edit, draft)
     if draft == nil then return true end
     -- Stock may recompute dirty on reopening, or retain posted text after Unlist.
     local observed = observedComment
-    if observed and observed.edit == edit and (observed.text == nil or draft == observed.text) then
-        return observed.fromUser or observed.owner ~= listing.ActivityView.Comment
-            or observed.revision ~= addon.nativeEditRevisions[edit]
+    if observed and observed.edit == edit then
+        if observed.owner ~= listing.ActivityView.Comment or observed.revision ~= addon.nativeEditRevisions[edit] then
+            return true
+        end
+        if observed.text == nil or draft == observed.text then return observed.fromUser end
     end
     return not isReadable(listing.dirty) or listing.dirty or not listing.IsAnyActivitySelected
         or read(listing:IsAnyActivitySelected(), "boolean") ~= false

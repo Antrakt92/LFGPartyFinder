@@ -281,10 +281,19 @@ function addon.CreateListingForm(ui)
             if leader == nil then return false end
             if not leader then return end
         end
-        local complete = active ~= nil and grouped ~= nil and not addon.HasUnreadableListingRoleDraft(draft.roleChange)
+        local complete = active ~= nil and grouped ~= nil and isReadable(listing.dirty)
+            and not addon.HasUnreadableListingRoleDraft(draft.roleChange)
         local rawCategory = listing:GetCategorySelection()
         local category = read(rawCategory, "number")
+        if draft.selectionAttempts and not draft.emptyForm and category == addon.dungeonCategory
+            and read(listing:IsAnyActivitySelected(), "boolean") == false then
+            draft.emptyForm = { category = category }
+        end
         if draft.emptyForm then
+            local empty = draft.emptyForm
+            if empty.categoryAttempts and isReadable(rawCategory) and rawCategory == draft.original.category then
+                empty.category = rawCategory
+            end
             local selected = read(listing:IsAnyActivitySelected(), "boolean")
             local comment = addon.NativeListingComment()
             local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
@@ -323,46 +332,75 @@ function addon.CreateListingForm(ui)
         return complete and comment ~= nil, category, comment
     end
 
+    -- Count actual writes, including a refused setter whose next read is
+    -- unavailable. The caller verifies the effect before deciding to retry.
+    local function StopRestoring(state, key, refusal)
+        state[key] = refusal ~= addon.nativeRestoreRefusal and restoreLimit or (state[key] or 0) + 1
+        return state[key] >= restoreLimit
+    end
+
+    local function AttemptRestore(state, key, setter, ...)
+        if (state[key] or 0) >= restoreLimit then return true end
+        local refusal = addon.nativeRestoreRefusal
+        pcall(setter, ...)
+        return StopRestoring(state, key, refusal)
+    end
+
     local function RestoreNativeDraftOptions(draft)
         local listing, before, empty = draft.listing, draft.original, draft.emptyForm
         local ready = ReadNativeDraftRestoreState(draft)
         if not ready then return ready == nil end
         if empty.category and before.category ~= empty.category then
-            empty.category = before.category
-            if before.category then listing:SetCategorySelection(before.category) else listing:ClearCategorySelection() end
+            local exhausted
+            if before.category then
+                exhausted = AttemptRestore(empty, "categoryAttempts", listing.SetCategorySelection, listing, before.category)
+            else
+                exhausted = AttemptRestore(empty, "categoryAttempts", listing.ClearCategorySelection, listing)
+            end
             ready = ReadNativeDraftRestoreState(draft)
             if not ready then return ready == nil end
+            if empty.category ~= before.category and not exhausted then return false end
         end
-        -- Interrupted preparation can leave only some options borrowed. A matching
-        -- value alone does not establish ownership of an option we never wrote.
+        -- Only return an option while it still has the value we wrote.
         local view, applied = listing.ActivityView, draft.data
-        if draft.wrotePlaystyle and read(view.generalPlaystyle, "number") == applied.generalPlaystyle then
-            LFGListingActivityView_OnPlayStyleSelectedInternal(view, before.playstyle)
-            if view.PlayStyleDropdown then view.PlayStyleDropdown:GenerateMenu() end
-            ready = ReadNativeDraftRestoreState(draft)
-            if not ready then return ready == nil end
+        if draft.wrotePlaystyle then
+            if not isReadable(view.generalPlaystyle) then return false end
+            if view.generalPlaystyle == applied.generalPlaystyle then
+                local exhausted = AttemptRestore(empty, "styleAttempts", LFGListingActivityView_OnPlayStyleSelectedInternal,
+                    view, before.playstyle)
+                ready = ReadNativeDraftRestoreState(draft)
+                if not ready then return ready == nil end
+                if not isReadable(view.generalPlaystyle) then return false end
+                if not exhausted and view.generalPlaystyle == applied.generalPlaystyle
+                    and before.playstyle ~= applied.generalPlaystyle then return false end
+                draft.wrotePlaystyle = nil
+                if view.PlayStyleDropdown then
+                    pcall(view.PlayStyleDropdown.GenerateMenu, view.PlayStyleDropdown)
+                    ready = ReadNativeDraftRestoreState(draft)
+                    if not ready then return ready == nil end
+                end
+            end
         end
-        if draft.wroteVoice and read(listing.voiceMode, "number") == applied.voiceMode then
+        if draft.wroteVoice and not isReadable(listing.voiceMode) then return false end
+        if draft.wroteVoice and listing.voiceMode == applied.voiceMode then
+            draft.wroteVoice = nil
             listing.voiceMode = before.voice
             if view.VoiceChatDropdown then
-                view.VoiceChatDropdown:GenerateMenu()
+                pcall(view.VoiceChatDropdown.GenerateMenu, view.VoiceChatDropdown)
                 ready = ReadNativeDraftRestoreState(draft)
                 if not ready then return ready == nil end
             end
         end
         local friendly = listing.NewPlayerFriendlyButton and listing.NewPlayerFriendlyButton.CheckButton
-        if draft.wroteFriendly and friendly and before.friendly ~= nil
-            and read(friendly:GetChecked(), "boolean") == applied.newPlayerFriendly then
-            friendly:SetChecked(before.friendly)
+        if draft.wroteFriendly and friendly and before.friendly ~= nil then
+            local checked = read(friendly:GetChecked(), "boolean")
+            if checked == nil then return false end
+            if checked == applied.newPlayerFriendly and checked ~= before.friendly then
+                local exhausted = AttemptRestore(empty, "friendlyAttempts", friendly.SetChecked, friendly, before.friendly)
+                return exhausted or read(friendly:GetChecked(), "boolean") == before.friendly
+            end
         end
         return true
-    end
-
-    -- Hand the remaining form back to Blizzard after a protection refusal or
-    -- persistent setter failure. Waiting for readable state costs no attempts.
-    local function StopRestoring(draft, key, refusal)
-        draft[key] = (draft[key] or 0) + 1
-        return refusal ~= addon.nativeRestoreRefusal or draft[key] >= restoreLimit
     end
 
     local function RestoreNativeDraft(draft, category, comment)
@@ -398,23 +436,30 @@ function addon.CreateListingForm(ui)
             ready, category = ReadNativeDraftRestoreState(draft)
             if not ready then return ready == nil end
         end
+        if not category and (not draft.prepared or read(listing.selectedActivities, "number") ~= #draft.data.activityIDs) then
+            return true
+        end
+        -- Stock checks each selected activity while dirty, even when removing
+        -- one that has just disappeared from the catalog.
+        if not draft.dirtyAttempts or listing.dirty then
+            local exhausted = AttemptRestore(draft, "dirtyAttempts", listing.SetDirty, listing, false)
+            ready, category = ReadNativeDraftRestoreState(draft)
+            if not ready then return ready == nil end
+            if listing.dirty then return exhausted end
+        end
         if not category then
             -- Blizzard can discard the selection table without releasing its count.
             if draft.prepared and read(listing.selectedActivities, "number") == #draft.data.activityIDs then
                 listing.selectedActivities = before.count
-                listing:SetDirty(false)
                 draft.emptyForm = {}
                 return RestoreNativeDraftOptions(draft)
             end
             return true
         end
-        -- Stock checks each selected activity while dirty, even when we are
-        -- removing an activity that has just disappeared from the catalog.
-        listing:SetDirty(false)
-        ready, category = ReadNativeDraftRestoreState(draft)
-        if not ready or not category then return ready == nil end
-        listing:SetAllActivities(false)
-        draft.emptyForm = { category = category }
+        local exhausted = AttemptRestore(draft, "selectionAttempts", listing.SetAllActivities, listing, false)
+        ready = ReadNativeDraftRestoreState(draft)
+        if not ready then return ready == nil end
+        if not draft.emptyForm then return exhausted end
         return RestoreNativeDraftOptions(draft)
     end
 
