@@ -111,6 +111,18 @@ do
 end
 addon.openedBefore = nil
 addon.Search = function() error("opening Settings must not start the default player search") end
+do
+    local oldCombat, oldPrint, notice = InCombatLockdown, print
+    InCombatLockdown = function() return true end
+    print = function(line) notice = line end
+    for _, suffix in ipairs({ "", "settings" }) do
+        notice = nil
+        SlashCmdList.PARTYFINDERFOREVER(suffix)
+        assert(notice and notice:find("after combat", 1, true) and not LFGParentFrame:IsShown()
+            and not addon.openedBefore, "the slash command must wait for another click outside combat")
+    end
+    print, InCombatLockdown = oldPrint, oldCombat
+end
 SlashCmdList.PARTYFINDERFOREVER("settings")
 assert(LFGParentFrame:IsShown() and visibleButton("Settings") and not visibleButton("Search"))
 

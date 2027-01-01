@@ -1500,6 +1500,13 @@ finderEvents.scripts.OnEvent(finderEvents, "LFG_LIST_AVAILABILITY_UPDATE")
 assertInline()
 assert(actualPost.enabled and nativeComment == savedDraft,
     "recovery unlocks the same form without losing the typed draft")
+do
+    local writes = roleWrites
+    SlashCmdList.PARTYFINDERFOREVER("settings")
+    assertInline()
+    assert(nativeComment == savedDraft and #nativeActivities == 2 and roleWrites == writes,
+        "reopening the same Settings panel keeps the typed draft and the current choices")
+end
 actualComment:ClearAllPoints()
 actualComment:SetPoint("BOTTOM", 0, 42)
 nativeShown()
@@ -1512,6 +1519,29 @@ assert(nativeCategory == nil and #nativeActivities == 0 and not LFGListingFrame.
 assert(LFGListingFrame.selectedActivities == 0, "restoring the blank category must also release its activity count")
 assert(nativeRoles.healer and not nativeRoles.tank and style == nil
     and LFGListingFrame.voiceMode == Enum.LFGEntryVoiceMode.Legacy, "abandoning the editor restores the borrowed native state")
+
+do
+    local listing = LFGListingFrame
+    for _, what in ipairs({ "counter", "selected" }) do
+        settings.scripts.OnClick()
+        assertInline()
+        local count, fn = listing.selectedActivities, listing.IsAnyActivitySelected
+        listing:ClearCategorySelection()
+        if what == "counter" then
+            listing.selectedActivities = nil
+        else
+            listing.IsAnyActivitySelected = function() return nil end
+        end
+        local writes = roleWrites
+        find("Button", "Players").scripts.OnClick()
+        assertRestored()
+        assert(roleWrites == writes, "unreadable selection cannot be considered safely cleared")
+        listing.selectedActivities, listing.IsAnyActivitySelected = count, fn
+        addon.Refresh()
+        assert(listing.selectedActivities == 0 and nativeRoles.healer and not nativeRoles.tank
+            and listing.voiceMode == Enum.LFGEntryVoiceMode.Legacy, "recover selection after Blizzard provides " .. what)
+    end
+end
 
 grouped, leader, enforceStockActivityReads = true, true, true
 local getAvailable = C_LFGList.GetAvailableActivities
