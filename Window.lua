@@ -900,6 +900,17 @@ local function TickResultStatus(hover, elapsed)
     UpdateResultStatusText(hover)
 end
 
+local function HideUnusedCards(cards, used)
+    -- Used cards form a contiguous prefix. Keep the frames, release their old listings.
+    for index = used + 1, #cards do
+        local card = cards[index]
+        if not card.entry then break end
+        card.entry = nil
+        card.action:Hide()
+        card:Hide()
+    end
+end
+
 local function RenderResults()
     parts.freshCards = {}
     local count, height = 0, 0
@@ -928,8 +939,8 @@ local function RenderResults()
             PaintCard(card, entry, index, fontPadding)
             card:Show()
         end
+        HideUnusedCards(parts.groupCards, count)
     end
-    for index = count + 1, #parts.groupCards do parts.groupCards[index]:Hide() end
 
     if currentView == "players" then
         local playerHeight = cardHeight + 4 * fontPadding
@@ -973,7 +984,8 @@ local function RenderResults()
                 height = math.max(height, (size - 1) * playerRowHeight + playerHeight)
             end
             if size > 0 then columnsShown = columnsShown + 1 end
-            for index = 1, visible and size or 0 do
+            local used = visible and size or 0
+            for index = 1, used do
                 local entry = near[index] or far[index - #near]
                 local card = column.cards[index]
                 if not card then card = BuildCard(column, columnWidth); column.cards[index] = card end
@@ -984,7 +996,7 @@ local function RenderResults()
                 PaintCard(card, entry, index, fontPadding)
                 card:Show()
             end
-            for index = size + 1, #column.cards do column.cards[index]:Hide() end
+            HideUnusedCards(column.cards, used)
             count = count + size
         end
     else
@@ -1276,6 +1288,11 @@ end
 local function ChangeView(view)
     if not view or currentView == view then return false end
     if listingForm.IsOpen() then addon.EndNativeDraft() end
+    if currentView == "players" then
+        for _, column in pairs(parts.columns) do HideUnusedCards(column.cards, 0) end
+    elseif currentView == "groups" then
+        HideUnusedCards(parts.groupCards, 0)
+    end
     currentView = view
     CancelDungeonReopen()
     parts.results:SetVerticalScroll(0)

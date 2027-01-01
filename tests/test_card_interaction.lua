@@ -119,7 +119,7 @@ assert(card:IsVisible() and not addon.IsHidden(bob))
 action.scripts.OnEnter(action)
 action.scripts.OnMouseDown(action, "LeftButton")
 show(nil)
-assert(not action:IsVisible())
+assert(not action:IsVisible() and not card.entry)
 action.scripts.OnClick(action, "LeftButton")
 assert(actedOn == refreshedBob, "a hidden row cannot trigger a pending action")
 
@@ -188,6 +188,7 @@ for _, frame in ipairs(frames) do
     if frame.kind == "Button" and frame.label == "Groups (1)" then groupTab = frame; break end
 end
 assert(groupTab).scripts.OnClick()
+assert(not card.entry, "changing tabs retires player cards")
 local groupCard
 for _, frame in ipairs(frames) do
     if frame.entry == group then groupCard = frame; break end
@@ -264,5 +265,27 @@ do
     addon.groups = {}
     addon.Refresh()
     assert(not tooltipOwner and not groupCard.scripts.OnUpdate, "hiding the card stops its timer")
+end
+do
+    local groups = {}
+    for i = 1, 8 do
+        groups[i] = { id = i, count = 3, name = "Leader" .. i, target = "Leader" .. i }
+    end
+    addon.groups = groups
+    addon.Refresh()
+    local last, allocated = nil, #frames
+    for _, frame in ipairs(frames) do
+        if frame.entry == groups[8] then last = frame end
+    end
+    actedOn = nil
+    last.action.scripts.OnMouseDown(last.action, "LeftButton")
+    addon.groups = { groups[1], groups[2] }
+    addon.Refresh()
+    assert(not last.entry and not last.action.pressedCardEntry, "a retired card releases the old group and pending click")
+    addon.groups = groups
+    addon.Refresh()
+    last.action.scripts.OnClick(last.action, "LeftButton")
+    assert(last:IsVisible() and last.entry == groups[8] and #frames == allocated and not actedOn,
+        "regrowing a list reuses frames without resurrecting a click")
 end
 print("Passed card hover identity, press/repaint, context actions, and hidden rows")

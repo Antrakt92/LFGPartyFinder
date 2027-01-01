@@ -30,6 +30,7 @@ end
 local function assertPage(first, count, width, height, spacing)
     local visibleCards = 0
     for _, frame in ipairs(frames) do
+        if frame.entry and frame.action then assert(frame:IsVisible(), "off-page cards release the old player") end
         if frame.kind == "FontString" and type(frame.label) == "string"
             and frame.label:match("^Player %d+$") and frame:IsVisible() then
             visibleCards = visibleCards + 1
@@ -171,12 +172,13 @@ for _, frame in ipairs(frames) do
     if frame.kind == "Button" and frame.label == "Settings" then frame.scripts.OnClick(); break end
 end
 assert(not owner and not statusHover:IsVisible(), "leaving search hides its status tooltip and hit area")
+assert(not grownCard.entry, "opening Settings releases player rows")
 for _, frame in ipairs(frames) do
     if frame.kind == "Button" and frame.label and frame.label:match("^Players") then frame.scripts.OnClick(); break end
 end
 GameFontHighlightSmall = nativeFont
 addon.Refresh()
-assert(grownCard.height == height and grownCard.TOPLEFT[2] == -height - 2,
+assert(grownCard.entry == addon.players[3] and grownCard.height == height and grownCard.TOPLEFT[2] == -height - 2,
     "the pooled row and its layout return to the default size")
 
 addon.status = nil
