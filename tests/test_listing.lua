@@ -773,7 +773,7 @@ LFGListingFrame = {
         if enforceStockActivityReads then self:UpdatePostButtonEnableState() end
         self.selectedActivities = self.selectedActivities - #nativeActivities
         nativeActivities = {}
-        self.activities = {}
+        for id in pairs(self.activities) do self.activities[id] = false end
     end,
     SetCategorySelection = function(self, category)
         if enforceStockActivityReads and category then
@@ -1727,6 +1727,80 @@ do
     canaccessvalue = accessible
     LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, previousStyle)
     listing.voiceMode, nativeView.friendly = previousVoice, previousFlag
+end
+-- If the user changes a setting after we cleaned the dirty flag, a
+-- subsequent retry no longer owns the draft, even if the last value matches.
+do
+    local listing = LFGListingFrame
+    local oldVoice, oldStyle, oldFlag = listing.voiceMode, style, nativeView.friendly
+    for _, step in ipairs({ "SetAllActivities", "SetCategorySelection", "reopen" }) do
+        listing:SetCategorySelection(9)
+        settings.scripts.OnClick()
+        assertInline()
+        local key = step == "reopen" and "SetCategorySelection" or step
+        local original = listing[key]
+        listing[key] = function() end
+        find("Button", "Players").scripts.OnClick()
+        listing[key] = original
+        assert(not listing.dirty)
+        local before = #nativeActivities
+        if step == "reopen" then
+            listing:ClearCategorySelection()
+            listing:SetCategorySelection(addon.dungeonCategory)
+        else
+            for _ = 1, 2 do
+                nativeView.friendly = not nativeView.friendly
+                listing:SetDirty(true)
+            end
+        end
+        addon.Refresh()
+        assert(listing.dirty == (step ~= "reopen") and #nativeActivities == before and nativeCategory == addon.dungeonCategory,
+            "a newer edit must disown a retry after " .. step)
+        listing:SetDirty(false)
+        listing:SetAllActivities(false)
+        listing.voiceMode, nativeView.friendly = oldVoice, oldFlag
+        LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, oldStyle)
+    end
+    for _, change in ipairs({ "first", "last", "new table", "empty table", "later table", "new activity", "new edit" }) do
+        listing:SetCategorySelection(9)
+        settings.scripts.OnClick()
+        assertInline()
+        local original = listing.SetAllActivities
+        listing.SetAllActivities = function(self)
+            if change == "empty table" then
+                self:SetCategorySelection(addon.dungeonCategory)
+                self.selectedActivities = 0
+                return
+            end
+            if #nativeActivities < 2 then return end
+            local removed = table.remove(nativeActivities, change == "last" and 2 or 1)
+            self.activities[removed] = false
+            self.selectedActivities = self.selectedActivities - 1
+            if change == "new table" then self.activities = { [nativeActivities[1]] = true } end
+            if change == "new activity" then
+                self.activities[nativeActivities[1]] = false
+                nativeActivities[1], self.activities[5] = 5, true
+            end
+            error("Post refresh interrupted the stock loop")
+        end
+        find("Button", "Players").scripts.OnClick()
+        listing.SetAllActivities = original
+        if change == "later table" then listing.activities = { [nativeActivities[1]] = true } end
+        if change == "new edit" then listing:SetDirty(true) end
+        for _ = 1, 6 do addon.Refresh() end
+        if change == "first" or change == "last" then
+            assert(nativeCategory == 9 and #nativeActivities == 0 and listing.selectedActivities == 0,
+                "retry the owned remainder after stock cleared the " .. change .. " entry")
+        else
+            local count = change == "empty table" and 0 or 1
+            assert(nativeCategory == addon.dungeonCategory and #nativeActivities == count and listing.selectedActivities == count,
+                "do not retry a partial clear after a " .. change)
+        end
+        listing:SetDirty(false)
+        listing:SetAllActivities(false)
+        listing.voiceMode, nativeView.friendly = oldVoice, oldFlag
+        LFGListingActivityView_OnPlayStyleSelectedInternal(nativeView, oldStyle)
+    end
 end
 LFGListingFrame:SetCategorySelection(9)
 settings.scripts.OnClick()

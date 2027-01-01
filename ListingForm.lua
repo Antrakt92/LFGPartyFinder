@@ -281,19 +281,30 @@ function addon.CreateListingForm(ui)
             if leader == nil then return false end
             if not leader then return end
         end
-        local complete = active ~= nil and grouped ~= nil and isReadable(listing.dirty)
+        -- Once SetDirty(false) was confirmed, a new edit owns the selection.
+        local dirtyReadable = isReadable(listing.dirty)
+        if (draft.selectionAttempts or draft.emptyForm) and dirtyReadable and listing.dirty then return end
+        local complete = active ~= nil and grouped ~= nil and dirtyReadable
             and not addon.HasUnreadableListingRoleDraft(draft.roleChange)
         local rawCategory = listing:GetCategorySelection()
         local category = read(rawCategory, "number")
+        -- Clearing checks keeps the table. Returning to the original category
+        -- replaces it once. A new empty form at the same category is not ours.
+        if draft.clearingTable then
+            local current = read(listing.activities, "table")
+            if not current or not isReadable(rawCategory) then return false end
+            local empty = draft.emptyForm
+            if empty and empty.categoryAttempts and empty.category ~= rawCategory and rawCategory == draft.original.category then
+                empty.category, draft.clearingTable = rawCategory, current
+            elseif current ~= draft.clearingTable then
+                return
+            end
+        end
         if draft.selectionAttempts and not draft.emptyForm and category == addon.dungeonCategory
             and read(listing:IsAnyActivitySelected(), "boolean") == false then
             draft.emptyForm = { category = category }
         end
         if draft.emptyForm then
-            local empty = draft.emptyForm
-            if empty.categoryAttempts and isReadable(rawCategory) and rawCategory == draft.original.category then
-                empty.category = rawCategory
-            end
             local selected = read(listing:IsAnyActivitySelected(), "boolean")
             local comment = addon.NativeListingComment()
             local rolesMatch, rolesReadable = NativeDraftRolesMatch(draft.roles, true)
@@ -342,8 +353,8 @@ function addon.CreateListingForm(ui)
     local function AttemptRestore(state, key, setter, ...)
         if (state[key] or 0) >= restoreLimit then return true end
         local refusal = addon.nativeRestoreRefusal
-        pcall(setter, ...)
-        return StopRestoring(state, key, refusal)
+        local ok = pcall(setter, ...)
+        return StopRestoring(state, key, refusal), ok
     end
 
     local function RestoreNativeDraftOptions(draft)
@@ -403,6 +414,27 @@ function addon.CreateListingForm(ui)
         return true
     end
 
+    -- Stock clears one activity before refreshing Post. An exception there
+    -- can leave a strict subset of our selection. Record it only at the
+    -- interruption, in the same clean table, never from a later refresh.
+    local function RememberPartialClear(draft)
+        local listing, ids = draft.listing, draft.data.activityIDs
+        local owned = draft.clearingTable
+        if read(listing.activities, "table") ~= owned or read(listing.dirty, "boolean") ~= false then return end
+        local count = read(listing.selectedActivities, "number")
+        local expected = draft.partialCount or #ids
+        if not count or count < 1 or count >= expected then return end
+        local remaining = {}
+        for i = 1, expected do
+            local selected = read(owned[ids[i]], "boolean")
+            if selected == nil then return end
+            if selected then remaining[#remaining + 1] = ids[i] end
+        end
+        if #remaining ~= count then return end
+        draft.data.activityIDs = remaining
+        if draft.partialCount then draft.partialCount = count end
+    end
+
     local function RestoreNativeDraft(draft, category, comment)
         local listing, before = draft.listing, draft.original
         if draft.emptyForm then return RestoreNativeDraftOptions(draft) end
@@ -456,7 +488,10 @@ function addon.CreateListingForm(ui)
             end
             return true
         end
-        local exhausted = AttemptRestore(draft, "selectionAttempts", listing.SetAllActivities, listing, false)
+        draft.clearingTable = read(listing.activities, "table")
+        if not draft.clearingTable then return false end
+        local exhausted, ok = AttemptRestore(draft, "selectionAttempts", listing.SetAllActivities, listing, false)
+        if ok == false then RememberPartialClear(draft) end
         ready = ReadNativeDraftRestoreState(draft)
         if not ready then return ready == nil end
         if not draft.emptyForm then return exhausted end
