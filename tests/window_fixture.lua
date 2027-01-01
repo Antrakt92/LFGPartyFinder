@@ -284,7 +284,6 @@ for _, file in ipairs({ "Data", "Locales", "Appearance", "Finder", "ListingForm"
     if file == "Finder" then finderEvents = frames[#frames] end
 end
 local loader = frames[#frames]
-addon.PreferredRole = function() end
 local search = addon.Search
 addon.Search = function() end
 loader.scripts.OnEvent(loader, "PLAYER_LOGIN")

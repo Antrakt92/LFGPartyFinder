@@ -11,6 +11,7 @@ local listingPending, preparingListing, uncertainCreate, deferredQuickRoleRestor
 local nativeCommentOwner, nativeCommentSource, nativeCommentText
 local listingRoleRevision, listingFailureRevision = 0, 0
 local cardAttempt
+addon.partyRevision = 0
 
 addon.defaults = {
     inviteWhisper = true,
@@ -779,7 +780,7 @@ function addon.PartyNeeds(grouped, activities)
     if raid ~= false then return nil, raid == nil end
     local missingCapacity = false
     for _, activity in ipairs(activities) do
-        if not activity.capacity then missingCapacity = true
+        if not activity.capacity or activity.capacity == 0 then missingCapacity = true
         elseif activity.capacity ~= standardPartySize then return end
     end
     local size = ReadPositiveInteger(GetNumGroupMembers(LE_PARTY_CATEGORY_HOME))
@@ -1275,20 +1276,22 @@ end
 function addon.PreferredRole()
     local _, classToken = UnitClass("player")
     -- The active config can disappear between reads. Never persist this fallback.
-    local ok, role, talent = pcall(TalentTreeRole, read(classToken, "string"))
+    local class = read(classToken, "string")
+    local ok, role, talent = pcall(TalentTreeRole, class)
     if ok and role then return role, talent end
-    return "dps"
+    return "dps", nil, not class or treeRoles[class] ~= nil
 end
 
 function addon.ListingRoles()
     local saved = type(addon.db.listingRoles) == "table" and addon.db.listingRoles
-    local preferred = not saved and (addon.PreferredRole() or "dps")
+    local preferred, _, uncertain
+    if not saved then preferred, _, uncertain = addon.PreferredRole() end
     local roles = {}
     for _, role in ipairs(addon.roles) do
         local key = role.key
         roles[key] = (saved and saved[key] == true) or key == preferred
     end
-    return roles
+    return roles, uncertain
 end
 
 function addon.NativeListingRoles()
@@ -1307,7 +1310,12 @@ end
 
 -- A solo listing can have different roles than the saved preferences.
 function addon.EffectiveListingRoles(grouped, active)
-    if grouped == true or active == false then return addon.ListingRoles() end
+    if grouped == true or active == false then
+        local roles, uncertain = addon.ListingRoles()
+        -- A missing talent read is not a request to list as damage.
+        if uncertain then roles.dps = false end
+        return roles, uncertain
+    end
     if grouped == false and active == true then return addon.NativeListingRoles() end
 end
 
@@ -1317,10 +1325,11 @@ end
 
 function addon.SetListingRole(key, checked, displayed)
     -- Talents can be unavailable between painting the buttons and the first manual edit.
-    local roles = displayed or addon.ListingRoles()
+    local roles = displayed or addon.EffectiveListingRoles(false, false)
     if roles[key] == nil then return end
-    roles[key] = checked
-    addon.db.listingRoles = roles
+    local updated = { tank = roles.tank, healer = roles.healer, dps = roles.dps }
+    updated[key] = checked
+    addon.db.listingRoles = updated
     changed()
 end
 
@@ -1568,7 +1577,8 @@ function addon.CreateListing()
     local data = addon.ListingData(activities)
     local selection = ActivitySetKey(activities)
     local grouped = addon.ListingState()
-    local roles = not grouped and addon.ListingRoles()
+    local roles = not grouped and addon.EffectiveListingRoles(grouped, false)
+    if not grouped and not addon.HasAnyRole(roles) then return false, "Choose at least one listing role." end
     -- Both native writes may synchronously run callbacks that change the draft,
     -- the selected dungeons or who is allowed to list the party.
     local function conflict(expected)
@@ -1579,7 +1589,7 @@ function addon.CreateListing()
         if roles then
             local native = addon.NativeListingRoles()
             if (native and not addon.ListingRolesMatch(native, roles))
-                or not addon.ListingRolesMatch(roles, addon.ListingRoles()) then return changedSelection end
+                or not addon.ListingRolesMatch(roles, addon.EffectiveListingRoles(grouped, false)) then return changedSelection end
         end
         local current, _, complete = addon.SelectedActivities()
         local ready, message, value = addon.CanCreateListing(current, complete)
@@ -1748,14 +1758,15 @@ function addon.ResolveCardAction(entry)
     return message == "" and "request" or "joinMessage", message
 end
 
-function addon.Act(entry, expectedAction)
+function addon.Act(entry, expectedAction, context)
     if InCombatLockdown() then return false, "Finish combat before inviting or asking to join." end
     local now = GetTime()
     local target = ActionTarget(entry)
     if not target then return false, addon.staleListingMessage end
     local action, message, inParty = addon.ResolveCardAction(entry)
     if action == "unavailable" then return false, "You cannot invite players right now." end
-    if expectedAction and action ~= expectedAction then
+    if (expectedAction and action ~= expectedAction) or (context and (context.grouped ~= inParty
+        or context.revision ~= addon.partyRevision or context.message ~= message)) then
         return false, "The listing action changed. Try again."
     end
     if now < nextAction then return nil, "Please wait two seconds between actions." end
@@ -1771,9 +1782,10 @@ function addon.Act(entry, expectedAction)
         if count == nil or full == nil or (count > 0) ~= inParty then
             return false, "Could not verify an open slot in your party."
         end
-        if inParty and not capacity then
+        if inParty then
+            -- The catalog can change while a result card is still visible.
             local info = read(C_LFGList.GetActivityInfoTable(entry.activity.id), "table")
-            capacity = info and ReadCount(info.maxNumPlayers)
+            capacity = info and ReadPositiveInteger(info.maxNumPlayers)
             if not capacity then return false, "Could not verify an open slot in your party." end
         end
         if full or (capacity and capacity > 0 and count >= capacity) then
@@ -1795,9 +1807,12 @@ function addon.Act(entry, expectedAction)
             end
         end
     else
+        local roles = action == "request" and addon.EffectiveListingRoles(addon.ListingState())
+        if action == "request" and context and roles ~= context.roles and not addon.ListingRolesMatch(roles, context.roles) then
+            return false, "The listing action changed. Try again."
+        end
         nextAction = now + 2
         if action == "request" then
-            local roles = addon.EffectiveListingRoles(addon.ListingState())
             if not addon.HasAnyRole(roles) then roles = nil end
             local ok, confirm = TryCardAction(C_PartyInfo.RequestInviteFromUnit, target,
                 roles and roles.tank, roles and roles.healer, roles and roles.dps)
@@ -1824,10 +1839,13 @@ events:RegisterEvent("LFG_LIST_ENTRY_CREATION_FAILED")
 events:RegisterEvent("LFG_LIST_ROLE_UPDATE")
 events:RegisterEvent("INVITE_TO_PARTY_CONFIRMATION")
 events:RegisterEvent("INVITE_TRAVEL_PASS_CONFIRMATION")
+events:RegisterEvent("REQUEST_INVITE_CONFIRMATION")
 events:RegisterEvent("PLAYER_LEVEL_UP")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:RegisterEvent("PLAYER_ROLES_ASSIGNED")
 events:RegisterEvent("PARTY_LEADER_CHANGED")
+events:RegisterEvent("GROUP_JOINED")
+events:RegisterEvent("GROUP_LEFT")
 events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("PLAYER_LOGOUT")
 events:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
@@ -1859,7 +1877,8 @@ events:SetScript("OnEvent", function(_, event, ...)
                 listingFailureRevision = listingFailureRevision + 1
             end
         end
-    elseif event == "INVITE_TO_PARTY_CONFIRMATION" or event == "INVITE_TRAVEL_PASS_CONFIRMATION" then
+    elseif event == "INVITE_TO_PARTY_CONFIRMATION" or event == "INVITE_TRAVEL_PASS_CONFIRMATION"
+        or event == "REQUEST_INVITE_CONFIRMATION" then
         if cardAttempt then cardAttempt.needsConfirmation = true end
     elseif event == "PLAYER_REGEN_ENABLED" then
         if addon.status == "Finish combat before searching." then
@@ -1955,7 +1974,12 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
         changed()
     else
-        if event == "GROUP_ROSTER_UPDATE" or event == "PARTY_LEADER_CHANGED" then deferredQuickRoleRestore = nil end
+        if event == "GROUP_JOINED" or event == "GROUP_LEFT" or event == "PARTY_LEADER_CHANGED" then
+            addon.partyRevision = addon.partyRevision + 1
+            deferredQuickRoleRestore = nil
+        elseif event == "GROUP_ROSTER_UPDATE" then
+            deferredQuickRoleRestore = nil
+        end
         changed()
     end
 end)

@@ -33,8 +33,13 @@ C_Traits = {
 local role, spec = addon.PreferredRole()
 assert(role == "tank" and spec == "Protection")
 points = hidden
-local fallback, name = addon.PreferredRole()
+local fallback, name, uncertain = addon.PreferredRole()
 assert(fallback == "dps" and name == nil, "unreadable points cannot identify a specialization")
+assert(uncertain and select(2, addon.ListingRoles()), "an uncertain hybrid role is not a confirmed damage preference")
+assert(not addon.HasAnyRole(addon.EffectiveListingRoles(false, false)), "do not register a temporary fallback")
+addon.SetListingRole("healer", true)
+assert(addon.db.listingRoles.healer and not addon.db.listingRoles.dps)
+addon.db.listingRoles = nil
 points, slot = 15, hidden
 assert(addon.ListingRoles().dps, "a restricted slot cannot be passed to another API")
 slot = 1
@@ -60,8 +65,15 @@ for _, kind in ipairs({ "duplicate", "negative", "fractional" }) do
 end
 C_Traits.GetGroupCurrencyInfo = fetch
 assert(select(2, addon.PreferredRole()) == "Protection")
+C_Traits.GetGroupCurrencyInfo = function() return {} end
+assert(addon.ListingRoles().dps and not select(2, addon.ListingRoles()), "zero spent points still default to damage")
+C_Traits.GetGroupCurrencyInfo = fetch
 C_Traits.GetConfigInfo = function() error("configuration no longer active") end
 assert(addon.ListingRoles().dps)
+function UnitClass() return "Rogue", "ROGUE" end
+assert(not select(2, addon.ListingRoles()), "single-role classes do not need talent data to default to damage")
+function UnitClass() return "Warrior", "WARRIOR" end
 addon.db.listingRoles = { healer = true }
+assert(not select(2, addon.ListingRoles()), "manual choices do not depend on talents")
 assert(addon.ListingRoles().healer, "manual preferences stay independent of unavailable talents")
 print("Passed talent role detection, unavailable data and recovery")

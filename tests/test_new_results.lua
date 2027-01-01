@@ -58,6 +58,11 @@ do
     receive(1,2,3)
     assert(sounds == 0, "an unreadable party size cannot turn off Missing for an alert")
     GetNumGroupMembers = size
+    local data = C_LFGList.GetActivityInfoTable(1)
+    data.maxNumPlayers = 0
+    receive(1,2,3,5)
+    data.maxNumPlayers = 5
+    assert(sounds == 0, "a placeholder capacity cannot turn off Missing for an alert")
     receive(1,2)
     addon.db.missingRoles = false
     role = "NONE"
@@ -143,6 +148,19 @@ do
     roles = {tank=false, healer=false, dps=false}
     receive(1,2,3)
     assert(sounds == 3, "an explicitly empty selection does not imply unavailable role data")
+    local preferred = addon.PreferredRole
+    C_LFGList.HasActiveEntryInfo = function() return false end
+    addon.db.listingRoles = nil
+    addon.PreferredRole = function() return "tank" end
+    receive(1)
+    addon.PreferredRole = function() return "dps", nil, true end
+    receive(1,2)
+    assert(sounds == 3 and find("Button", "Groups (2)"),
+        "a fallback while talent data is missing does not prove a role match")
+    addon.db.listingRoles = {dps=true}
+    receive(1,2,3)
+    assert(sounds == 4 and find("Button", "Groups (2)"), "an explicit damage preference still matches")
+    addon.PreferredRole = preferred
     C_LFGList.HasActiveEntryInfo, C_LFGList.GetActiveEntryInfo, C_LFGList.GetSearchResultMemberCounts = active, entry, counts
     C_LFGListRoles = nil
     receive(1)

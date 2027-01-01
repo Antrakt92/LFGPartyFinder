@@ -383,6 +383,15 @@ local cardActionLabels = {
     joinMessage = "Send join message",
 }
 
+-- Bind both the shortcut and the menu item to the action the user saw.
+local function PrepareCardAction(entry)
+    local action, message, grouped = addon.ResolveCardAction(entry)
+    local context = { message = message, grouped = grouped, revision = addon.partyRevision, roles = parts.listingRoles }
+    return function(current)
+        ReportActionFailure(addon.Act(current, action, context))
+    end, action
+end
+
 local function OpenCardMenu(card, entry)
     if not CardCanAct(entry) then return end
     local function currentEntry()
@@ -391,7 +400,7 @@ local function OpenCardMenu(card, entry)
         ReportActionFailure(false, addon.staleListingMessage)
     end
     HideTooltip()
-    local action = addon.ResolveCardAction(entry)
+    local perform, action = PrepareCardAction(entry)
     CancelDungeonReopen()
     MenuUtil.CreateContextMenu(card, function(_, menu)
         LocalMenuText(menu:CreateTitle(entry.name), entry.name)
@@ -401,7 +410,7 @@ local function OpenCardMenu(card, entry)
         end))
         LocalMenuText(menu:CreateButton(L(cardActionLabels[action]), function()
             local current = currentEntry()
-            if current then ReportActionFailure(addon.Act(current, action)) end
+            if current then perform(current) end
         end))
         LocalMenuText(menu:CreateButton(L("Hide until reload"), function()
             local current = currentEntry()
@@ -419,7 +428,7 @@ local function CaptureCardPress(control, card, isActionButton)
         self.pressedCardButton = mouseButton
         self.pressedCardAction = nil
         if isActionButton and mouseButton == "LeftButton" and CardCanAct(card.entry) then
-            self.pressedCardAction = addon.ResolveCardAction(card.entry)
+            self.pressedCardAction = PrepareCardAction(card.entry)
         end
     end)
 end
@@ -646,12 +655,12 @@ local function BuildCard(parent, width, group)
         end
     end
     card.action = button(card, "+", actionWidth, function(self, mouseButton)
-        local entry, expectedAction = FinishCardPress(self, card, mouseButton)
+        local entry, perform = FinishCardPress(self, card, mouseButton)
         if not entry then return end
         if mouseButton == "RightButton" then
             OpenCardMenu(card, entry)
-        else
-            ReportActionFailure(addon.Act(entry, expectedAction))
+        elseif perform then
+            perform(entry)
         end
     end, height - 2, GameFontHighlightLarge)
     CaptureCardPress(card.action, card, true)
@@ -1051,12 +1060,12 @@ function addon.Refresh()
     local missing = addon.db.missingRoles and party and party.missing
     parts.selectedActivities, parts.missing = activities, missing
     local listedSolo = grouped == false and active == true
-    local roles = addon.EffectiveListingRoles(grouped, active)
+    local roles, unconfirmed = addon.EffectiveListingRoles(grouped, active)
     local canEditRoles = roles ~= nil and not listedSolo and not waiting and grouped ~= nil
-    parts.editableRoles = canEditRoles and roles or nil
+    parts.listingRoles, parts.editableRoles = roles, canEditRoles and roles or nil
     -- Show results while a role filter is paused, but don't announce an unverified match.
     parts.matchFilterPaused = (currentView == "players" and addon.db.missingRoles and partyUncertain)
-        or (currentView == "groups" and addon.db.fitsMe and not roles)
+        or (currentView == "groups" and addon.db.fitsMe and (not roles or unconfirmed))
     local excludedClasses = addon.db.excludedClasses
     for class, check in pairs(parts.classChecks) do
         local included = not excludedClasses[class]

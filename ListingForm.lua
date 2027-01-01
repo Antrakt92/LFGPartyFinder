@@ -681,7 +681,7 @@ function addon.CreateListingForm(ui)
             return
         end
         local grouped = addon.ListingState()
-        local roles = addon.ListingRoles()
+        local roles = addon.EffectiveListingRoles(grouped, false)
         if grouped == false and not addon.HasAnyRole(roles) then
             SetCommentHint("Choose at least one listing role.")
             return

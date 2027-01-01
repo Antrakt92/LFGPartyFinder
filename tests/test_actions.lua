@@ -1,6 +1,6 @@
 -- Run with Lua 5.1 and pass the addon directory as the first argument.
 local fixturePath = (arg[0]:match("^(.*[/\\])") or "") .. "window_fixture.lua"
-local addon, _, deferred, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
+local addon, frames, deferred, events, search = assert(loadfile(fixturePath))(arg[1] or ".")
 
 local now, partyCount = 1, 0
 local canInvite, lockdown, confirmInvite, inviteThrows, combat = true, false, false, false, false
@@ -95,11 +95,16 @@ do
     expectNoInvite()
     leader, assistant = true, false
     local activityInfo = C_LFGList.GetActivityInfoTable
+    local limit = 3
     C_LFGList.GetActivityInfoTable = function(id)
         local info = activityInfo(id)
-        if info then info.maxNumPlayers = nil end
+        if info then info.maxNumPlayers = limit end
         return info
     end
+    assert(solo.activity.capacity == 5)
+    expectNoInvite()
+    limit = nil
+    expectNoInvite()
     completeSearch()
     solo = assert(addon.players[1])
     expectNoInvite()
@@ -373,6 +378,96 @@ for _, unknown in ipairs({ "listing", "party" }) do
     assert(calls[1].tank == nil and calls[1].healer == nil and calls[1].dps == nil,
         "do not send potentially stale roles during an uncertain " .. unknown .. " update")
     assertAction("request", "Group leader")
+end
+
+do
+    IsInGroup = isInGroup
+    C_LFGList.HasActiveEntryInfo = function() return false end
+    local inferred = "tank"
+    addon.PreferredRole = function() return inferred end
+    local errorText
+    UIErrorsFrame = { AddMessage=function(_, message) errorText = message end }
+    local function visible(kind, name)
+        for _, frame in ipairs(frames) do
+            if frame.kind == kind and frame.label == name and frame:IsVisible() then return frame end
+        end
+        error(name)
+    end
+    local function press(name)
+        errorText = nil
+        local plus = visible("FontString", name).parent.action
+        plus.scripts.OnMouseDown(plus, "LeftButton")
+        return function() plus.scripts.OnClick(plus, "LeftButton") end
+    end
+    addon.db.listingRoles, addon.db.fitsMe = nil, false
+    grouped, partyCount, leader, now = false, 0, false, now + 2
+    completeSearch()
+    local release = press("Solo")
+    grouped, partyCount, leader = true, 2, true
+    release()
+    assert(#calls == 0 and errorText, "a solo invite cannot invite someone into a different party")
+    leader = false
+    release = press("Solo")
+    events.scripts.OnEvent(events, "PARTY_LEADER_CHANGED")
+    release()
+    assert(#calls == 0 and errorText, "do not suggest someone to a new leader on release")
+    local options = {}
+    MenuUtil = {CreateContextMenu=function(owner, populate)
+        populate(owner, {
+            CreateTitle=function() end,
+            CreateButton=function(_, name, callback) options[name] = callback end,
+        })
+    end}
+    local function openMenu(name)
+        errorText = nil
+        local card = visible("FontString", name).parent
+        card.scripts.OnMouseDown(card, "RightButton")
+        card.scripts.OnMouseUp(card, "RightButton", true)
+    end
+    openMenu("Solo")
+    events.scripts.OnEvent(events, "PARTY_LEADER_CHANGED")
+    options["Suggest Invite"]()
+    assert(#calls == 0 and errorText, "the menu cannot suggest a player to a different leader either")
+    leader = true
+    release = press("Solo")
+    assert(events.events.GROUP_LEFT and events.events.GROUP_JOINED)
+    events.scripts.OnEvent(events, "GROUP_LEFT", LE_PARTY_CATEGORY_HOME)
+    events.scripts.OnEvent(events, "GROUP_JOINED", LE_PARTY_CATEGORY_HOME)
+    release()
+    assert(#calls == 0 and errorText, "two leader roles in succession need not belong to the same party")
+    grouped, partyCount, leader = false, 0, false
+    visible("Button", "Groups (1)").scripts.OnClick()
+    release = press("Group leader")
+    inferred = "dps"
+    release()
+    assert(#calls == 0 and errorText, "a transient talent change must not send a different role")
+    inferred = "tank"
+    addon.db.askText = "Ready"
+    openMenu("Group leader")
+    addon.db.askText = "Other message"
+    options["Send join message"]()
+    assert(#calls == 0 and errorText, "do not substitute new text for a previously opened menu item")
+    addon.db.askText = ""
+    press("Group leader")()
+    assert(calls[1].tank and not calls[1].dps, "a rejected click must not consume the cooldown")
+    assertAction("request", "Group leader")
+end
+
+do
+    local request = C_PartyInfo.RequestInviteFromUnit
+    C_PartyInfo.RequestInviteFromUnit = function(target, ...)
+        request(target, ...)
+        if events.events.REQUEST_INVITE_CONFIRMATION then
+            events.scripts.OnEvent(events, "REQUEST_INVITE_CONFIRMATION", target, 0, true, ...)
+        end
+    end
+    local previous = assert(addon.ContactHistory(group)).time
+    now = now + 2
+    addon.Act(group)
+    assertAction("request", "Group leader")
+    assert(addon.ContactHistory(group).time == previous and #calls == 0,
+        "a request awaiting the native confirmation is not a sent request")
+    C_PartyInfo.RequestInviteFromUnit, addon.db.askText = request, nil
 end
 
 local prefix = string.rep("a", 254)
