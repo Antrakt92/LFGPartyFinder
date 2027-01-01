@@ -890,8 +890,11 @@ local function UpdateResultStatusText(hover)
     if hover.receivedAt and hover.inlineAge then status = status .. "  ·  " .. UpdatedText(hover.receivedAt) end
     if status ~= hover.displayedStatus then
         hover.displayedStatus = status
-        SetContentText(parts.status, status)
+        parts.status:SetText(status)
     end
+    -- Paging and filter buttons can change the space for the same message.
+    local width = read(parts.status:GetWidth(), "number")
+    addon.FitCaption(parts.status, width and width > 2 and width - 2 or math.huge, status)
     local owner = Tooltip():GetOwner()
     if hover.mouseInside and (not owner or owner == hover) then hover:ShowTooltip() end
 end

@@ -75,6 +75,34 @@ now, resultIDs = 162, {}
 receive()
 assert(status:GetText():find("^No players found") and statusHover.scripts.OnUpdate)
 assert(status.TOPRIGHT[1] == -status.TOPLEFT[1], "empty results can use the space of the hidden page counter")
+do
+    local original, measurements = status:GetText(), 0
+    function status:GetUnboundedStringWidth()
+        measurements = measurements + 1
+        return self:GetFont() == "Wide.ttf" and 455 or 236
+    end
+    addon.SetAppearancePreview(nil, { path = "Wide.ttf" })
+    status:SetWidth(500)
+    addon.Refresh()
+    assert(status:GetFont() == "Wide.ttf")
+    status:SetWidth(270)
+    addon.Refresh()
+    assert(status:GetFont() == "Blizzard.ttf" and status:GetText() == original,
+        "make the full next step readable when the status line narrows")
+    local settled = measurements
+    for _ = 1, 10 do statusHover.scripts.OnUpdate(statusHover, 1) end
+    assert(measurements == settled, "an unchanged status must not be remeasured on every tick")
+    status.width = nil
+    addon.Refresh()
+    status:SetWidth(270)
+    addon.Refresh()
+    assert(status:GetFont() == "Blizzard.ttf", "fit again once the anchors settle")
+    status:SetWidth(500)
+    addon.Refresh()
+    assert(status:GetFont() == "Wide.ttf", "restore the selected font when there is room")
+    addon.SetAppearancePreview(nil)
+    status.GetUnboundedStringWidth, status.width = nil, nil
+end
 statusHover.scripts.OnEnter(statusHover)
 assert(owner == statusHover and tooltip:find("Updated 0s ago", 1, true))
 now = 165
