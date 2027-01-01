@@ -142,6 +142,7 @@ local function CancelDungeonReopen()
     viewRevision = viewRevision + 1
 end
 
+local dropdowns = {}
 local function SearchDropdown(parent, label, width, alignRight, titleKey)
     local dropdown = CreateFrame("DropdownButton", nil, parent, "BackdropTemplate,WowStyle1DropdownTemplate")
     dropdown:SetSize(width, toolbarButtonHeight)
@@ -212,6 +213,7 @@ local function SearchDropdown(parent, label, width, alignRight, titleKey)
         update(true)
     end)
     dropdown:RegisterCallback("OnMenuClose", function() update(false) end)
+    dropdowns[#dropdowns + 1] = dropdown
     return dropdown, caption
 end
 
@@ -1213,7 +1215,6 @@ function addon.Refresh()
     parts.listingControls:SetShown(showListing)
     parts.myRoles:SetShown(currentView == "groups" or (showListing and grouped == false))
     parts.myRolesLabel:SetText(L(listedSolo and "Listed" or "My roles"))
-    parts.layoutToolbar(searchLanguageLabel, label)
     for _, role in ipairs(addon.roles) do
         local check = parts.roleChoices[role.key]
         check:SetChecked(roles ~= nil and roles[role.key] == true)
@@ -1238,10 +1239,11 @@ function addon.Refresh()
         end
         local label = L(buttonLabel)
         parts.createListing:SetText(label)
-        addon.FitCaption(parts.createListing:GetFontString(), parts.createListing:GetWidth() - 20, waiting and label)
+        parts.createListing.waitingText = waiting and label
         parts.createListing:SetEnabled(canManage and active ~= nil and not waiting)
         parts.updateListingStatus(active)
     end
+    parts.layoutToolbar(searchLanguageLabel, label)
     for key, check in pairs(parts.roleChecks) do check:SetChecked(roleFilters[key] == true) end
     for key, check in pairs(parts.groupRoleChecks) do check:SetChecked(groupRoleFilters[key] == true) end
     parts.header:EnableMouseWheel(currentView == "players")
@@ -1351,7 +1353,7 @@ local function BuildSettings(parent)
     selectionHint:SetPoint("RIGHT", pane, "RIGHT", -14, 0)
     selectionHint:SetWordWrap(false)
     selectionHint:SetMaxLines(1)
-    local templates = {}
+    local templates, columnCaptions = {}, {}
     local hovered, queued, commitPending
     local function layoutSettingsLabels()
         addon.FitCaption(languageTitle, language:GetWidth() - 2)
@@ -1359,6 +1361,9 @@ local function BuildSettings(parent)
         listingForm.PaintLabels()
         local paneWidth = read(pane:GetWidth(), "number")
         if paneWidth and paneWidth > 60 then addon.FitCaption(selectionHint, paneWidth - 60) end
+        for _, caption in ipairs(columnCaptions) do
+            addon.FitCaption(caption, caption:GetWidth() - 2)
+        end
         local width = 72
         for _, edit in pairs(templates) do
             local label = edit.resetButton:GetFontString()
@@ -1404,6 +1409,10 @@ local function BuildSettings(parent)
         local previewing = hovered and hovered.language
         addon.FitCaption(language.Text, language:GetWidth() - 32, previewing and languageLabel)
         addon.FitCaption(font.Text, font:GetWidth() - 32, previewing and fontLabel)
+    end
+    parts.fitSettings = function()
+        layoutSettingsLabels()
+        paintChoiceFonts()
     end
     local function paintAppearanceChoices()
         local selectedLanguage
@@ -1561,7 +1570,9 @@ local function BuildSettings(parent)
         check:SetPoint("TOPLEFT", column == 2 and 219 or 14, -y)
         local caption = text(check, label, "GameFontHighlight")
         caption:SetPoint("LEFT", check, "RIGHT", 4, 0)
-        if column then caption:SetWidth(169)
+        if column then
+            caption:SetWidth(169)
+            columnCaptions[column] = caption
         else caption:SetPoint("RIGHT", pane, "RIGHT", -14, 0) end
         caption:SetMaxLines(2)
         local target = CreateFrame("Button", nil, check)
@@ -2034,6 +2045,9 @@ local function BuildContents()
             addon.FitCaption(activity.Text, activity:GetWidth() - 32, dungeonText or activity.Text:GetText())
         end
         addon.FitCaption(search:GetFontString(), buttonWidth - 8)
+        if parts.listingControls:IsShown() then
+            addon.FitCaption(parts.createListing:GetFontString(), buttonWidth - 20, parts.createListing.waitingText)
+        end
         addon.FitCaption(caption, nearby:GetWidth() - 25)
         addon.FitCaption(needsCaption, needs:GetWidth() - 16)
         addon.FitCaption(roomCaption, room:GetWidth() - 23)
@@ -2251,10 +2265,30 @@ local function BuildContents()
     parts.settings = BuildSettings(window)
     parts.listingControls = BuildListingControls(toolbar)
     search:SetPoint("RIGHT", parts.createListing, "LEFT", -8, 0)
-    window:HookScript("OnSizeChanged", function()
+    local function layoutWindow()
         LayoutTabs()
         parts.layoutToolbar()
+        if parts.settings:IsVisible() then parts.fitSettings() end
         if scroll:IsVisible() then RenderResults() end
+    end
+    window:HookScript("OnSizeChanged", layoutWindow)
+    window:RegisterEvent("UI_SCALE_CHANGED")
+    window:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    local layoutPending
+    window:SetScript("OnEvent", function()
+        if layoutPending then return end
+        layoutPending = true
+        -- Wait for the new font metrics without resetting the active menu or editor.
+        C_Timer.After(0, function()
+            layoutPending = nil
+            addon.InvalidateCaptionMetrics()
+            if not window:IsVisible() then return end
+            layoutWindow()
+            for _, dropdown in ipairs(dropdowns) do
+                local menu = dropdown:IsMenuOpen() and dropdown.menu
+                if menu and menu.ReinitializeAll then menu:ReinitializeAll() end
+            end
+        end)
     end)
 end
 

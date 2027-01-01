@@ -280,6 +280,11 @@ function addon.PaintContentFont(control, value, freeText)
     end
 end
 
+-- A scale or resolution change can alter glyph widths without changing the anchors.
+function addon.InvalidateCaptionMetrics()
+    for _, original in pairs(fonts) do original.fittedText = nil end
+end
+
 -- Measure a fixed-width label once per text, width and appearance. Use
 -- the default only if it can show more text than the selected face.
 function addon.FitCaption(control, width, content)

@@ -3,6 +3,7 @@ local clientLanguage = "zhCN"
 GetLocale = function() return clientLanguage end
 local menuFontCreations, menuFontFault = 0, nil
 GameFontHighlight = { GetFont = function() return "Blizzard.ttf", 11, "" end }
+GameFontHighlightSmall = GameFontHighlight
 function CreateFont()
     menuFontCreations = menuFontCreations + 1
     local path, size, flags
@@ -470,8 +471,6 @@ local function dungeonHeaderFace()
     addon.SetAppearancePreview(nil)
     return header.activeFace
 end
-local oldSmall = GameFontHighlightSmall
-GameFontHighlightSmall = GameFontHighlight
 for _, fault in ipairs({ "height", "effects" }) do
     menuFontFault = fault
     addon.RefreshAppearance()
@@ -492,7 +491,6 @@ end
 menuFontFault = nil
 addon.RefreshAppearance()
 assert(dungeonHeaderFace():GetFont() == baseline.path, "a validated multilingual face can show dungeon counts")
-GameFontHighlightSmall = oldSmall
 language:OpenMenu()
 assert(menuFontCreations == 1, "SimpleFont:SetFont succeeds without returning a value")
 local russian
@@ -559,20 +557,76 @@ do
     local heading = find("FontString", addon.Translate("Interface language"))
     local hint = find("FontString", addon.Translate("When off, only your manually picked dungeons stay selected."))
     local reset = find("Button", addon.Translate("Reset")):GetFontString()
+    local sound = find("FontString", addon.Translate("New match sound"))
+    local whisper = find("FontString", addon.Translate("Whisper on invite"))
     local pane = hint.parent
     local formerWidth = pane.width
     pane:SetWidth(430)
     reset:SetText(addon.Translate("Reset"))
-    for _, label in ipairs({ heading, hint, reset }) do
+    for _, label in ipairs({ heading, hint, reset, sound }) do
         function label:GetUnboundedStringWidth() return self:GetFont() == cjk.path and 450 or 80 end
     end
+    function whisper:GetUnboundedStringWidth() return 75 end
     loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
     assert(heading:GetFont() == "Blizzard.ttf" and hint:GetFont() == "Blizzard.ttf"
         and reset:GetFont() == "Blizzard.ttf", "show long settings headings, help and actions in full")
+    assert(sound:GetFont() == "Blizzard.ttf" and whisper:GetFont() == cjk.path,
+        "only the clipped checkbox caption should switch to a narrower font")
     assert(sample:GetFont() == cjk.path, "keep the actual sample in the selected font")
+    local function resize(event)
+        for _, frame in ipairs(frames) do
+            if frame.events and frame.events[event] then frame.scripts.OnEvent(frame, event) end
+        end
+    end
+    local width, message = 174, inviteEdit:GetText()
+    function sound:GetUnboundedStringWidth() return self:GetFont() == cjk.path and width or 80 end
+    language:OpenMenu()
+    local menuLayouts = 0
+    language.menu = { ReinitializeAll = function() menuLayouts = menuLayouts + 1 end }
+    resize("DISPLAY_SIZE_CHANGED")
+    resize("UI_SCALE_CHANGED")
+    width = 165
+    tick()
+    assert(sound:GetFont() == cjk.path, "wait for the new glyph widths before fitting the same label")
+    assert(menuLayouts == 1, "reflow the open menu once per frame without recreating the options")
+    width = 174
+    resize("UI_SCALE_CHANGED")
+    tick()
+    assert(sound:GetFont() == "Blizzard.ttf" and language:IsMenuOpen() and inviteEdit:GetText() == message,
+        "resizing must preserve the open menu and message")
+    language:CloseMenu()
+    pane:Hide()
+    width = 165
+    resize("DISPLAY_SIZE_CHANGED")
+    tick()
+    pane:Show()
+    assert(menuLayouts == 2, "a closed menu must not be laid out again")
+    language.menu = nil
+    assert(sound:GetFont() == cjk.path, "a hidden pane must measure again when shown")
     pane.width = formerWidth
+    sound.GetUnboundedStringWidth, whisper.GetUnboundedStringWidth = nil, nil
     heading.GetUnboundedStringWidth, hint.GetUnboundedStringWidth, reset.GetUnboundedStringWidth = nil, nil, nil
     loader.scripts.OnEvent(loader, "ADDON_LOADED", "AntraktFonts")
+    assert(sound:GetFont() == cjk.path, "recheck the checkbox when font metrics change")
+
+    find("Button", addon.Translate("Players")).scripts.OnClick()
+    local list = find("Button", addon.Translate("List Me"))
+    local action = list:GetFontString()
+    action:SetText(list:GetText())
+    local measure = 50
+    function action:GetUnboundedStringWidth() return self:GetFont() == cjk.path and measure or 45 end
+    addon.Refresh()
+    assert(list:IsVisible() and action:GetFont() == cjk.path)
+    measure = 120
+    resize("UI_SCALE_CHANGED")
+    tick()
+    assert(action:GetFont() == "Blizzard.ttf", "fit the listing action even without a new search")
+    measure = 50
+    resize("DISPLAY_SIZE_CHANGED")
+    tick()
+    assert(action:GetFont() == cjk.path, "restore the selected font when the action fits again")
+    action.GetUnboundedStringWidth = nil
+    find("Button", addon.Translate("Settings")).scripts.OnClick()
 end
 
 do
